@@ -123,14 +123,11 @@ fn manifest(runner: &Runner) -> Manifest {
                 .and_then(|b| serde_json::from_slice(&b).ok())
                 .unwrap_or_default();
             Manifest {
-                requires_qt: json["requiresQtModules"]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|v| v.as_str().map(str::to_owned))
-                            .collect()
-                    })
-                    .unwrap_or_default(),
+                requires_qt: json["requiresQtModules"].as_array().map_or_default(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                }),
                 chromium_flags: json["chromiumFlags"]
                     .as_str()
                     .unwrap_or_default()
