@@ -16,7 +16,7 @@ apk add --no-cache \
 	hunspell-dev hunspell-en-us pulseaudio-dev pipewire-dev wayland-dev wayland-protocols \
 	mesa-dev libdrm-dev dbus dbus-dev eudev-dev libinput-dev linux-pam-dev sqlite-dev \
 	rpm findutils coreutils cryptsetup pipewire wireplumber pipewire-tools zstd e2fsprogs \
-	e2fsprogs-extra dosfstools mtools sfdisk blkid android-tools sccache
+	e2fsprogs-extra dosfstools mtools sfdisk blkid android-tools sccache gnupg erofs-utils
 
 # ci.yml mounts a cache kept between runs at /cache; without one the build
 # starts cold, as before.
