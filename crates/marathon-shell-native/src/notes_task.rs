@@ -120,8 +120,7 @@ impl NotesTaskClient {
             let mut rust = self.as_mut().rust_mut();
             rust.draft = capture
                 .as_ref()
-                .map(|capture| variant::map(&capture.draft()))
-                .unwrap_or_default();
+                .map_or_default(|capture| variant::map(&capture.draft()));
             rust.capture = capture;
         }
         self.draft_changed();
