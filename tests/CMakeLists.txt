@@ -103,6 +103,7 @@ if(Python3_FOUND)
     if(SYSTEMD_TMPFILES_EXECUTABLE)
         add_test(NAME Image_UserConfigSeed COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/qemu/test_userconfig_seed.py)
     endif()
+    add_test(NAME Passport_Inspection COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/passport/test_passport.py)
 endif()
 
 # OTA feed publisher, and the image's sysupdate transfers run against its feed
