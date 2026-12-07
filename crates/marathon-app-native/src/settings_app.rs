@@ -2,8 +2,9 @@
 //! `TimeZoneList`, `KeyboardSettingsStore`, and `SettingsController`.
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::fs;
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::pin::Pin;
 
@@ -97,6 +98,7 @@ pub mod qobject {
         #[qproperty(bool, auto_capitalize_enabled, cxx_name = "autoCapitalizeEnabled", READ, WRITE = set_auto_capitalize_enabled, NOTIFY)]
         #[qproperty(bool, haptic_feedback_enabled, cxx_name = "hapticFeedbackEnabled", READ, WRITE = set_haptic_feedback_enabled, NOTIFY)]
         #[qproperty(bool, predictions_enabled, cxx_name = "predictionsEnabled", READ, WRITE = set_predictions_enabled, NOTIFY)]
+        #[qproperty(bool, swipe_typing_enabled, cxx_name = "swipeTypingEnabled", READ, WRITE = set_swipe_typing_enabled, NOTIFY)]
         #[qproperty(
             QStringList,
             available_languages,
@@ -116,6 +118,8 @@ pub mod qobject {
         fn set_haptic_feedback_enabled(self: Pin<&mut KeyboardSettingsStore>, enabled: bool);
         #[cxx_name = "setPredictionsEnabled"]
         fn set_predictions_enabled(self: Pin<&mut KeyboardSettingsStore>, enabled: bool);
+        #[cxx_name = "setSwipeTypingEnabled"]
+        fn set_swipe_typing_enabled(self: Pin<&mut KeyboardSettingsStore>, enabled: bool);
 
         #[qinvokable]
         #[cxx_name = "getLanguageName"]
@@ -284,6 +288,14 @@ pub mod qobject {
             pin: &QString,
             password: &QString,
         ) -> QString;
+        /// Where a computer reaches this phone over SSH: `{kind, address}`
+        /// with kind "usb", "wifi" or "ethernet".
+        #[qinvokable]
+        #[cxx_name = "remoteAddresses"]
+        fn remote_addresses(self: &SettingsController) -> QList_QVariant;
+        #[qinvokable]
+        #[cxx_name = "newRemotePassword"]
+        fn new_remote_password(self: &SettingsController) -> QString;
     }
 
     impl cxx_qt::Threading for MmsSettings {}
@@ -685,6 +697,7 @@ pub struct KeyboardSettingsStoreRust {
     auto_capitalize_enabled: bool,
     haptic_feedback_enabled: bool,
     predictions_enabled: bool,
+    swipe_typing_enabled: bool,
     available_languages: QStringList,
 }
 
@@ -700,6 +713,7 @@ impl Default for KeyboardSettingsStoreRust {
             auto_capitalize_enabled: true,
             haptic_feedback_enabled: true,
             predictions_enabled: true,
+            swipe_typing_enabled: true,
             available_languages: QStringList::from(&list),
         }
     }
@@ -761,6 +775,14 @@ impl KeyboardSettingsStore {
                     if self.predictions_enabled != v {
                         self.as_mut().rust_mut().predictions_enabled = v;
                         self.predictions_enabled_changed();
+                    }
+                }
+            }
+            "keyboardSwipeTyping" => {
+                if let Some(v) = bool::from_value(val) {
+                    if self.swipe_typing_enabled != v {
+                        self.as_mut().rust_mut().swipe_typing_enabled = v;
+                        self.swipe_typing_enabled_changed();
                     }
                 }
             }
@@ -838,6 +860,15 @@ impl KeyboardSettingsStore {
         );
     }
 
+    fn set_swipe_typing_enabled(mut self: Pin<&mut Self>, enabled: bool) {
+        if self.swipe_typing_enabled == enabled {
+            return;
+        }
+        self.as_mut().rust_mut().swipe_typing_enabled = enabled;
+        self.swipe_typing_enabled_changed();
+        SETTINGS.call("SetProperty", ("keyboardSwipeTyping", Value::from(enabled)));
+    }
+
     fn get_language_name(&self, language_id: &QString) -> QString {
         let id = language_id.to_string();
         LANGUAGES
@@ -873,6 +904,8 @@ pub struct SettingsControllerRust {
     wifi_dialog_security: QString,
     wifi_dialog_secured: bool,
     wifi_dialog_connecting: bool,
+    /// Bumped per connection attempt, so a stale backstop leaves a newer one be.
+    wifi_attempt: u64,
     wifi_dialog_error: QString,
     wifi_dialog_password: QString,
     wifi_dialog_hidden: bool,
@@ -939,6 +972,11 @@ fn licenses_list() -> QList<QVariant> {
                 "LGPL-3.0 / GPL-3.0",
             ),
             ("LunaSVG", "SVG rendering backend", "MIT"),
+            (
+                "phinger cursors",
+                "Mouse pointer, by Philipp Schaffrath",
+                "CC-BY-SA-4.0",
+            ),
             ("PlutoVG", "Vector graphics rasterizer (via LunaSVG)", "MIT"),
             (
                 "Hunspell",
@@ -994,6 +1032,7 @@ impl Default for SettingsControllerRust {
             wifi_dialog_security: QString::default(),
             wifi_dialog_secured: true,
             wifi_dialog_connecting: false,
+            wifi_attempt: 0,
             wifi_dialog_error: QString::default(),
             wifi_dialog_password: QString::default(),
             wifi_dialog_hidden: false,
@@ -1188,8 +1227,32 @@ impl SettingsController {
         r.wifi_dialog_connecting = true;
         r.wifi_dialog_password = password.clone();
         r.wifi_dialog_error = QString::default();
-        self.wifi_dialog_changed();
+        self.as_mut().wifi_dialog_changed();
+        self.watch_wifi_attempt();
         NETWORK.call("ConnectToNetwork", (ssid, pw));
+    }
+
+    // The shell ends every attempt within 60 s; should its answer be lost
+    // (the shell restarted), the dialog still leaves "Connecting".
+    fn watch_wifi_attempt(mut self: Pin<&mut Self>) {
+        let attempt = {
+            let mut r = self.as_mut().rust_mut();
+            r.wifi_attempt += 1;
+            r.wifi_attempt
+        };
+        let qt = self.qt_thread();
+        io::spawn(async move {
+            async_io::Timer::after(std::time::Duration::from_secs(75)).await;
+            qt.queue(move |mut obj| {
+                if obj.wifi_attempt == attempt && obj.wifi_dialog_connecting {
+                    let mut r = obj.as_mut().rust_mut();
+                    r.wifi_dialog_connecting = false;
+                    r.wifi_dialog_error = QString::from("Couldn't connect");
+                    obj.wifi_dialog_changed();
+                }
+            })
+            .ok();
+        });
     }
 
     fn connect_saved_network(
@@ -1232,7 +1295,8 @@ impl SettingsController {
         r.wifi_dialog_password = password.clone();
         r.wifi_dialog_connecting = true;
         r.wifi_dialog_error = QString::default();
-        self.wifi_dialog_changed();
+        self.as_mut().wifi_dialog_changed();
+        self.watch_wifi_attempt();
         NETWORK.call(
             "ConnectToHiddenNetwork",
             (ssid.to_string(), security.to_string(), password.to_string()),
@@ -1370,4 +1434,64 @@ impl SettingsController {
             QString::default()
         }
     }
+
+    fn remote_addresses(&self) -> QList<QVariant> {
+        let mut out = QList::<QVariant>::default();
+        for (name, address) in ipv4_addresses() {
+            let kind = if name.starts_with("usb") {
+                "usb"
+            } else if name.starts_with("wl") {
+                "wifi"
+            } else if name.starts_with("eth") || name.starts_with("en") {
+                "ethernet"
+            } else {
+                continue;
+            };
+            let mut m = QMap::<QMapPair_QString_QVariant>::default();
+            m.insert(q("kind"), QVariant::from(&q(kind)));
+            m.insert(q("address"), QVariant::from(&q(&address.to_string())));
+            out.append(QVariant::from(&m));
+        }
+        out
+    }
+
+    fn new_remote_password(&self) -> QString {
+        let pick = marathon_rt::readable_secret;
+        q(&format!("{}-{}-{}", pick(4), pick(4), pick(4)))
+    }
+}
+
+/// Each interface's IPv4 addresses, by interface name.
+fn ipv4_addresses() -> Vec<(String, Ipv4Addr)> {
+    let mut list = std::ptr::null_mut();
+    // SAFETY: getifaddrs fills `list`, which freeifaddrs releases below.
+    if unsafe { libc::getifaddrs(&raw mut list) } != 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut next = list;
+    while !next.is_null() {
+        // SAFETY: the entries, their names and their addresses stay valid
+        // until freeifaddrs, and an AF_INET address is a sockaddr_in.
+        unsafe {
+            let entry = &*next;
+            next = entry.ifa_next;
+            if !entry.ifa_addr.is_null() && i32::from((*entry.ifa_addr).sa_family) == libc::AF_INET
+            {
+                let ip = entry
+                    .ifa_addr
+                    .cast::<libc::sockaddr_in>()
+                    .read_unaligned()
+                    .sin_addr
+                    .s_addr;
+                let name = CStr::from_ptr(entry.ifa_name)
+                    .to_string_lossy()
+                    .into_owned();
+                out.push((name, Ipv4Addr::from(u32::from_be(ip))));
+            }
+        }
+    }
+    // SAFETY: the list getifaddrs returned, freed once.
+    unsafe { libc::freeifaddrs(list) };
+    out
 }

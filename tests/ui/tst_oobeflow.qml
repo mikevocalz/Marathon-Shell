@@ -36,10 +36,15 @@ TestCase {
         SessionStore.isLocked = true;
         Security.hasQuickPIN = false;
         Security.firstRunPins = [];
+        Security.hasFingerprintReader = false;
+        Security.enrolls = [];
+        Security.enrolling = false;
+        Network.wifiAvailable = true;
         SettingsManagerCpp.firstRunComplete = false;
         SettingsManagerCpp.language = "";
         SettingsManagerCpp.reduceMotion = false;
         SettingsManagerCpp.userScaleFactor = 1;
+        SettingsManagerCpp.defaultUserScaleFactor = 1;
         MMotion.reduceMotion = false;
         window.requestActivate();
         tryVerify(() => window.active);
@@ -136,9 +141,9 @@ TestCase {
     }
 
     function test_backGoesOneBeatBack() {
-        oobe.beat = 4;
+        oobe.beat = 5;
         swipeBack();
-        compare(oobe.beat, 3);
+        compare(oobe.beat, 4);
         verify(child("oobeLook").visible);
         verify(!child("oobeSize").visible);
     }
@@ -157,7 +162,7 @@ TestCase {
     }
 
     function test_onlyTheCurrentBeatIsShown() {
-        const names = ["oobeHello", "oobeOnline", "oobePasscode", "oobeLook", "oobeSize", "oobeHub", "oobeFinish"];
+        const names = ["oobeHello", "oobeOnline", "oobePasscode", "oobeFingerprint", "oobeLook", "oobeSize", "oobeHub", "oobeFinish"];
         for (let b = 0; b < names.length; ++b) {
             oobe.beat = b;
             for (let i = 0; i < names.length; ++i)
@@ -169,9 +174,9 @@ TestCase {
         oobe.beat = 1;
         child("oobeOnline").done();
         compare(oobe.beat, 2);
-        oobe.beat = 3;
+        oobe.beat = 4;
         child("oobeLook").done();
-        compare(oobe.beat, 4);
+        compare(oobe.beat, 5);
     }
 
     function test_progressShowsOneOfFiveOnGetOnline() {
@@ -180,10 +185,10 @@ TestCase {
         verify(progress.visible);
         compare(progress.count, 5);
         compare(progress.current, 1);
-        oobe.beat = 5;
+        oobe.beat = 6;
         compare(progress.current, 5);
         verify(progress.visible);
-        oobe.beat = 6;
+        oobe.beat = 7;
         verify(!progress.visible);
     }
 
@@ -195,7 +200,7 @@ TestCase {
         tryVerify(() => toggle.visible);
         mouseClick(toggle);
         compare(SettingsManagerCpp.reduceMotion, true);
-        compare(child("textSizeSlider").valueText, "100%");
+        compare(child("textSizeSlider").valueText, "100% · Default");
         compare(SettingsManagerCpp.userScaleFactor, 1);
     }
 
@@ -258,7 +263,7 @@ TestCase {
     }
 
     function test_freshSetupStartsOnHello() {
-        oobe.beat = 3;
+        oobe.beat = 4;
         const again = createTemporaryObject(oobeComponent, window.contentItem);
         compare(again.beat, 0);
     }
@@ -274,7 +279,7 @@ TestCase {
     }
 
     function test_wallpaperChoiceRevealsAcrossTheScreen() {
-        oobe.beat = 3;
+        oobe.beat = 4;
         const look = child("oobeLook");
         const backdrop = child("oobeBackdrop");
         compare(backdrop.width, oobe.width);
@@ -286,7 +291,7 @@ TestCase {
     }
 
     function test_flickPastTheThresholdCompletes() {
-        oobe.beat = 6;
+        oobe.beat = 7;
         swipeUp();
         compare(completeSpy.count, 1);
         tryVerify(() => SettingsManagerCpp.firstRunComplete);
@@ -294,7 +299,7 @@ TestCase {
     }
 
     function test_shortReleaseSpringsBack() {
-        oobe.beat = 6;
+        oobe.beat = 7;
         const nav = child("oobeNavBar");
         const surface = child("oobeSurface");
         const x = nav.width / 2, y = nav.height / 2;
@@ -307,11 +312,11 @@ TestCase {
         wait(50);
         compare(completeSpy.count, 0);
         verify(!SettingsManagerCpp.firstRunComplete);
-        compare(oobe.beat, 6);
+        compare(oobe.beat, 7);
     }
 
     function test_scaleTracksProgressDownToFortyFivePercent() {
-        oobe.beat = 6;
+        oobe.beat = 7;
         const tracker = child("oobeNavBar").minimizeTracker;
         const surface = child("oobeSurface");
         compare(surface.scale, 1);
@@ -336,7 +341,7 @@ TestCase {
 
     function test_reduceMotionFadesInsteadOfShrinking() {
         MMotion.reduceMotion = true;
-        oobe.beat = 6;
+        oobe.beat = 7;
         const tracker = child("oobeNavBar").minimizeTracker;
         tracker.value = tracker.to;
         compare(child("oobeSurface").scale, 1);
@@ -348,7 +353,7 @@ TestCase {
     }
 
     function test_tapOnThePillFinishes() {
-        oobe.beat = 6;
+        oobe.beat = 7;
         const nav = child("oobeNavBar");
         mouseClick(nav, nav.width / 2, nav.height / 2);
         compare(completeSpy.count, 1);
@@ -356,7 +361,7 @@ TestCase {
     }
 
     function test_enterFinishes() {
-        oobe.beat = 6;
+        oobe.beat = 7;
         tryVerify(() => child("oobeFinish").activeFocus);
         keyClick(Qt.Key_Return);
         compare(completeSpy.count, 1);
@@ -364,7 +369,7 @@ TestCase {
     }
 
     function test_returnContinuesTheBeatsAfterThePasscode() {
-        for (const [beat, name] of [[1, "oobeOnline"], [3, "oobeLook"], [4, "oobeSize"], [5, "oobeHub"]]) {
+        for (const [beat, name] of [[1, "oobeOnline"], [4, "oobeLook"], [5, "oobeSize"], [6, "oobeHub"]]) {
             oobe.beat = beat;
             tryVerify(() => child(name).activeFocus, 1000, name);
             keyClick(Qt.Key_Return);
@@ -373,7 +378,7 @@ TestCase {
     }
 
     function test_finishingTwiceCompletesOnce() {
-        oobe.beat = 6;
+        oobe.beat = 7;
         const nav = child("oobeNavBar");
         mouseClick(nav, nav.width / 2, nav.height / 2);
         mouseClick(nav, nav.width / 2, nav.height / 2);
@@ -399,9 +404,9 @@ TestCase {
     function test_pillNamesItsActionForScreenReaders() {
         const nav = child("oobeNavBar");
         compare(nav.pillAction, "Begin setup");
-        oobe.beat = 3;
+        oobe.beat = 4;
         compare(nav.pillAction, "");
-        oobe.beat = 6;
+        oobe.beat = 7;
         compare(nav.pillAction, "Go home");
     }
 
@@ -414,7 +419,7 @@ TestCase {
     }
 
     function test_finishIdleStartsTheDemo() {
-        oobe.beat = 6;
+        oobe.beat = 7;
         const demo = demoOn("oobeFinish");
         verify(!demo.running);
         tryVerify(() => demo.running, 10000);
@@ -422,7 +427,7 @@ TestCase {
     }
 
     function test_finishTwoShortReleasesStartTheDemo() {
-        oobe.beat = 6;
+        oobe.beat = 7;
         const demo = demoOn("oobeFinish");
         shortRelease();
         compare(completeSpy.count, 0);
@@ -433,7 +438,7 @@ TestCase {
     }
 
     function test_finishGoHomeAfterTheDemoCompletes() {
-        oobe.beat = 6;
+        oobe.beat = 7;
         tryVerify(() => demoOn("oobeFinish").running, 10000);
         const goHome = child("finishGoHome");
         tryVerify(() => goHome.visible, 15000);
@@ -445,7 +450,7 @@ TestCase {
 
     function test_finishDemoPlaysOnceUnderReduceMotion() {
         MMotion.reduceMotion = true;
-        oobe.beat = 6;
+        oobe.beat = 7;
         const demo = demoOn("oobeFinish");
         tryVerify(() => demo.running, 10000);
         compare(demo.loops, 1);
@@ -478,10 +483,10 @@ TestCase {
     }
 
     function test_backDoesNothingOnceLeaving() {
-        oobe.beat = 6;
+        oobe.beat = 7;
         oobe.finish();
         oobe.back();
-        compare(oobe.beat, 6);
+        compare(oobe.beat, 7);
     }
 
     function enterPasscode() {
@@ -493,13 +498,62 @@ TestCase {
     function test_backPastASetPasscodeSkipsIt() {
         oobe.beat = 2;
         enterPasscode();
-        compare(oobe.beat, 3);
+        compare(oobe.beat, 4);
         swipeBack();
         compare(oobe.beat, 1);
         verify(child("oobeOnline").visible);
         child("oobeOnline").done();
-        compare(oobe.beat, 3);
+        compare(oobe.beat, 4);
         compare(Security.firstRunPins, ["123456"]);
+    }
+
+    function test_noReaderSkipsTheFingerprint() {
+        oobe.beat = 2;
+        enterPasscode();
+        compare(oobe.beat, 4);
+        compare(Security.enrolls, []);
+        compare(child("oobeProgress").count, 5);
+    }
+
+    function test_aReaderAddsTheRightThumbWithTheNewPin() {
+        Security.hasFingerprintReader = true;
+        const progress = child("oobeProgress");
+        oobe.beat = 2;
+        compare(progress.count, 6);
+        compare(progress.current, 2);
+        enterPasscode();
+        compare(oobe.beat, 3);
+        compare(progress.current, 3);
+        verify(child("oobeFingerprint").visible);
+        compare(Security.enrolls, [["right-thumb", "123456"]]);
+        Security.fingerprintEnrolled("right-thumb");
+        mouseClick(child("fingerprintContinue"));
+        compare(oobe.beat, 4);
+        compare(progress.current, 4);
+        swipeBack();
+        compare(oobe.beat, 1);
+    }
+
+    function test_fingerprintCanBeSkipped() {
+        Security.hasFingerprintReader = true;
+        oobe.beat = 2;
+        enterPasscode();
+        compare(oobe.beat, 3);
+        mouseClick(child("fingerprintNotNow"));
+        compare(oobe.beat, 4);
+        verify(!Security.enrolling);
+        compare(child("oobeFingerprint").pin, "");
+    }
+
+    function test_existingPinSkipsTheFingerprint() {
+        Security.hasFingerprintReader = true;
+        Security.hasQuickPIN = true;
+        oobe = createTemporaryObject(oobeComponent, window.contentItem);
+        swipeUp();
+        child("oobeOnline").done();
+        compare(oobe.beat, 4);
+        compare(Security.enrolls, []);
+        compare(child("oobeProgress").count, 4);
     }
 
     function test_existingPinNeverAsksForAPasscode() {
@@ -514,31 +568,58 @@ TestCase {
         compare(progress.count, 4);
         compare(progress.current, 1);
         child("oobeOnline").done();
-        compare(oobe.beat, 3);
+        compare(oobe.beat, 4);
         compare(progress.current, 2);
-        oobe.beat = 5;
+        oobe.beat = 6;
         compare(progress.current, 4);
-        oobe.beat = 3;
+        oobe.beat = 4;
         swipeBack();
         compare(oobe.beat, 1);
         verify(!shown);
         compare(Security.firstRunPins, []);
     }
 
+    function test_noWifiHardwareSkipsGetOnline() {
+        Network.wifiAvailable = false;
+        const progress = child("oobeProgress");
+        swipeUp();
+        compare(oobe.beat, 2);
+        compare(progress.count, 4);
+        compare(progress.current, 1);
+        oobe.beat = 4;
+        compare(progress.current, 2);
+        oobe.beat = 2;
+        swipeBack();
+        compare(oobe.beat, 0);
+    }
+
+    function test_noWifiAndAnExistingPinStartOnMakeItYours() {
+        Network.wifiAvailable = false;
+        Security.hasQuickPIN = true;
+        oobe = createTemporaryObject(oobeComponent, window.contentItem);
+        const progress = child("oobeProgress");
+        swipeUp();
+        compare(oobe.beat, 4);
+        compare(progress.count, 3);
+        compare(progress.current, 1);
+        swipeBack();
+        compare(oobe.beat, 0);
+    }
+
     function test_doneFromABeatNotShownIsIgnored() {
-        oobe.beat = 3;
+        oobe.beat = 4;
         child("oobeHub").done();
         child("oobeOnline").done();
-        compare(oobe.beat, 3);
+        compare(oobe.beat, 4);
     }
 
     function test_backDuringTheHubConfirmationStaysBack() {
-        oobe.beat = 5;
+        oobe.beat = 6;
         child("oobeHub").succeed();
         swipeBack();
-        compare(oobe.beat, 4);
+        compare(oobe.beat, 5);
         wait(1700);
-        compare(oobe.beat, 4);
+        compare(oobe.beat, 5);
         verify(child("oobeSize").visible);
     }
 }

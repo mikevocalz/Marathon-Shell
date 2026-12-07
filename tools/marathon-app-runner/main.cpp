@@ -16,6 +16,8 @@
 #include <QDebug>
 #include <QUrl>
 #include <QTimer>
+#include <QDBusArgument>
+#include <QDBusMessage>
 #include <QQuickItem>
 #include <QFile>
 #include <QTextStream>
@@ -56,6 +58,7 @@ T *exposeClient(QQmlContext *ctx, const char *name, bool singleton = true) {
 #endif
 
 #include "marathon-app-native/src/apps.cxxqt.h"
+#include "marathon-app-native/src/portal_permissions.cxxqt.h"
 #include "marathon-app-native/src/keel.cxxqt.h"
 #include "marathon-app-native/src/runner.cxxqt.h"
 #include "marathon-app-native/src/world_clock.cxxqt.h"
@@ -129,6 +132,7 @@ static void applyMainPriorityForActive(bool active) {
 #include "marathon-app-native/src/network.cxxqt.h"
 #include "marathon-app-native/src/notifications.cxxqt.h"
 #include "marathon-app-native/src/permissions.cxxqt.h"
+#include "marathon-app-native/src/pilot.cxxqt.h"
 #include "marathon-app-native/src/power.cxxqt.h"
 #include "marathon-app-native/src/security.cxxqt.h"
 #include "marathon-app-native/src/sensors.cxxqt.h"
@@ -139,6 +143,7 @@ static void applyMainPriorityForActive(bool active) {
 #include "marathon-app-native/src/store.cxxqt.h"
 #include "marathon-app-native/src/stores.cxxqt.h"
 #include "marathon-app-native/src/telephony.cxxqt.h"
+#include "marathon-app-native/src/files.cxxqt.h"
 #include "marathon-app-native/src/terminal.cxxqt.h"
 #include "marathon-app-native/src/updates.cxxqt.h"
 #include "platformtypes.h"
@@ -152,11 +157,48 @@ static void applyMainPriorityForActive(bool active) {
 static bool invokeRoot(QObject *root, const char *method, const char *fallback) {
     if (!root)
         return false;
-    QVariant ret;
-    if (QMetaObject::invokeMethod(root, method, Qt::DirectConnection, Q_RETURN_ARG(QVariant, ret)))
-        return ret.toBool();
+    // A typed QML handler (`function handleBack(): bool`) returns bool, an
+    // untyped one QVariant; Qt refuses a call that asks for the other.
+    const int index = root->metaObject()->indexOfMethod(QByteArray(method) + "()");
+    if (index >= 0) {
+        const QMetaMethod handler = root->metaObject()->method(index);
+        if (handler.returnMetaType() == QMetaType::fromType<bool>()) {
+            bool handled = false;
+            return handler.invoke(root, Qt::DirectConnection, Q_RETURN_ARG(bool, handled)) &&
+                handled;
+        }
+        QVariant ret;
+        return handler.invoke(root, Qt::DirectConnection, Q_RETURN_ARG(QVariant, ret)) &&
+            ret.toBool();
+    }
     QMetaObject::invokeMethod(root, fallback, Qt::DirectConnection);
     return true;
+}
+
+// The app root's handler for a lifecycle step, if it has one: before the
+// freeze it saves what a kill would lose; after the thaw it catches up.
+static void notifyRoot(QObject *root, const char *method) {
+    if (root && root->metaObject()->indexOfMethod(QByteArray(method) + "()") >= 0)
+        QMetaObject::invokeMethod(root, method, Qt::DirectConnection);
+}
+
+// A status-bar tap: the current page's outermost visible view that can
+// scroll to its top (Silica's flickables), breadth first, does.
+static void scrollToTop(QObject *root, QQuickWindow *window) {
+    QQuickItem *start = nullptr;
+    if (QObject *stack = root ? root->property("pageStack").value<QObject *>() : nullptr)
+        start = stack->property("currentPage").value<QQuickItem *>();
+    QList<QQuickItem *> queue{start ? start : window->contentItem()};
+    while (!queue.isEmpty()) {
+        QQuickItem *item = queue.takeFirst();
+        if (!item->isVisible())
+            continue;
+        if (item->metaObject()->indexOfMethod("scrollToTop()") >= 0) {
+            QMetaObject::invokeMethod(item, "scrollToTop", Qt::DirectConnection);
+            return;
+        }
+        queue.append(item->childItems());
+    }
 }
 
 // A Keel app's window close (xdg_toplevel.close from the task switcher)
@@ -195,6 +237,30 @@ static bool subtreeHasFocus(const QQuickItem *item) {
     return false;
 }
 
+// Keel takes the host's ambience from an asynchronous reply, after the
+// window maps; there it counts as a change, and the app fades out and back
+// in, its first frames in the default colours. Hand it over before then.
+static void applyHostAmbience(QQmlEngine *engine) {
+    const QString address = qEnvironmentVariable("KEEL_SHELL_DBUS");
+    QObject      *shell   = engine->singletonInstance<QObject *>(qmlTypeId("Keel", 1, 0, "Shell"));
+    if (address.isEmpty() || !shell)
+        return;
+    const QString   name = QStringLiteral("marathon-runner-ambience");
+    QDBusConnection peer = QDBusConnection::connectToPeer(address, name);
+    QDBusMessage    call = QDBusMessage::createMethodCall(
+        QString(), QStringLiteral("/org/shipwright/keel/Shell"),
+        QStringLiteral("org.shipwright.keel.Shell1"), QStringLiteral("GetAmbience"));
+    const QDBusMessage reply = peer.call(call, QDBus::Block, 250);
+    QDBusConnection::disconnectFromPeer(name);
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+        return;
+    QVariantMap ambience;
+    reply.arguments().constFirst().value<QDBusArgument>() >> ambience;
+    if (!ambience.isEmpty())
+        QMetaObject::invokeMethod(shell, "onAmbienceChanged", Qt::DirectConnection,
+                                  Q_ARG(QVariantMap, ambience));
+}
+
 // MarathonOS.Shell roots, ahead of Qt's defaults. App-independent, so a pool
 // spare sets them up before it is adopted.
 static int  sharedImportPathCount = 0;
@@ -218,6 +284,8 @@ int main(int argc, char *argv[]) {
     // the pool, so STAGE 1 is skipped entirely.
     marathon::runner::Launch launch   = marathon::runner::launch();
     const bool               poolMode = launch.pool;
+    // Before any thread or app code; a spare with a spare's paths.
+    marathon::runner::confine(launch.app_id);
 
     // STAGE 1: Pre-QGuiApplication. We peek at the manifest to learn
     // which Qt modules this app needs at process scope (currently just
@@ -345,11 +413,15 @@ int main(int argc, char *argv[]) {
     // Keel reads its host environment when its plugin first creates the Shell
     // client, which in a pool spare happens during warm-up, so the host must
     // exist before then.
-    auto startKeelHost = [&keelHost]() {
+    // A spare's bus reaches only dconf until it is adopted and given its
+    // app's, so it follows the ambience from then.
+    auto startKeelHost = [&keelHost, &launch]() {
         keelHost = std::make_unique<marathon::platform::KeelHost>();
         if (!keelHost->start(qRound(QGuiApplication::primaryScreen()->physicalDotsPerInch()))) {
             qWarning() << "[marathon-app-runner] Keel host failed to start";
             keelHost.reset();
+        } else if (!launch.app_id.isEmpty()) {
+            keelHost->followAmbience();
         }
     };
     if (poolMode) {
@@ -430,6 +502,8 @@ int main(int argc, char *argv[]) {
                     [](QtMsgType, const QMessageLogContext &, const QString &) {});
                 for (qsizetype i = 0; i < types.count(); ++i)
                     delete qobject_cast<QQmlComponent *>(types.at(i))->create();
+                // PageHeader's Qt.callLater, which then finds its header gone.
+                QCoreApplication::sendPostedEvents();
                 qInstallMessageHandler(logged);
             }
         }
@@ -451,9 +525,8 @@ int main(int argc, char *argv[]) {
         // pump normally while the spare idles.
         QByteArray line;
         {
-            ::fcntl(0, F_SETFL,
-                    ::fcntl(0, F_GETFL) |
-                        O_NONBLOCK); // NOLINT(bugprone-signed-bitwise) fcntl flags are int
+            const int flags = ::fcntl(0, F_GETFL);
+            ::fcntl(0, F_SETFL, flags | O_NONBLOCK); // NOLINT(bugprone-signed-bitwise)
             QEventLoop      wait;
             QSocketNotifier notifier(0, QSocketNotifier::Read);
             QObject::connect(&notifier, &QSocketNotifier::activated, &wait, [&line, &wait]() {
@@ -497,6 +570,8 @@ int main(int argc, char *argv[]) {
             qCritical() << "[marathon-app-runner] Bad pool adopt message:" << line;
             return 2;
         }
+        if (keelHost)
+            keelHost->followAmbience();
         // Report adopt -> frame: the portion of launch the pool influences.
         startupTimer.restart();
         if (logStartup) {
@@ -783,6 +858,11 @@ int main(int argc, char *argv[]) {
         "MarathonOS.Settings", 1, 0, "AndroidApps", [](QQmlEngine *, QJSEngine *) -> QObject * {
             return new marathon::platform::AndroidApps();
         });
+    qmlRegisterSingletonType<marathon::platform::PortalPermissions>(
+        "MarathonOS.Settings", 1, 0, "PortalPermissions",
+        [](QQmlEngine *, QJSEngine *) -> QObject * {
+            return new marathon::platform::PortalPermissions();
+        });
     qmlRegisterSingletonType<marathon::platform::MmsSettings>(
         "MarathonOS.Settings", 1, 0, "MmsSettings", [](QQmlEngine *, QJSEngine *) -> QObject * {
             return new marathon::platform::MmsSettings();
@@ -807,6 +887,15 @@ int main(int argc, char *argv[]) {
         });
     qmlRegisterType<marathon::platform::StorageInfo>("MarathonOS.Settings", 1, 0, "StorageInfo");
     qmlRegisterType<marathon::platform::TimeZoneList>("MarathonOS.Settings", 1, 0, "TimeZoneList");
+
+    // The Pilot app's client of pilotd, made when its QML first reads it.
+    qmlRegisterSingletonType<marathon::pilot::Pilot>(
+        "MarathonOS.Pilot", 1, 0, "Pilot",
+        [](QQmlEngine *, QJSEngine *) -> QObject * { return new marathon::pilot::Pilot(); });
+
+    // The Files app's folder listing.
+    qmlRegisterType<marathon::files::FolderModel>("MarathonOS.Files", 1, 0, "FolderModel");
+    qmlRegisterType<marathon::files::FileTransfer>("MarathonOS.Files", 1, 0, "FileTransfer");
 
     // The Terminal app's VT engine and painter.
     qmlRegisterType<marathon::terminal::TerminalEngine>("MarathonOS.Terminal", 1, 0,
@@ -943,20 +1032,24 @@ int main(int argc, char *argv[]) {
     QObject::connect(
         &lifecycle, &marathon::runner::RunnerLifecycle::forwardRequested, &lifecycle,
         [&]() { lifecycle.answer(invokeRoot(appRoot, "handleForward", "forwardPressed")); });
+    QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::scrollToTopRequested,
+                     &lifecycle, [&]() { scrollToTop(appRoot, &view); });
     // Keel.Actions owns its name on Qt's session-bus connection.
     auto actionsReleased = std::make_shared<bool>(false);
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::prepareFreezeRequested,
-                     &lifecycle, [actionsReleased]() {
+                     &lifecycle, [actionsReleased, &appRoot]() {
+                         notifyRoot(appRoot, "handleFreeze");
                          const QString name = qEnvironmentVariable("KEEL_ACTIONS_APP_ID");
                          if (!name.isEmpty())
                              *actionsReleased =
                                  QDBusConnection::sessionBus().unregisterService(name);
                      });
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::thawed, &lifecycle,
-                     [actionsReleased]() {
+                     [actionsReleased, &appRoot]() {
                          if (*actionsReleased)
                              *actionsReleased = !QDBusConnection::sessionBus().registerService(
                                  qEnvironmentVariable("KEEL_ACTIONS_APP_ID"));
+                         notifyRoot(appRoot, "handleThaw");
                      });
     lifecycle.serve(appId);
 
@@ -1060,6 +1153,7 @@ int main(int argc, char *argv[]) {
 
                 if (logStartup)
                     marathon::runner::log_startup(appId, "created", startupTimer.elapsed());
+                applyHostAmbience(view.engine());
                 // Map only once the app's content exists: an earlier show() hands
                 // the shell empty frames, which it reveals as a black window.
                 view.show();

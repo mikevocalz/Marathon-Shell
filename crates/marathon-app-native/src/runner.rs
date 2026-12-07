@@ -17,6 +17,8 @@ use marathon_rt::{io, log};
 use zbus::fdo;
 use zbus::message::Header;
 
+use crate::confine::confine;
+
 #[cxx_qt::bridge(namespace = "marathon::runner")]
 pub mod ffi {
     #[namespace = ""]
@@ -42,6 +44,10 @@ pub mod ffi {
         /// The command line, and `MARATHON_APP_ROUTE*` for what it leaves
         /// out. Read before Qt starts; prints usage and exits on `--help`.
         fn launch() -> Launch;
+        /// Inside the shell's bwrap, before any thread or app code: the
+        /// seccomp filter and Landlock (`crate::confine`). A spare has no
+        /// app id.
+        fn confine(app_id: &QString);
         /// A spare's adoption: one JSON line on stdin (its app, route and
         /// environment, which it exports). An empty app id for a bad line.
         fn adopt(line: &QByteArray) -> Launch;
@@ -72,6 +78,9 @@ pub mod ffi {
         #[qsignal]
         #[cxx_name = "forwardRequested"]
         fn forward_requested(self: Pin<&mut Self>);
+        #[qsignal]
+        #[cxx_name = "scrollToTopRequested"]
+        fn scroll_to_top_requested(self: Pin<&mut Self>);
         /// Frozen, the app holds no bus name: a call for it then
         /// bus-activates and the shell thaws it.
         #[qsignal]
@@ -462,6 +471,12 @@ impl Lifecycle1 {
         .await
     }
 
+    /// The status bar was tapped: the current page scrolls to its top.
+    async fn scroll_to_top(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
+        caller_is_shell(&h).await?;
+        self.gui(RunnerLifecycle::scroll_to_top_requested).await
+    }
+
     /// 1 while the app's cover is on screen in the task switcher.
     async fn set_cover_status(
         &self,
@@ -473,6 +488,13 @@ impl Lifecycle1 {
             host.set_cover_status(status);
         }
         Ok(())
+    }
+
+    /// The cover's action strip (count, height in cover pixels), for the
+    /// switcher card to pass taps there to the cover.
+    async fn cover_action_strip(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<(i32, i32)> {
+        caller_is_shell(&h).await?;
+        Ok(crate::keel::host().map_or((0, 0), marathon_keel::Host::cover_action_strip))
     }
 
     async fn prepare_freeze(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {

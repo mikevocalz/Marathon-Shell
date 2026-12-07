@@ -4,12 +4,12 @@ import MarathonOS.Shell
 import QtQuick
 import Sailfish.Silica 1.0 as Silica
 
-// Now Bar: live-activity row (music / call / nav / timer) drawn as a
-// A list item: glass-ring glyph, title and a secondary line.
+// Now Bar: a live activity (music / call / nav / timer) on the ambience: a
+// tinted glyph or the artwork, a title and a secondary line, and transport.
 Item {
     id: root
 
-    implicitHeight: Math.max(Silica.Theme.itemSizeSmall, textColumn.implicitHeight + Silica.Theme.paddingSmall * 2)
+    implicitHeight: Math.max(Silica.Theme.itemSizeSmall, textColumn.implicitHeight + Silica.Theme.paddingMedium * 2)
 
     property string variant: "music"          // "music" | "call" | "nav" | "timer"
     property string iconName: "music"
@@ -26,6 +26,9 @@ Item {
     property bool canGoPrevious: false
     property bool canGoNext: false
     property url artworkSource: ""
+    // The glyph's disc, or the artwork, and the glyph.
+    property real badgeSize: Silica.Theme.iconSizeMedium
+    property real badgeGlyphSize: Silica.Theme.iconSizeExtraSmall
 
     readonly property bool down: area.pressed && area.containsMouse
 
@@ -56,35 +59,33 @@ Item {
         }
     }
 
-    Rectangle {
+    MPressHighlight {
         anchors.fill: parent
-        color: root.down ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : "transparent"
+        down: root.down
     }
 
     Row {
         anchors.fill: parent
-        anchors.leftMargin: Silica.Theme.paddingSmall
+        anchors.leftMargin: Silica.Theme.paddingMedium
         anchors.rightMargin: Silica.Theme.paddingSmall
-        spacing: Silica.Theme.paddingMedium
+        spacing: Silica.Theme.paddingLarge
 
         Item {
             id: badgeWrap
-            width: Silica.Theme.iconSizeMedium
+            width: root.badgeSize
             height: width
             anchors.verticalCenter: parent.verticalCenter
 
             Rectangle {
                 anchors.fill: parent
                 radius: width / 2
-                color: "transparent"
-                border.width: Math.max(1, Math.round(Silica.Theme.paddingSmall / 4))
-                border.color: Silica.Theme.rgba(Silica.Theme.primaryColor, 0.35)
+                color: Silica.Theme.rgba(root.tintColor, 0.16)
                 visible: artwork.status !== Image.Ready
 
                 GlyphIcon {
                     anchors.centerIn: parent
                     name: root.iconName
-                    size: Silica.Theme.iconSizeExtraSmall
+                    size: root.badgeGlyphSize
                     color: root.tintColor
                 }
             }
@@ -116,7 +117,7 @@ Item {
                     NumberAnimation {
                         from: 0.5
                         to: 0.0
-                        duration: 1200
+                        duration: MMotion.ms(1200)
                         easing.type: Easing.OutCubic
                     }
                     NumberAnimation {
@@ -153,7 +154,7 @@ Item {
         Item {
             id: visualWrap
             anchors.verticalCenter: parent.verticalCenter
-            width: root.variant === "music" && !root.controls ? visualiser.implicitWidth : 0
+            width: visualiser.visible ? visualiser.implicitWidth : 0
             height: Silica.Theme.paddingLarge
 
             Row {
@@ -161,7 +162,7 @@ Item {
                 readonly property real unit: Math.max(2, Math.round(Silica.Theme.paddingSmall / 3))
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: visualiser.unit
-                visible: root.variant === "music" && !root.controls
+                visible: root.variant === "music" && root.playing && !root.controls
 
                 Repeater {
                     model: [0.5, 0.85, 0.35, 0.7, 0.45]
@@ -183,13 +184,13 @@ Item {
                             NumberAnimation {
                                 from: bar.fullHeight
                                 to: visualiser.unit
-                                duration: 280 + bar.index * 70
+                                duration: MMotion.ms(280 + bar.index * 70)
                                 easing.type: Easing.InOutQuad
                             }
                             NumberAnimation {
                                 from: visualiser.unit
                                 to: bar.fullHeight
-                                duration: 280 + bar.index * 70
+                                duration: MMotion.ms(280 + bar.index * 70)
                                 easing.type: Easing.InOutQuad
                             }
                         }

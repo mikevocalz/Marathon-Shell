@@ -15,7 +15,8 @@ except ImportError:
     jsonschema = None
 
 ROOT = devices.ROOT
-COPIED = ["devices", "socs", "packaging/packages", "scripts/flash", devices.SHELL_KEYS_SRC.as_posix()]
+COPIED = ["devices", "socs", "packaging/packages", "scripts/flash", devices.SHELL_KEYS_SRC.as_posix(),
+          devices.POWER_SRC.as_posix()]
 
 
 @unittest.skipIf(jsonschema is None, "needs the jsonschema module")
@@ -68,6 +69,18 @@ class Check(unittest.TestCase):
     def test_schema_violation(self):
         self.edit("devices/qemu/aarch64/device.toml", 'status = "working"', 'status = "great"')
         self.assertError("status: 'great' is not one of")
+
+    def test_display_technology_outside_the_enum(self):
+        self.edit("devices/hackberrypi/cm5/device.toml", "[profile]\n", '[profile]\ndisplay_technology = "plasma"\n')
+        self.assertError("display_technology: 'plasma' is not one of")
+
+    def test_carrier_on_a_bootable_image(self):
+        self.edit("devices/zinwa/q25/device.toml", 'bootloader = "none"', 'bootloader = "systemd-boot"')
+        self.assertError("build.bootloader must be \"none\"")
+
+    def test_carrier_dtb_outside_the_dtbs(self):
+        self.edit("devices/zinwa/q25/device.toml", 'dtb = "mediatek/mt8781-zinwa-q25.dtb"', 'dtb = "../linux.efi"')
+        self.assertError("boot/carrier/dtb")
 
     def test_directory_mismatch(self):
         self.edit("devices/oneplus/enchilada/device.toml", 'codename = "enchilada"', 'codename = "fajita"')
@@ -131,6 +144,36 @@ class Profile(unittest.TestCase):
         self.tree.devices["raspberry/pi5"]["profile"]["frobnicate"] = True
         with self.assertRaises(ValueError):
             self.tree.render_profile("raspberry/pi5")
+
+
+class Carrier(unittest.TestCase):
+    def setUp(self):
+        self.tree = devices.Tree(ROOT)
+
+    def test_q25_keeps_its_names(self):
+        self.assertEqual(devices.parse_conf(self.tree.render_carrier("zinwa-q25")), {
+            "CARRIER_NAME": "q25",
+            "CARRIER_DTB": "mediatek/mt8781-zinwa-q25.dtb",
+            "CARRIER_CMDLINE": "/usr/lib/kernel-cmdline.d/50-device-zinwa-q25.conf",
+        })
+
+    def test_mp01(self):
+        conf = devices.parse_conf(self.tree.render_carrier("minimal-mp01"))
+        self.assertEqual(conf["CARRIER_NAME"], "mp01")
+        self.assertEqual(conf["CARRIER_DTB"], "mediatek/mt6789-minimal-mp01-vendor.dtb")
+        self.assertEqual(conf["CARRIER_CMDLINE"], "/usr/lib/kernel-cmdline.d/50-device-minimal-mp01.conf")
+
+    def test_the_system_boots_after_the_pin_by_default(self):
+        for target in ("zinwa-q25", "minimal-mp01"):
+            self.assertNotIn("CARRIER_BOOT_BEHIND_PIN", devices.parse_conf(self.tree.render_carrier(target)))
+
+    def test_the_jolla_boots_behind_the_pin(self):
+        conf = devices.parse_conf(self.tree.render_carrier("jolla-jp2601"))
+        self.assertEqual(conf["CARRIER_BOOT_BEHIND_PIN"], "1")
+
+    def test_target_without_a_carrier(self):
+        self.assertEqual(self.tree.render_carrier("raspberry-pi5"), "")
+        self.assertEqual(self.tree.render_carrier("no-such-target"), "")
 
 
 if __name__ == "__main__":

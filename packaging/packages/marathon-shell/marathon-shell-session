@@ -49,6 +49,9 @@ fi
 export XDG_SESSION_TYPE=wayland
 export XDG_SESSION_DESKTOP=marathon
 export XDG_CURRENT_DESKTOP=marathon
+# X11 apps (VLC) reach rootless Xwayland through xwayland-satellite, which
+# marathon-xwayland.socket starts on the first connection to :0.
+[ -x /usr/bin/xwayland-satellite ] && export DISPLAY=:0
 # Alpine/musl otherwise starts graphical sessions in the ASCII C locale.
 # Toolkits then redo locale fallbacks and mishandle Unicode filenames.
 export LANG="${LANG:-C.UTF-8}"
@@ -203,7 +206,10 @@ elif [ "$IS_VIRTIO_GPU" = 1 ]; then
     # check is the more direct signal — that file existing IS the virgl
     # Gallium driver being installed — with the libgallium scan kept as a
     # fallback for layouts that name it differently.
-    GALLIUM_SO="$(ls /usr/lib/libgallium*.so* 2>/dev/null | head -1)"
+    GALLIUM_SO=
+    for so in /usr/lib/libgallium*.so*; do
+        [ -e "$so" ] && GALLIUM_SO=$so && break
+    done
     if [ -e /usr/lib/dri/virtio_gpu_dri.so ]; then
         : # virgl Gallium driver present — hardware GL is possible
     elif [ -z "$GALLIUM_SO" ] || ! grep -qa virgl "$GALLIUM_SO" 2>/dev/null; then
@@ -329,8 +335,8 @@ export QT_QUICK_CONTROLS_STYLE=Basic
 export QT_AUTO_SCREEN_SCALE_FACTOR=0
 export QT_ENABLE_HIGHDPI_SCALING=0
 
-# Threaded scenegraph (uses additional cores for paint/upload).
-export QSG_RENDER_LOOP=threaded
+# Default to threaded; a device session may require the software/basic loop.
+export QSG_RENDER_LOOP="${QSG_RENDER_LOOP:-threaded}"
 
 # QML disk cache for fast cold-start.
 # Cache is keyed by qmlcache's internal hashes — but they do NOT include
@@ -357,14 +363,15 @@ fi
 # advertises the render device through zwp_linux_dmabuf_v1 v4 main_device
 # feedback AND imports the app's dmabuf buffers to EGLImages. Mesa >= 26.1
 # on etnaviv needs that v4 feedback to discover renderD128; without it every
-# app degrades to llvmpipe (software). Stock Qt only ships a v3 dmabuf plugin
-# (no feedback), so it can't be used.
+# app degrades to llvmpipe (software). Up to 6.11 stock Qt shipped only a v3
+# dmabuf plugin (no feedback); 6.12's linux-dmabuf-v1 plugin is untried here,
+# so ours keeps its own key and file name beside it.
 #
 # Do NOT add "wayland-egl" to this SERVER list: Qt's wayland-egl server
 # integration segfaults in createBufferFor() on etnaviv because Mesa's EGL
 # has no eglQueryWaylandBufferWL, and it crash-loops the compositor the
 # instant an app commits its first buffer. (Validated live on L5 2026-07-06.)
-export QT_WAYLAND_HARDWARE_INTEGRATION="linux-dmabuf-v1"
+export QT_WAYLAND_HARDWARE_INTEGRATION="marathon-linux-dmabuf-v1"
 
 # The APP CLIENTS (which inherit this env) use the stock wayland-egl CLIENT
 # integration — Mesa allocates via EGL and shares through zwp_linux_dmabuf_v1
@@ -586,17 +593,22 @@ fi
 #
 # xdg-desktop-portal (file chooser, and the Secret portal flatpak apps use for
 # their keyrings) is PartOf/Requisite graphical-session.target, which only a
-# session unit may start. Once the compositor's socket exists, hand the user
-# manager the display and start marathon-session.target, which binds it.
+# session unit may start. Once the shell has drawn its first frame, hand the
+# user manager the display and start marathon-session.target, which binds it:
+# what that target starts (Deckard's Android, mail, portals) would otherwise
+# load alongside the shell's QML.
 if command -v systemctl >/dev/null 2>&1; then
+    rm -f "$XDG_RUNTIME_DIR/marathon-shell-ready"
     (
         socket="${MARATHON_WL_SOCKET_NAME:-marathon-wayland-0}"
-        for _ in $(seq 1 60); do
-            [ -S "$XDG_RUNTIME_DIR/$socket" ] && break
-            sleep 0.5
+        # $$ is the shell once the launch below execs it.
+        while [ ! -e "$XDG_RUNTIME_DIR/marathon-shell-ready" ]; do
+            kill -0 $$ 2>/dev/null || exit 0
+            sleep 0.2
         done
         systemctl --user set-environment WAYLAND_DISPLAY="$socket" \
-            XDG_CURRENT_DESKTOP="$XDG_CURRENT_DESKTOP" XDG_SESSION_TYPE=wayland
+            XDG_CURRENT_DESKTOP="$XDG_CURRENT_DESKTOP" XDG_SESSION_TYPE=wayland \
+            ${DISPLAY:+DISPLAY="$DISPLAY"}
         systemctl --user start marathon-session.target
         # A hot shell replacement keeps the user manager alive. Rebind portal
         # processes which inherited the previous compositor socket instead of
@@ -640,9 +652,15 @@ if command -v systemd-run >/dev/null 2>&1 && \
     #
     # On SIGTERM the shell gives its apps 3 s to close before it exits;
     # TimeoutStopSec covers that and bounds a hung shell at shutdown.
+    #
+    # The graphical session lives as long as this compositor: when the scope
+    # goes, crashed or stopped, so does graphical-session.target and every
+    # service PartOf it, and a stop of both stops the session first.
     exec $JOURNAL systemd-run --user --quiet --collect --scope \
         --slice=marathon.slice \
         --unit="marathon-shell-$$" \
+        --property=PropagatesStopTo=graphical-session.target \
+        --property=Before=graphical-session.target \
         --property=TimeoutStopSec=5 \
         --property=IOAccounting=yes \
         --property=IOWeight=100 \

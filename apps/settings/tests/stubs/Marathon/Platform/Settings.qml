@@ -5,12 +5,30 @@ QtObject {
     property string timeZone: "Europe/London"
     property string wallpaperPath: "file:///wallpapers/slate-aurora.svg"
     property string timeFormat: "24h"
+    property string units: "auto"
+    property string assistKeyPress: "camera"
+    property var speedKeys: ({
+            "c": "camera",
+            "s": "settings"
+        })
+    property string assistKeyHold: "pilot-voice"
+    property string privacySwitch: "microphone,camera,location"
+    property bool nfcEnabled: true
+    property string trackpadMode: "gesture"
+    property bool trackpadNaturalScroll: true
+    property bool showNavigationBar: true
     property var hiddenApps: []
     property int appGridColumns: 0
     property bool dndEnabled: false
     property bool reduceMotion: false
     property real userScaleFactor: 1
+    property real defaultUserScaleFactor: 1
     property int screenTimeout: 60000
+    property bool nightshadeEnabled: false
+    property int nightshadeFrom: 1320
+    property int nightshadeTo: 420
+    property var nightshadeItems: ["clock", "battery", "weather", "notifications"]
+    property string nightshadeTint: "red"
     property string ringtone: "/sounds/ring_classic.wav"
     property string notificationSound: "/sounds/chime.wav"
     property string alarmSound: "/sounds/alarm_dawn.wav"
@@ -28,6 +46,10 @@ QtObject {
     property bool automaticTimeZone: true
     property var systemTimes: []
     property bool vibrationEnabled: true
+    property bool gtkTheming: true
+    property bool kdeTheming: true
+    property bool androidTheming: true
+    property var unthemedApps: []
 
     signal dateTimeChangeFailed(string reason)
 
@@ -36,15 +58,23 @@ QtObject {
     }
 
     function reset() {
+        showNavigationBar = true;
         timeZone = "Europe/London";
         wallpaperPath = "file:///wallpapers/slate-aurora.svg";
         timeFormat = "24h";
+        units = "auto";
         hiddenApps = [];
         appGridColumns = 0;
         dndEnabled = false;
         reduceMotion = false;
         userScaleFactor = 1;
+        defaultUserScaleFactor = 1;
         screenTimeout = 60000;
+        nightshadeEnabled = false;
+        nightshadeFrom = 1320;
+        nightshadeTo = 420;
+        nightshadeItems = ["clock", "battery", "weather", "notifications"];
+        nightshadeTint = "red";
         ringtone = "/sounds/ring_classic.wav";
         notificationSound = "/sounds/chime.wav";
         alarmSound = "/sounds/alarm_dawn.wav";
@@ -62,6 +92,10 @@ QtObject {
         automaticTimeZone = true;
         systemTimes = [];
         vibrationEnabled = true;
+        gtkTheming = true;
+        kdeTheming = true;
+        androidTheming = true;
+        unthemedApps = [];
     }
     function availableRingtones() {
         return ["/sounds/ring_classic.wav", "/sounds/ring_bright.wav"];

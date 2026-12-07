@@ -65,6 +65,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setAutoUpdate"]
         fn set_auto_update(self: &Updates, on: bool);
+        /// Follow the test feed (developer builds) or the stable one.
+        #[qinvokable]
+        #[cxx_name = "setDeveloperUpdates"]
+        fn set_developer_updates(self: &Updates, on: bool);
         /// The phone asks for a PIN at startup: a restart nobody watches
         /// would wait at the prompt, alarms and calls with it.
         #[qinvokable]
@@ -181,6 +185,8 @@ enum Effect {
     Cancel,
     Reboot,
     Notice(Notice, String),
+    /// Close the notice row: what it asked for has happened.
+    Withdraw,
 }
 
 /// What outlives the shell, in updates.json.
@@ -231,6 +237,10 @@ impl Saved {
 }
 
 #[derive(Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the switches Settings shows and the work in flight"
+)]
 struct Machine {
     os_version: String,
     boot_id: String,
@@ -249,6 +259,8 @@ struct Machine {
     rolled_back: String,
     error: String,
     startup_pin: bool,
+    /// Updates come from the test feed (marathon-update-channel).
+    developer: bool,
     cancelled: String,
     effects: Vec<Effect>,
 }
@@ -259,6 +271,7 @@ impl Machine {
             os_version,
             boot_id,
             saved,
+            developer: developer_channel(),
             download_size: -1,
             ..Self::default()
         }
@@ -279,6 +292,7 @@ impl Machine {
             "lastError": self.error,
             "lastCheckedMs": self.saved.last_checked,
             "autoUpdate": !self.saved.manual,
+            "developerUpdates": self.developer,
             "restartScheduled": self.restart_scheduled(),
         })
     }
@@ -317,6 +331,13 @@ impl Machine {
             }
         } else {
             self.state = State::Idle;
+            // Running the version a restart notice asked for, after a
+            // fallback boot posted it: nothing is left to restart for.
+            if self.saved.notices.get("Restart") == Some(&self.os_version) {
+                self.saved.notices.remove("Restart");
+                self.dirty = true;
+                self.effects.push(Effect::Withdraw);
+            }
             if updated {
                 let os = self.os_version.clone();
                 self.announce(Notice::Updated, &os);
@@ -514,6 +535,8 @@ enum Msg {
     Reboot,
     ScheduleRestart,
     AutoUpdate(bool),
+    Developer(bool),
+    DeveloperSet(Option<bool>),
     StartupPin(bool),
     Reconsider(bool),
     Probed(Option<OwnedObjectPath>, String),
@@ -537,10 +560,20 @@ impl Msg {
     }
 }
 
+/// The root helper behind Settings' "Developer updates".
+const CHANNEL_HELPER: &str = "/usr/libexec/marathon-update-channel";
+
+/// Whether this phone follows the test feed.
+fn developer_channel() -> bool {
+    std::fs::read_to_string("/etc/marathon/update-channel").is_ok_and(|c| c.trim() == "test")
+}
+
 impl cxx_qt::Initialize for Updates {
     fn initialize(mut self: Pin<&mut Self>) {
         let (tx, rx) = async_channel::unbounded();
-        io::spawn(run(self.qt_thread(), tx.clone(), rx));
+        let (qt, msgs) = (self.qt_thread(), tx.clone());
+        io::each_system_bus(move |_| run(qt.clone(), msgs.clone(), rx.clone()));
+        Notifier::listen(&tx);
         self.as_mut().rust_mut().actor = Some(tx);
         self.as_mut()
             .on_state_changed(|obj| ipc::signal("Updates", "StateChanged", (wire(&obj.json),)))
@@ -589,6 +622,10 @@ impl Updates {
         self.send(Msg::AutoUpdate(on));
     }
 
+    fn set_developer_updates(&self, on: bool) {
+        self.send(Msg::Developer(on));
+    }
+
     fn set_startup_pin(&self, on: bool) {
         self.send(Msg::StartupPin(on));
     }
@@ -615,6 +652,7 @@ struct Actor {
     job: Option<OwnedObjectPath>,
     shown: serde_json::Value,
     window: i64,
+    withdraw: bool,
 }
 
 async fn run(qt: Qt, tx: Sender<Msg>, rx: Receiver<Msg>) {
@@ -629,7 +667,6 @@ async fn run(qt: Qt, tx: Sender<Msg>, rx: Receiver<Msg>) {
         shown: None,
     };
     spawn(&tx, probe());
-    Notifier::listen(&tx);
     let mut actor = Actor {
         qt,
         tx,
@@ -639,6 +676,7 @@ async fn run(qt: Qt, tx: Sender<Msg>, rx: Receiver<Msg>) {
         job: None,
         shown: serde_json::Value::Null,
         window: 0,
+        withdraw: false,
     };
     while let Ok(msg) = rx.recv().await {
         if msg.needs_conditions() {
@@ -660,6 +698,16 @@ impl Actor {
             Msg::Reboot => m.reboot(),
             Msg::ScheduleRestart => m.schedule_restart(),
             Msg::AutoUpdate(on) => m.set_auto_update(on),
+            Msg::Developer(on) => spawn(&self.tx, async move {
+                let channel = if on { "test" } else { "stable" };
+                let set = crate::security::run_helper(CHANNEL_HELPER, channel, "").await == Some(0);
+                Ok(Msg::DeveloperSet(set.then_some(on)))
+            }),
+            Msg::DeveloperSet(Some(on)) => {
+                m.developer = on;
+                m.check_now();
+            }
+            Msg::DeveloperSet(None) => log::warn("updates", "the update channel was not changed"),
             Msg::StartupPin(on) => m.startup_pin = on,
             Msg::Reconsider(idle) => {
                 m.conditions.idle = idle;
@@ -736,6 +784,7 @@ impl Actor {
                 }
                 Effect::Reboot => queue(&self.qt, Updates::reboot_requested),
                 Effect::Notice(kind, version) => notices.push((kind, version)),
+                Effect::Withdraw => self.withdraw = true,
             }
         }
         notices
@@ -755,6 +804,9 @@ impl Actor {
                     obj.state_changed();
                 })
                 .ok();
+        }
+        if std::mem::take(&mut self.withdraw) {
+            self.notifier.close().await;
         }
         for (kind, version) in notices {
             self.notifier.post(m, kind, &version).await;
@@ -1154,24 +1206,42 @@ struct Notifier {
 }
 
 impl Notifier {
+    async fn close(&mut self) {
+        if self.id == 0 {
+            return;
+        }
+        let closed = async {
+            NotificationsProxy::new(&io::session_bus().await?)
+                .await?
+                .close_notification(self.id)
+                .await
+        };
+        if let Err(e) = closed.await {
+            log::warn("updates", format_args!("closing the restart notice: {e}"));
+        }
+    }
+
     fn listen(tx: &Sender<Msg>) {
         let tx = tx.clone();
-        io::spawn(async move {
-            let actions = async {
-                NotificationsProxy::new(&io::session_bus().await?)
-                    .await?
-                    .receive_action_invoked()
-                    .await
-            };
-            let mut actions = match actions.await {
-                Ok(actions) => actions,
-                Err(e) => {
-                    return log::warn("updates", format_args!("no notification actions: {e}"))
-                }
-            };
-            while let Some(signal) = actions.next().await {
-                if let Ok(args) = signal.args() {
-                    tx.send(Msg::Action(args.id, args.action_key)).await.ok();
+        io::each_session_bus(move |session| {
+            let tx = tx.clone();
+            async move {
+                let actions = async {
+                    NotificationsProxy::new(&session)
+                        .await?
+                        .receive_action_invoked()
+                        .await
+                };
+                let mut actions = match actions.await {
+                    Ok(actions) => actions,
+                    Err(e) => {
+                        return log::warn("updates", format_args!("no notification actions: {e}"))
+                    }
+                };
+                while let Some(signal) = actions.next().await {
+                    if let Ok(args) = signal.args() {
+                        tx.send(Msg::Action(args.id, args.action_key)).await.ok();
+                    }
                 }
             }
         });
@@ -1317,6 +1387,7 @@ fn wire(view: &serde_json::Value) -> ipc::State {
     state
 }
 
+#[derive(Clone)]
 struct Updates1 {
     qt: Qt,
 }
@@ -1356,6 +1427,15 @@ impl Updates1 {
     async fn set_auto_update(&self, on: bool, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
         ipc::admit(&h, "Updates", &["system"]).await?;
         ipc::on_gui(&self.qt, move |obj| obj.set_auto_update(on)).await
+    }
+
+    async fn set_developer_updates(
+        &self,
+        on: bool,
+        #[zbus(header)] h: Header<'_>,
+    ) -> fdo::Result<()> {
+        ipc::admit(&h, "Updates", &["system"]).await?;
+        ipc::on_gui(&self.qt, move |obj| obj.set_developer_updates(on)).await
     }
 }
 
@@ -1532,6 +1612,30 @@ mod tests {
         });
         m.probed(true, NEW);
         assert_eq!((m.state, m.available.as_str()), (State::ReadyToReboot, NEW));
+    }
+
+    #[test]
+    fn running_the_version_a_restart_notice_asked_for_withdraws_it() {
+        // A fallback boot posted "restart into OS"; this boot is OS.
+        let mut m = machine(Saved {
+            last_seen_version: OS.into(),
+            notices: [("Restart".to_owned(), OS.to_owned())].into(),
+            ..Saved::default()
+        });
+        m.probed(true, OS);
+        assert!(m.effects.contains(&Effect::Withdraw));
+        assert!(!m.saved.notices.contains_key("Restart"));
+        // Once only.
+        m.effects.clear();
+        m.probed(true, OS);
+        assert!(!m.effects.contains(&Effect::Withdraw));
+        // A restart notice for another version stays.
+        let mut other = machine(Saved {
+            notices: [("Restart".to_owned(), "26120101".to_owned())].into(),
+            ..Saved::default()
+        });
+        other.probed(true, OS);
+        assert!(!other.effects.contains(&Effect::Withdraw));
     }
 
     #[test]

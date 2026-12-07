@@ -74,9 +74,9 @@ TestCase {
     }
 
     function menuItem(item, name) {
-        item.openMenu();
+        const menu = item.openMenu();
         let found = null;
-        tryVerify(() => (found = findChild(item.menu, name)) !== null);
+        tryVerify(() => (found = findChild(menu, name)) !== null);
         return found;
     }
 
@@ -84,6 +84,17 @@ TestCase {
         const t = openLog();
         tryVerify(() => seenStub.value > 0);
         compare(t.app.missedCount, 0);
+    }
+
+    function test_missedCallNotificationOpensTheLog() {
+        const app = createTemporaryObject(appComponent, testCase, {
+            callLogSeen: seenStub
+        });
+        tryVerify(() => app.pageStack.currentPage !== null);
+        compare(app.pageStack.currentPage.tabs.currentIndex, 0);
+        app.handleRoute("history", {});
+        tryCompare(app.pageStack.currentPage.tabs, "currentIndex", 1);
+        compare(app.missedCount, 0);
     }
 
     function test_missedCountUntilSeen() {
@@ -115,6 +126,28 @@ TestCase {
         const item = itemAt(list, 0);
         compare(findChild(item, "detailLabel").text, "Declined");
         compare(item.Accessible.name, "Declined call from +15551234567");
+    }
+
+    function test_withheldCallIsLoggedAndNotCalledBack() {
+        CallHistory.history = [
+            {
+                id: 11,
+                number: "",
+                type: "incoming",
+                timestamp: 1700000300,
+                duration: 42
+            }
+        ];
+        const app = createTemporaryObject(appComponent, testCase, {
+            callLogSeen: seenStub
+        });
+        app.pageStack.currentPage.tabs.moveTo(1);
+        let list = null;
+        tryVerify(() => (list = findChild(app.pageStack.currentPage, "callLog")) !== null && list.count === 1);
+        const item = itemAt(list, 0);
+        compare(findChild(item, "callerLabel").text, "Unknown number");
+        item.clicked(null);
+        compare(Telephony.log, []);
     }
 
     function test_tapCalls() {

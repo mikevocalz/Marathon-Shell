@@ -5,6 +5,35 @@ import "../SettingsLogic.js" as Logic
 TestCase {
     name: "SettingsLogic"
 
+    // NetworkManager's gsm.apn rule.
+    function test_dataApnError() {
+        compare(Logic.dataApnError(""), "");
+        compare(Logic.dataApnError("data.mymeteor.ie"), "");
+        compare(Logic.dataApnError("three.co.uk_mms"), "");
+        compare(Logic.dataApnError("Internet-2"), "");
+        verify(Logic.dataApnError("my apn") !== "");
+        verify(Logic.dataApnError("user@apn") !== "");
+        verify(Logic.dataApnError("a".repeat(65)) !== "");
+    }
+
+    function test_pageRow() {
+        compare(Logic.pageRow("scale"), "scale");
+        compare(Logic.pageRow("/screentimeout"), "timeout");
+        compare(Logic.pageRow("display"), "");
+        compare(Logic.pageRow("wifi"), "");
+    }
+
+    function test_privacySwitch() {
+        compare(Logic.privacySwitchCovers("silent"), []);
+        compare(Logic.privacySwitchCovers("location,microphone"), ["microphone", "location"]);
+        compare(Logic.privacySwitchToggled("microphone,camera,location", "camera"), "microphone,location");
+        compare(Logic.privacySwitchToggled("location", "microphone"), "microphone,location");
+        compare(Logic.privacySwitchToggled("microphone", "microphone"), "");
+        compare(Logic.privacySwitchSummary("microphone,camera"), "Microphones · Cameras");
+        compare(Logic.privacySwitchSummary(""), "Cuts nothing");
+        compare(Logic.privacySwitchSummary("silent"), "Silent switch");
+    }
+
     function test_pageFile() {
         compare(Logic.pageFile("wifi"), "WiFiPage.qml");
         compare(Logic.pageFile("/about"), "AboutPage.qml");
@@ -13,9 +42,44 @@ TestCase {
         compare(Logic.pageFile("scale"), "DisplayPage.qml");
         compare(Logic.pageFile("ambience"), "AmbiencePage.qml");
         compare(Logic.pageFile("wallpaper"), "AmbiencePage.qml");
+        compare(Logic.pageFile("savednetworks"), "SavedNetworksPage.qml");
+        compare(Logic.pageFile("apn"), "ApnPage.qml");
+        compare(Logic.pageFile("timezone"), "TimeZonePage.qml");
+        compare(Logic.pageFile("speedkeys"), "SpeedKeysPage.qml");
         compare(Logic.pageFile("nope"), "");
         compare(Logic.pageFile(""), "");
         compare(Logic.pageFile(undefined), "");
+    }
+
+    function test_fingers() {
+        compare(Logic.fingers.length, 10);
+        compare(Logic.fingerName("left-little-finger"), "Left little finger");
+        compare(Logic.fingerName("toe"), "toe");
+        compare(Logic.fingersLeft(["right-thumb", "left-thumb"])[0], "right-index-finger");
+        compare(Logic.fingersLeft(Logic.fingers), []);
+    }
+
+    function test_enrollGuidance() {
+        compare(Logic.enrollGuidance("", 0, 10, "press").title, "Touch the sensor");
+        compare(Logic.enrollGuidance("", 0, 10, "swipe").title, "Swipe your finger");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 4, 10, "press").title, "Lift, then touch again");
+        // A press sensor's second half is touched with the grip that will unlock.
+        compare(Logic.enrollGuidance("enroll-stage-passed", 5, 10, "press").title, "Lift, then touch again");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 4, 10, "press").detail, "Move your finger a little each time");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 5, 10, "press").detail, "Hold the phone as you do to unlock, and move your thumb along the key a little each touch");
+        // The last quarter takes in the tip, then each side.
+        compare(Logic.enrollGuidance("enroll-stage-passed", 29, 40, "press").title, "Lift, then touch again");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 30, 40, "press").detail, "Touch with the tip of your finger");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 34, 40, "press").detail, "Roll your finger a little onto one side");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 39, 40, "press").detail, "Roll it a little onto the other side");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 39, 40, "press").title, "Now the edges");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 5, 10, "swipe").title, "Swipe again");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 9, 10, "swipe").title, "Swipe again");
+        verify(!Logic.enrollGuidance("enroll-stage-passed", 1, 10, "press").retry);
+        for (const result of ["enroll-retry-scan", "enroll-swipe-too-short", "enroll-finger-not-centered", "enroll-remove-and-retry"])
+            verify(Logic.enrollGuidance(result, 1, 10, "press").retry, result);
+        compare(Logic.enrollGuidance("enroll-finger-not-centered", 1, 10, "press").title, "Cover the sensor");
+        compare(Logic.enrollGuidance("enroll-finger-not-centered", 1, 10, "swipe").title, "Off center");
     }
 
     function test_everyEntryHasAPage() {
@@ -58,10 +122,11 @@ TestCase {
 
     function test_batteryStatus() {
         compare(Logic.batteryStatus(true, true, 0), "Charging");
-        compare(Logic.batteryStatus(false, true, 0), "Plugged in, not charging");
+        compare(Logic.batteryStatus(false, true, 0), "Charged");
         compare(Logic.batteryStatus(false, false, 0), "Discharging");
-        compare(Logic.batteryStatus(false, false, 2 * 3600 + 5 * 60), "2 h 5 min left");
-        compare(Logic.batteryStatus(false, false, 40 * 60), "40 min left");
+        compare(Logic.batteryStatus(false, false, 2 * 60 + 5), "2 h 5 min left");
+        compare(Logic.batteryStatus(false, false, 40), "40 min left");
+        compare(Logic.batteryStatus(false, false, 1296), "21 h 36 min left");
     }
 
     function test_networkSubtitle() {
@@ -116,12 +181,24 @@ TestCase {
         ]), "Buds");
         compare(Logic.batterySummary(55, false), "55%");
         compare(Logic.batterySummary(55, true), "55% · charging");
-        compare(Logic.batterySummary(-1, false), "");
-        compare(Logic.batterySummary(undefined, false), "");
+        compare(Logic.batterySummary(-1, false), "Battery level unavailable");
+        compare(Logic.batterySummary(undefined, false), "Battery level unavailable");
         compare(Logic.percent(0.456), 46);
         compare(Logic.percent(2), 100);
         compare(Logic.zoneCity("America/Port_of_Spain"), "Port of Spain");
         compare(Logic.zoneCity(""), "UTC");
+    }
+
+    function test_nightLight() {
+        compare(Logic.nightLightKelvin(0), 4500);
+        compare(Logic.nightLightKelvin(100), 2700);
+        compare(Logic.nightLightKelvin(61), 3400);
+        compare(Logic.nightLightKelvin(150), 2700);
+        compare(Logic.nightLightWarmth(3400), 61);
+        compare(Logic.nightLightWarmth(6500), 0);
+        const t = Logic.timeOfDay(22 * 60 + 5);
+        compare(t.getHours(), 22);
+        compare(t.getMinutes(), 5);
     }
 
     function test_setMember() {
@@ -136,5 +213,15 @@ TestCase {
         compare(Logic.nearestIndex(factors, 1), 2);
         compare(Logic.nearestIndex(factors, 1.0999), 3);
         compare(Logic.nearestIndex(factors, 3), factors.length - 1);
+    }
+
+    function test_scaleDescriptionNamesTheDevicesDefault() {
+        const at = f => Logic.scales.find(s => s.factor === f);
+        compare(Logic.scaleDescription(at(1), 1), "Default");
+        compare(Logic.scaleDescription(at(1.25), 1), "Large");
+        compare(Logic.scaleDescription(at(1.25), 1.25), "Default");
+        compare(Logic.scaleDescription(at(1), 1.25), "Medium");
+        // A Repeater's modelData is a copy of the entry, not the entry.
+        compare(Logic.scaleDescription(Object.assign({}, at(1)), 1), "Default");
     }
 }

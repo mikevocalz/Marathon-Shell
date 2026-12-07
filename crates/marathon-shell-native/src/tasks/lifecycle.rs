@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QString, QStringList};
+use futures_lite::future;
 
 use super::{dbus, later, launch::serves_keel_actions, q, Map, Tasks};
-use crate::{app_ids, cgroup, io, log};
+use crate::{app_ids, cgroup, io, log, systemd};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -148,17 +149,27 @@ impl Tasks {
             app_id.clone_into(&mut self.as_mut().rust_mut().lifecycle.foreground);
         }
         let state = self.state_of(app_id);
-        cgroup::set_oom_score_adj(pid, state.oom_score());
-        let cgroup = cgroup::cgroup_of_pid(pid);
-        self.as_mut().rust_mut().lifecycle.cgroups.adopt(
-            app_id,
-            pid,
-            &cgroup,
-            cgroup::Placement {
-                frozen: state == State::Frozen,
-                foreground: state == State::Foreground,
-            },
-        );
+        let placement = cgroup::Placement {
+            frozen: state == State::Frozen,
+            foreground: state == State::Foreground,
+        };
+        // The app's bus proxy lives, freezes and is reclaimed with it.
+        let proxies: Vec<i64> = self
+            .bus_proxies
+            .values()
+            .flatten()
+            .filter(|p| p.app_id == app_id)
+            .map(|p| p.pid)
+            .collect();
+        for pid in std::iter::once(pid).chain(proxies) {
+            cgroup::set_oom_score_adj(pid, state.oom_score());
+            let cgroup = cgroup::cgroup_of_pid(pid);
+            self.as_mut()
+                .rust_mut()
+                .lifecycle
+                .cgroups
+                .adopt(app_id, pid, &cgroup, placement);
+        }
     }
 
     pub(super) fn pid_gone(mut self: Pin<&mut Self>, app_id: &str) {
@@ -173,8 +184,7 @@ impl Tasks {
         let text = |k: &str| {
             info.get(&q(k))
                 .and_then(|v| v.value::<QString>())
-                .map(|s| s.to_string())
-                .unwrap_or_default()
+                .map_or_default(|s| s.to_string())
         };
         let instance = Instance {
             name: text("appName"),
@@ -335,6 +345,13 @@ impl Tasks {
         let Some(surface) = self.native_surface(&front) else {
             return false;
         };
+        if super::launch::is_android_app_id(&front) {
+            let now = Instant::now();
+            self.as_mut()
+                .rust_mut()
+                .backed_out
+                .insert(front.clone(), now);
+        }
         let hosted = self.is_keel_host(&front);
         self.as_mut().native_back_requested(surface, hosted);
         true
@@ -354,6 +371,22 @@ impl Tasks {
         };
         let hosted = self.is_keel_host(&front);
         self.as_mut().native_forward_requested(surface, hosted);
+        true
+    }
+
+    pub(super) fn handle_system_scroll_to_top(mut self: Pin<&mut Self>) -> bool {
+        let front = self.lifecycle.foreground.clone();
+        if front.is_empty() {
+            return false;
+        }
+        if Self::is_marathon_app(&front) || self.is_keel_host(&front) {
+            dbus::runner(&front, "ScrollToTop", ());
+            return true;
+        }
+        let Some(surface) = self.native_surface(&front) else {
+            return false;
+        };
+        self.as_mut().native_scroll_to_top_requested(surface);
         true
     }
 
@@ -399,7 +432,9 @@ impl Tasks {
     }
 
     pub(super) fn prepare_close(self: Pin<&mut Self>, app_id: &QString) {
-        self.prepare(&app_id.to_string());
+        let id = app_id.to_string();
+        self.stop_media(&id);
+        self.prepare(&id);
     }
 
     fn prepare(mut self: Pin<&mut Self>, app_id: &str) {
@@ -409,15 +444,41 @@ impl Tasks {
         }
     }
 
+    /// Closed by the user, its playing stops; an app that closed its own
+    /// window may still play in the background.
+    fn stop_media(&self, app_id: &str) {
+        let pids: Vec<u32> = self
+            .pid_to_app
+            .iter()
+            .filter(|(_, a)| *a == app_id)
+            .filter_map(|(p, _)| u32::try_from(*p).ok())
+            .collect();
+        let id = app_id.to_owned();
+        io::spawn(async move {
+            if let Ok(bus) = io::session_bus().await {
+                crate::mpris::stop_players_of(&bus, &id, &pids).await;
+            }
+        });
+    }
+
     pub(super) fn close_app(mut self: Pin<&mut Self>, app_id: &QString, skip_native_close: bool) {
         let id = app_id.to_string();
         if id.is_empty() {
             return;
         }
+        if !skip_native_close {
+            self.stop_media(&id);
+        }
+        // Read before the card goes: without it, the surface the app
+        // registered with, which Android has since replaced.
+        let surface = self.native_surface(&id).filter(|_| !skip_native_close);
         self.as_mut().prepare(&id);
         self.as_mut().close_task_of(&id);
-        if let Some(surface) = self.native_surface(&id).filter(|_| !skip_native_close) {
-            self.as_mut().close_window_requested(surface);
+        if let Some(surface) = surface {
+            // Its live windows, as the card's close does.
+            if self.as_mut().close_app_windows(app_id) == 0 {
+                self.as_mut().close_window_requested(surface);
+            }
         }
         if self.lifecycle.instances.contains_key(&id) {
             self.as_mut().command(&id, "close");
@@ -425,6 +486,10 @@ impl Tasks {
         if self.lifecycle.foreground == id {
             self.as_mut().rust_mut().lifecycle.foreground.clear();
         }
+        // A launch still held open must not refuse the next one.
+        let mut rust = self.as_mut().rust_mut();
+        rust.launching.remove(&id);
+        rust.android_handoffs.remove(&id);
         self.unregister(&id);
     }
 
@@ -437,8 +502,7 @@ impl Tasks {
             .lifecycle
             .apps
             .get(app_id)
-            .map(|a| a.capabilities.iter().cloned().collect())
-            .unwrap_or_default();
+            .map_or_default(|a| a.capabilities.iter().cloned().collect());
         caps.sort();
         caps
     }
@@ -716,7 +780,21 @@ impl Tasks {
         let qt = self.qt_thread();
         let grace = Duration::from_millis(u64::try_from(grace_ms.max(0)).unwrap_or(0));
         io::spawn(async move {
-            let killed = blocking::unblock(move || stop_processes(&pids, grace)).await;
+            let session = future::or(
+                async {
+                    if let Err(e) = systemd::end_graphical_session().await {
+                        log::warn("tasks", format_args!("stopping the graphical session: {e}"));
+                    }
+                },
+                async {
+                    async_io::Timer::after(grace).await;
+                },
+            );
+            let (killed, ()) = future::zip(
+                blocking::unblock(move || stop_processes(&pids, grace)),
+                session,
+            )
+            .await;
             if killed > 0 {
                 log::warn(
                     "tasks",

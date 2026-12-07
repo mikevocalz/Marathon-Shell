@@ -1,6 +1,6 @@
 //! `Captures` (QML `MarathonOS.Services`): the Camera app's photos and
 //! videos on disk. The newest one and an image of it (the photo itself, a
-//! video's poster frame), where the next one goes, and deleting it.
+//! video's poster frame), where the next one goes, and deleting one.
 //! Capturing stays in the app's Qt Multimedia controller.
 
 use std::fs;
@@ -40,9 +40,9 @@ pub mod qobject {
         /// A capture the controller saved, as a URL or a path.
         #[qinvokable]
         fn add(self: Pin<&mut Captures>, capture: &QString);
+        /// Deletes a capture, given as a URL or a path, and a video's poster.
         #[qinvokable]
-        #[cxx_name = "deleteLatest"]
-        fn delete_latest(self: Pin<&mut Captures>);
+        fn remove(self: Pin<&mut Captures>, capture: &QString);
     }
 
     impl cxx_qt::Threading for Captures {}
@@ -99,8 +99,7 @@ fn local(capture: &QString) -> PathBuf {
         PathBuf::from(
             QUrl::from(capture)
                 .to_local_file()
-                .map(|p| p.to_string())
-                .unwrap_or_default(),
+                .map_or_default(|p| p.to_string()),
         )
     } else {
         PathBuf::from(text)
@@ -142,12 +141,8 @@ impl cxx_qt::Initialize for Captures {
 impl Captures {
     fn show(mut self: Pin<&mut Self>, file: Option<&Path>) {
         let mut rust = self.as_mut().rust_mut();
-        rust.latest = file.map(url).unwrap_or_default();
-        rust.preview = file
-            .and_then(preview_of)
-            .as_deref()
-            .map(url)
-            .unwrap_or_default();
+        rust.latest = file.map_or_default(url);
+        rust.preview = file.and_then(preview_of).as_deref().map_or_default(url);
         self.changed();
     }
 
@@ -184,8 +179,8 @@ impl Captures {
         }
     }
 
-    fn delete_latest(self: Pin<&mut Self>) {
-        let file = local(&self.latest);
+    fn remove(self: Pin<&mut Self>, capture: &QString) {
+        let file = local(capture);
         if file.as_os_str().is_empty() {
             return;
         }
@@ -193,7 +188,9 @@ impl Captures {
         if is_video(&file) {
             fs::remove_file(poster_path(&file)).ok();
         }
-        let next = newest(&folder());
-        self.show(next.as_deref());
+        if file == local(&self.latest) {
+            let next = newest(&folder());
+            self.show(next.as_deref());
+        }
     }
 }

@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::io::Write as _;
+use std::os::unix::process::CommandExt as _;
 use std::pin::Pin;
 use std::process::{ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -12,15 +13,23 @@ use std::time::{Duration, Instant};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
-use super::{Launch, Map, Qt, Tasks};
-use crate::{io, log, sandbox};
+use super::{Launch, Map, Tasks};
+use crate::{bus_proxy, io, log, sandbox};
 
 /// A spare alive this long had finished starting and was warm.
 const HEALTHY: Duration = Duration::from_secs(30);
 /// A replacement waits for the adopted app to finish starting: a spare
-/// spends seconds of CPU loading Qt and Mesa.
+/// spends seconds of CPU loading Qt and Mesa. Its window mapping is that
+/// finish, and the refill starts then ([`REFILL_SETTLE`] after); this is
+/// for a window that never maps.
 const REFILL_DELAY: Duration = Duration::from_secs(8);
+/// After an app's window maps: its first frames are drawn. On the Q25 a
+/// spare then warms in 0.7 s, where the fixed 8 s left an app of the same
+/// kind launched in that time to start cold.
+const REFILL_SETTLE: Duration = Duration::from_millis(500);
 const RECENT: usize = 5;
+/// Spares that die before getting warm this many times turn the pool off.
+const MAX_FAILURES: u32 = 3;
 
 struct Spare {
     stdin: Option<ChildStdin>,
@@ -39,15 +48,21 @@ pub(super) struct Pool {
     failures: u32,
     healthy_deaths: u32,
     retry_after: Option<Instant>,
+    /// The one refill timer pending.
+    refill_at: Option<Instant>,
     /// Spares told to leave (EOF on stdin), by pid: their sandbox's socket.
     retired: HashMap<i64, String>,
 }
 
-pub(super) fn refill_later(qt: Qt, after: Duration) {
-    io::spawn(async move {
-        async_io::Timer::after(after).await;
-        qt.queue(super::qobject::Tasks::refill_spares).ok();
-    });
+impl Pool {
+    /// A spare started within [`REFILL_DELAY`] is still warming, and the
+    /// refill after it is already set.
+    fn warming(&self) -> bool {
+        self.spares
+            .iter()
+            .flatten()
+            .any(|s| s.started.elapsed() < REFILL_DELAY)
+    }
 }
 
 /// The build's runner beside the shell, else the installed one.
@@ -90,11 +105,49 @@ impl Tasks {
         }]
     }
 
+    /// One refill timer at a time: a later request waits for the pending
+    /// one (which re-arms as needed), an earlier one replaces it.
+    pub(super) fn refill_later(mut self: Pin<&mut Self>, after: Duration) {
+        let at = Instant::now() + after;
+        if self.pool.refill_at.is_some_and(|due| due <= at) {
+            return;
+        }
+        self.as_mut().rust_mut().pool.refill_at = Some(at);
+        let qt = self.qt_thread();
+        io::spawn(async move {
+            async_io::Timer::after(after).await;
+            qt.queue(move |obj| obj.refill_due(at)).ok();
+        });
+    }
+
+    fn refill_due(mut self: Pin<&mut Self>, at: Instant) {
+        if self.pool.refill_at != Some(at) {
+            return;
+        }
+        self.as_mut().rust_mut().pool.refill_at = None;
+        self.refill_spares();
+    }
+
+    /// A window mapped: an empty spare slot is refilled shortly, unless a
+    /// spare is still warming (one at a time).
+    pub(super) fn refill_after_map(mut self: Pin<&mut Self>) {
+        if self.pool.failures >= MAX_FAILURES {
+            return;
+        }
+        let empty = self
+            .wanted_spares()
+            .iter()
+            .any(|s| self.pool.spares[slot(*s)].is_none());
+        if empty && !self.pool.warming() {
+            self.as_mut().refill_later(REFILL_SETTLE);
+        }
+    }
+
     pub(super) fn refill_spares(mut self: Pin<&mut Self>) {
         if let Some(at) = self.pool.retry_after {
             let wait = at.saturating_duration_since(Instant::now());
             if !wait.is_zero() {
-                return refill_later(self.qt_thread(), wait);
+                return self.refill_later(wait);
             }
         }
         let wanted = self.wanted_spares();
@@ -104,7 +157,7 @@ impl Tasks {
             }
             // One at a time: a spare spends seconds of CPU warming up.
             if self.as_mut().spawn_spare(*storage) && i + 1 < wanted.len() {
-                refill_later(self.qt_thread(), REFILL_DELAY);
+                self.as_mut().refill_later(REFILL_DELAY);
             }
             return;
         }
@@ -114,8 +167,7 @@ impl Tasks {
         if self.pool.spares[slot(storage)].is_some() || sandbox::bwrap().is_none() {
             return false;
         }
-        if self.pool.failures >= 3 {
-            log::warn("tasks", "runner pool off after repeated spare failures");
+        if self.pool.failures >= MAX_FAILURES {
             return false;
         }
         let instance = super::launch_uuid();
@@ -124,25 +176,59 @@ impl Tasks {
             return false;
         };
         runner.wayland_socket = socket;
+        match bus_proxy::start_spare(&instance) {
+            Ok(proxy) => {
+                runner.bus_dir = bus_proxy::dir(&instance).to_string_lossy().into_owned();
+                self.as_mut()
+                    .rust_mut()
+                    .bus_proxies
+                    .insert(instance.clone(), vec![proxy]);
+            }
+            Err(e) => {
+                log::warn("tasks", format_args!("spare runner's bus proxy: {e}"));
+                self.as_mut().close_sandbox(&instance);
+                return false;
+            }
+        }
         let command = sandbox::argv(&runner, &runner_path());
         let Some((program, args)) = command.split_first() else {
             return false;
         };
         // Shell-only start-up shortcuts (see WaylandCompositor::launchApp).
-        let child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(args)
             .env_remove("QT_NO_BUILTIN_SELECTORS")
             .env_remove("GST_REGISTRY_UPDATE")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::inherit())
-            .spawn();
+            .stderr(Stdio::inherit());
+        // The sandbox must not inherit the shell's descriptors: a GPU
+        // driver dup()s the compositor's DRM render client without
+        // O_CLOEXEC, and its buffer handles are guessable.
+        // SAFETY: only an async-signal-safe syscall runs between fork and exec.
+        unsafe {
+            command.pre_exec(|| {
+                // Marked rather than closed: std's own exec-error pipe stays open until exec.
+                if libc::syscall(
+                    libc::SYS_close_range,
+                    3,
+                    u32::MAX,
+                    libc::CLOSE_RANGE_CLOEXEC,
+                ) == 0
+                {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::last_os_error())
+                }
+            });
+        }
+        let child = command.spawn();
         let mut child = match child {
             Ok(child) => child,
             Err(e) => {
                 log::warn("tasks", format_args!("spare runner: {e}"));
-                self.as_mut()
-                    .sandbox_socket_closed(&QString::from(&instance));
+                self.as_mut().close_sandbox(&instance);
                 return false;
             }
         };
@@ -183,8 +269,7 @@ impl Tasks {
                     if healthy { "healthy" } else { "early" }
                 ),
             );
-            self.as_mut()
-                .sandbox_socket_closed(&QString::from(&spare.instance));
+            self.as_mut().close_sandbox(&spare.instance);
             let mut delay = Duration::from_secs(5);
             let mut rust = self.as_mut().rust_mut();
             if healthy {
@@ -194,12 +279,14 @@ impl Tasks {
                 rust.pool.retry_after = Some(Instant::now() + delay);
             } else {
                 rust.pool.failures += 1;
+                if rust.pool.failures == MAX_FAILURES {
+                    log::warn("tasks", "runner pool off after repeated spare failures");
+                }
             }
-            refill_later(self.qt_thread(), delay);
+            self.as_mut().refill_later(delay);
         } else if let Some(instance) = self.as_mut().rust_mut().pool.retired.remove(&pid) {
-            self.as_mut()
-                .sandbox_socket_closed(&QString::from(&instance));
-            refill_later(self.qt_thread(), REFILL_DELAY);
+            self.as_mut().close_sandbox(&instance);
+            self.as_mut().refill_later(REFILL_DELAY);
         } else {
             self.app_closed(pid);
         }
@@ -232,6 +319,7 @@ impl Tasks {
         mut self: Pin<&mut Self>,
         storage: bool,
         mut launch: Launch,
+        permissions: &[String],
         env: &Map,
     ) -> bool {
         self.as_mut().note_launch_shape(storage);
@@ -239,6 +327,16 @@ impl Tasks {
             return false;
         };
         let (pid, instance) = (spare.pid, spare.instance.clone());
+        if let Err(e) = self
+            .as_mut()
+            .start_bus_proxy(&launch.app_id, permissions, &instance)
+        {
+            log::warn(
+                "tasks",
+                format_args!("no bus proxy for {}: {e}", launch.app_id),
+            );
+            return false;
+        }
         let mut grants = serde_json::Map::new();
         grants.insert(
             "MARATHON_USER_SCALE".into(),
@@ -248,6 +346,12 @@ impl Tasks {
         for key in ["LANG", "LANGUAGE"] {
             grants.insert(key.into(), std::env::var(key).unwrap_or_default().into());
         }
+        // Every connection from now on goes through the app's proxy; the
+        // spare's own keeps only dconf's warm-up connection.
+        grants.insert(
+            "DBUS_SESSION_BUS_ADDRESS".into(),
+            sandbox::session_bus_address().into(),
+        );
         for (key, value) in env {
             let key = key.to_string();
             if key.starts_with("MARATHON_PERM_") {
@@ -255,8 +359,7 @@ impl Tasks {
                     key,
                     value
                         .value::<QString>()
-                        .map(|v| v.to_string())
-                        .unwrap_or_default()
+                        .map_or_default(|v| v.to_string())
                         .into(),
                 );
             }
@@ -287,6 +390,7 @@ impl Tasks {
                 format_args!("pool adopt write failed for {app_id}"),
             );
             rust.active_by_pid.remove(&pid);
+            rust.bus_proxies.remove(&instance);
             return false;
         }
         if let Some(spare) = rust.pool.spares[slot(storage)].take() {
@@ -294,7 +398,32 @@ impl Tasks {
             std::mem::forget(spare.stdin);
         }
         rust.pending_route = None;
-        refill_later(self.qt_thread(), REFILL_DELAY);
+        self.as_mut().refill_later(REFILL_DELAY);
         true
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use super::*;
+
+    fn spare(started: Instant) -> Spare {
+        Spare {
+            stdin: None,
+            pid: 1,
+            instance: String::new(),
+            started,
+        }
+    }
+
+    #[test]
+    fn a_young_spare_is_warming() {
+        let mut pool = Pool::default();
+        assert!(!pool.warming());
+        pool.spares[0] = Some(spare(Instant::now().checked_sub(REFILL_DELAY).unwrap()));
+        assert!(!pool.warming());
+        pool.spares[1] = Some(spare(Instant::now()));
+        assert!(pool.warming());
     }
 }

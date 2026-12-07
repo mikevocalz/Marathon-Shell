@@ -19,6 +19,10 @@ gestures. Android apps run through Deckard as Marathon apps, with microG in
 place of Google Play services. The repository also holds the Rust services
 and the image pipeline under `packaging/`.
 
+**New here?** [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) goes from
+download to a working phone. Zinwa Q25 images are on
+[the Releases page](https://github.com/patrickjquinn/Marathon-Shell/releases).
+
 ## Gallery
 
 | | |
@@ -27,10 +31,10 @@ and the image pipeline under `packaging/`.
 | <img src="screenshots/screen2.png" width="400" alt="Hub: notifications and weather"> | <img src="screenshots/screen3.png" width="400" alt="Hub weather sheet"> |
 | <img src="screenshots/screen4.png" width="400" alt="Quick settings"> | <img src="screenshots/screen5.png" width="400" alt="Lock screen"> |
 | <img src="screenshots/screen6.png" width="400" alt="Pacific browser"> | <img src="screenshots/screen7.png" width="400" alt="Native app (Shortwave, a Flatpak)"> |
-| <img src="screenshots/screen8.png" width="400" alt="Android app (Markor) through Deckard"> | <img src="screenshots/screen9.png" width="400" alt="Light Android app: the gesture bar turns light"> |
+| <img src="screenshots/screen8.png" width="400" alt="Android app (F-Droid) through Deckard"> | <img src="screenshots/screen9.png" width="400" alt="Phone: the dialer"> |
 | <img src="screenshots/screen10.png" width="400" alt="Settings: Android apps"> | |
 
-Screenshots are from the HackberryPi CM5 (720x720).
+Screenshots are from the Zinwa Q25 (720x720).
 
 ## Architecture
 
@@ -162,6 +166,7 @@ Flatpaks from Flathub through `marathon-store-handler`.
 
 | Device | Build | Status |
 |---|---|---|
+| Zinwa Q25 | `scripts/build-zinwa-q25-image.sh` | Released: flashable images on [Releases](https://github.com/patrickjquinn/Marathon-Shell/releases), over-the-air updates from [marathon-updates](https://github.com/patrickjquinn/marathon-updates/releases). MediaTek Helio G99 (MT6789), 720x720 panel, QWERTY keyboard. Install with [docs/install/ZINWA_Q25.md](docs/install/ZINWA_Q25.md). |
 | Purism Librem 5 | `scripts/build-librem5-image.sh` | Primary phone. U-Boot boot script path; flash with `scripts/flash/flash-librem5.sh`. |
 | PINE64 PinePhone | `scripts/build-image.sh pine64-pinephone` | Boots through U-Boot on the Librem 5's path, with an MBR image and U-Boot at 8 KiB; write the `.raw` to an SD card. |
 | HackberryPi CM5 | `scripts/build-hackberry-cm5-image.sh` | Raspberry Pi CM5 with a 720x720 panel and a physical keyboard. The test device for Android apps and the scrolling work. Layers `device-hackberrypi-cm5-marathon` on the Pi 5 base. Flash with `scripts/flash/flash-hackberry-cm5.sh`. |
@@ -370,6 +375,7 @@ Marathon-Shell/
 
 ## Documentation
 
+- [Getting started](docs/GETTING_STARTED.md), [Installing on the Zinwa Q25](docs/install/ZINWA_Q25.md), [Over-the-air updates](docs/OTA.md)
 - [Building](docs/BUILDING.md), [Image build architecture](docs/IMAGE_BUILD_ARCHITECTURE.md), [Device support](docs/DEVICE_SUPPORT.md), [Device overlays](docs/DEVICE_OVERLAYS.md)
 - [Architecture](docs/ARCHITECTURE.md), [UI design system](docs/UI_DESIGN_SYSTEM.md), [Coding rules](docs/CODING_RULES.md)
 - [App development](docs/APP_DEVELOPMENT.md), [Keel app migration](docs/KEEL_APP_MIGRATION.md), [Permissions](docs/PERMISSION_GUIDE.md)
@@ -386,7 +392,9 @@ generated duranium tree under `~/.cache/marathon-build/`.
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE). Some apps carry their own: Maps is GPL-3.0-or-later ([apps/maps/LICENSE.GPL-3.0-or-later](apps/maps/LICENSE.GPL-3.0-or-later)), and the Camera's capture, settings and gallery QML is BSD-3-Clause ([apps/camera/LICENSE.BSD-3-Clause](apps/camera/LICENSE.BSD-3-Clause)).
+
+The Jolla Phone's CONNSYS firmware in [packaging/packages/jp2601-connsys-firmware](packaging/packages/jp2601-connsys-firmware) is proprietary MediaTek/Jolla firmware, redistributed unmodified from the phone's stock vendor partition so its own radios work; see [LICENSE.firmware](packaging/packages/jp2601-connsys-firmware/LICENSE.firmware).
 
 ## Acknowledgments
 

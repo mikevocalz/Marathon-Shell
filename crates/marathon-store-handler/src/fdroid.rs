@@ -167,38 +167,26 @@ fn entry(pkg: &str, p: &Package) -> Option<Value> {
                 .find_map(|l| icons.get(*l))
                 .or_else(|| icons.values().next())
         })
-        .map(|f| format!("{REPO}{}", f.name))
-        .unwrap_or_default();
+        .map_or_default(|f| format!("{REPO}{}", f.name));
     let mut anti: Vec<&str> = v
         .anti_features
         .as_ref()
-        .map(|a| a.keys().map(String::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|a| a.keys().map(String::as_str).collect());
     anti.sort_unstable();
-    let permissions: Vec<&str> = v
-        .manifest
-        .uses_permission
-        .as_ref()
-        .map(|perms| {
-            perms
-                .iter()
-                .filter(|p| p.max_sdk_version.is_none_or(|max| max >= SDK))
-                .map(|p| p.name.as_str())
-                .collect()
-        })
-        .unwrap_or_default();
-    let features: Vec<&str> = v
-        .manifest
-        .features
-        .as_ref()
-        .map(|list| {
-            list.iter()
-                .filter_map(|f| f.get("name").and_then(Value::as_str).or_else(|| f.as_str()))
-                .filter(|f| PACKAGE_RE.is_match(f))
-                .take(64)
-                .collect()
-        })
-        .unwrap_or_default();
+    let permissions: Vec<&str> = v.manifest.uses_permission.as_ref().map_or_default(|perms| {
+        perms
+            .iter()
+            .filter(|p| p.max_sdk_version.is_none_or(|max| max >= SDK))
+            .map(|p| p.name.as_str())
+            .collect()
+    });
+    let features: Vec<&str> = v.manifest.features.as_ref().map_or_default(|list| {
+        list.iter()
+            .filter_map(|f| f.get("name").and_then(Value::as_str).or_else(|| f.as_str()))
+            .filter(|f| PACKAGE_RE.is_match(f))
+            .take(64)
+            .collect()
+    });
     let name = localized(m.name.as_ref());
     Some(json!({
         "app_id": format!("android:{pkg}"),
@@ -323,7 +311,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn http() -> ureq::Agent {
+pub(crate) fn http() -> ureq::Agent {
     ureq::Agent::config_builder()
         .user_agent("Marathon Store")
         .build()
@@ -452,6 +440,83 @@ fn bus() -> io::Result<Connection> {
     zbus::block_on(Connection::session()).map_err(io::Error::other)
 }
 
+/// How long Android may take to start for a package job.
+const ANDROID_START: std::time::Duration = std::time::Duration::from_secs(90);
+
+fn running(runtime: &HashMap<String, OwnedValue>) -> bool {
+    runtime
+        .get("state")
+        .and_then(|v| <&str>::try_from(&**v).ok())
+        == Some("running")
+}
+
+/// Starts Android if it isn't running, and waits until it is: Android reads
+/// and installs the packages.
+fn android(conn: &Connection) -> io::Result<()> {
+    let call = |method: &str| {
+        zbus::block_on(conn.call_method(
+            Some(DECKARD),
+            PACKAGES_PATH,
+            Some("org.marathonos.Deckard1"),
+            method,
+            &(),
+        ))
+        .map_err(io::Error::other)
+    };
+    let runtime: HashMap<String, OwnedValue> = call("GetRuntime")?
+        .body()
+        .deserialize()
+        .map_err(io::Error::other)?;
+    if running(&runtime) {
+        return Ok(());
+    }
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.marathonos.Deckard1")
+        .member("RuntimeChanged")
+        .build()
+        .map_err(io::Error::other)?;
+    let mut changes = zbus::block_on(MessageStream::for_match_rule(
+        rule,
+        conn,
+        std::num::NonZeroUsize::new(16),
+    ))
+    .map_err(io::Error::other)?;
+    // The user's own unit, as the shell starts it for an Android app;
+    // Deckard1.Start is Settings' alone.
+    zbus::block_on(conn.call_method(
+        Some("org.freedesktop.systemd1"),
+        "/org/freedesktop/systemd1",
+        Some("org.freedesktop.systemd1.Manager"),
+        "StartUnit",
+        &("deckard-session.service", "replace"),
+    ))
+    .map_err(io::Error::other)?;
+    let started = futures_lite::future::or(
+        async {
+            while let Some(Ok(message)) = futures_lite::StreamExt::next(&mut changes).await {
+                let body = message.body();
+                if body
+                    .deserialize::<(HashMap<String, OwnedValue>,)>()
+                    .is_ok_and(|(runtime,)| running(&runtime))
+                {
+                    return true;
+                }
+            }
+            false
+        },
+        async {
+            async_io::Timer::after(ANDROID_START).await;
+            false
+        },
+    );
+    if zbus::block_on(started) {
+        Ok(())
+    } else {
+        Err(io::Error::other("Android didn't start"))
+    }
+}
+
 fn packages_call<B>(conn: &Connection, method: &str, body: &B) -> io::Result<zbus::message::Message>
 where
     B: serde::ser::Serialize + zbus::DynamicType,
@@ -487,6 +552,7 @@ fn run_job(
         ))
         .map_err(io::Error::other)?,
     );
+    android(&conn)?;
     let job: String = packages_call(&conn, method, &(arg,))?
         .body()
         .deserialize()
@@ -518,8 +584,26 @@ fn run_job(
     Err(io::Error::other("deckardd went away"))
 }
 
-/// Downloads into `to`, checking size and SHA-256 as it goes.
-fn download(
+/// A failed request as Reef shows it ("Couldn't finish: …"), not as ureq
+/// words it ("http status: 404").
+pub(crate) fn readable(e: ureq::Error) -> io::Error {
+    io::Error::other(match e {
+        ureq::Error::StatusCode(404 | 410) => "the store no longer has this download".to_owned(),
+        ureq::Error::StatusCode(code) if code >= 500 => {
+            format!("the store is not answering (error {code}); try again later")
+        }
+        ureq::Error::StatusCode(code) => format!("the store refused the download (error {code})"),
+        ureq::Error::Io(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => {
+            "no connection to the store".to_owned()
+        }
+        ureq::Error::Timeout(_) => "the download timed out".to_owned(),
+        other => other.to_string(),
+    })
+}
+
+/// Downloads into `to`, checking size (when known: not 0) and SHA-256 as it
+/// goes.
+pub(crate) fn download(
     url: &str,
     to: &Path,
     size: u64,
@@ -529,7 +613,7 @@ fn download(
     let mut reader = http()
         .get(url)
         .call()
-        .map_err(io::Error::other)?
+        .map_err(readable)?
         .into_body()
         .into_reader();
     if let Some(dir) = to.parent() {
@@ -551,7 +635,9 @@ fn download(
         }
         hasher.update(&buf[..n]);
         file.write_all(&buf[..n])?;
-        let percent = i32::try_from(done * 90 / size.max(1)).unwrap_or(90);
+        let percent = (done * 90)
+            .checked_div(size)
+            .map_or(-1, |p| i32::try_from(p).unwrap_or(90));
         if percent != last {
             last = percent;
             on_progress(percent);
@@ -717,7 +803,10 @@ fn finish(
 /// `apk-inspect`: what the Store's confirmation shows, as apk-inspect.json.
 pub fn inspect(state: &StateDir, path: &str) -> io::Result<()> {
     let info: HashMap<String, OwnedValue> = bus()
-        .and_then(|conn| packages_call(&conn, "InspectPackage", &(path,)))
+        .and_then(|conn| {
+            android(&conn)?;
+            packages_call(&conn, "InspectPackage", &(path,))
+        })
         .and_then(|reply| reply.body().deserialize().map_err(io::Error::other))
         .unwrap_or_else(|e| {
             HashMap::from([(
@@ -814,14 +903,11 @@ pub fn lists() -> (Vec<Value>, Vec<Value>) {
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or(Value::Null);
-    let codes: HashMap<&str, i64> = catalogue["apps"]
-        .as_array()
-        .map(|apps| {
-            apps.iter()
-                .filter_map(|a| Some((a["pkg"].as_str()?, a["version"]["code"].as_i64()?)))
-                .collect()
-        })
-        .unwrap_or_default();
+    let codes: HashMap<&str, i64> = catalogue["apps"].as_array().map_or_default(|apps| {
+        apps.iter()
+            .filter_map(|a| Some((a["pkg"].as_str()?, a["version"]["code"].as_i64()?)))
+            .collect()
+    });
     let mut installed = Vec::new();
     let mut updates = Vec::new();
     for p in &listed {
@@ -871,6 +957,17 @@ fn refresh(state: &StateDir) -> io::Result<()> {
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_downloads_read_as_people_see_them() {
+        let say = |e| readable(e).to_string();
+        assert_eq!(
+            say(ureq::Error::StatusCode(404)),
+            "the store no longer has this download"
+        );
+        assert!(say(ureq::Error::StatusCode(503)).contains("not answering"));
+        assert_eq!(say(ureq::Error::HostNotFound), "no connection to the store");
+    }
 
     const INDEX: &str = r#"{
       "repo": {"name": {"en-US": "F-Droid"}, "timestamp": 1},

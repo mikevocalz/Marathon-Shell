@@ -2,13 +2,15 @@
   "manifestVersion": 1,
   "id": "camera",
   "name": "Camera",
+  "description": "Take photos and videos",
   "version": "1.0.0",
   "entryPoint": "CameraApp.qml",
   "icon": "assets/icon.svg",
   "author": "Marathon OS",
-  "permissions": ["camera", "storage"],
+  "permissions": ["camera", "microphone", "storage"],
   "permissionReasons": {
     "camera": "Takes photos and records videos",
+    "microphone": "Records the sound of your videos",
     "storage": "Saves photos and videos to Pictures and DCIM"
   },
   "minShellVersion": "1.0.0",
@@ -19,6 +21,6 @@
   "searchKeywords": ["camera", "photo", "video", "capture", "picture"],
   "deepLinks": {},
   "backgroundCapabilities": ["recording"],
-  "testedOn": { "widths": [540, 720], "inputModes": ["touch", "keyboard"] },
+  "testedOn": { "widths": [540, 720], "inputModes": ["touch"] },
   "dataLifecycle": { "appData": "remove", "cache": "remove", "userFiles": "preserve" }
 }

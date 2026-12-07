@@ -2,8 +2,10 @@ use cxx_qt_build::CxxQtBuilder;
 
 fn main() {
     CxxQtBuilder::new()
+        .file("src/access.rs")
         .file("src/alarms.rs")
         .file("src/ambience.rs")
+        .file("src/app_chooser.rs")
         .file("src/app_ids.rs")
         .file("src/apps.rs")
         .file("src/audio.rs")
@@ -15,6 +17,7 @@ fn main() {
         .file("src/desktop.rs")
         .file("src/device.rs")
         .file("src/display.rs")
+        .file("src/eink.rs")
         .file("src/file_model.rs")
         .file("src/flashlight.rs")
         .file("src/foreign_focus.rs")
@@ -34,6 +37,8 @@ fn main() {
         .file("src/permissions.rs")
         .file("src/portal.rs")
         .file("src/power.rs")
+        .file("src/privacy.rs")
+        .file("src/usb.rs")
         .file("src/pressure.rs")
         .file("src/push.rs")
         .file("src/sandbox.rs")

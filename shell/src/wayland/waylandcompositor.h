@@ -22,11 +22,14 @@
 #include <QElapsedTimer>
 #include <QSet>
 #include <QTimer>
+#include <QVector>
 
 #include <functional>
 
 #include "src/wayland/hiddenframethrottle.h"
+#include "src/wayland/symcontrol.h"
 
+class KeyboardModifiers;
 class SecurityContextManagerV1;
 class FifoManagerV1;
 class CommitTimingManagerV1;
@@ -35,6 +38,8 @@ class WlDrmManager;
 class NativeClientScale;
 class XdgActivationV1;
 class MarathonSurfaceManagerV1;
+class SharedClipboard;
+class QMimeData;
 class QWaylandPresentationTime;
 struct wl_client;
 
@@ -44,8 +49,6 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_OBJECT
     Q_PROPERTY(QQmlListProperty<QObject> surfaces READ surfaces NOTIFY surfacesChanged)
     Q_PROPERTY(QWaylandQuickOutput *output READ output CONSTANT)
-    Q_PROPERTY(bool hasIdleInhibitingSurface READ hasIdleInhibitingSurface NOTIFY
-                   hasIdleInhibitingSurfaceChanged)
     // MARATHON_DISCARD_FRONT: let the foreground surface item release the
     // client's buffer as soon as it has composited it, instead of holding it
     // until the client's next commit. Shortens the double-buffer dependency
@@ -61,6 +64,12 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_PROPERTY(qreal nativeScale READ nativeScale NOTIFY nativeScaleChanged)
     // marathon_surface_v1 state by surface id (as a string key).
     Q_PROPERTY(QVariantMap marathonSurfaces READ marathonSurfaces NOTIFY marathonSurfacesChanged)
+    // Speed keys anywhere: the letters with an app, and whether what they are
+    // pressed with is down ("assist", the convenience key the shell reads
+    // from /dev/input), or Super when speedKeyModifier is "super".
+    Q_PROPERTY(QString speedKeyLetters MEMBER m_speedKeyLetters NOTIFY speedKeysChanged)
+    Q_PROPERTY(QString speedKeyModifier MEMBER m_speedKeyModifier NOTIFY speedKeysChanged)
+    Q_PROPERTY(bool speedModifierHeld MEMBER m_speedModifierHeld NOTIFY speedKeysChanged)
 
   public:
     // CLOCK_MONOTONIC, and the CRTC's last vblank on it (-1: none known).
@@ -69,12 +78,21 @@ class WaylandCompositor : public QWaylandCompositor {
     // When this interval's frame latches: the last vblank, plus the phase
     // when frames wait for it (-1: none known).
     qint64 frameLatchUs();
+    // The output's refresh rate, Hz: the scanned-out KMS mode's exact rate
+    // (or MARATHON_OUTPUT_HZ behind a made-up mode) once the first frame has
+    // set the mode, Qt's whole-Hz figure before.
+    qreal outputRefreshHz() const {
+        return m_refreshHz;
+    }
 
     explicit WaylandCompositor(QQuickWindow *window);
     ~WaylandCompositor() override;
 
     void setApps(Apps *apps) {
         m_apps = apps;
+    }
+    void setKeyboardModifiers(KeyboardModifiers *modifiers) {
+        m_keyboardModifiers = modifiers;
     }
 
     // A client created a text-input object (see watchTextInputBinds()).
@@ -99,9 +117,9 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE void launchApp(const QString &command, const QVariantMap &env = {});
     Q_INVOKABLE void closeWindow(int surfaceId);
     Q_INVOKABLE void activateSurface(int surfaceId);
-    // Takes the keyboard from a window the shell did not launch (Waydroid's),
-    // so keys reach the shell.
-    void             releaseForeignKeyboard();
+    // Takes the keyboard from the app windows, so keys reach the shell and the
+    // apps are deactivated (a camera stops) while none is in front.
+    void             releaseKeyboard();
     Q_INVOKABLE void nudgeSurface(int surfaceId);
     // A new size for the toplevel, its states kept; nothing is sent if unchanged.
     Q_INVOKABLE void resizeToplevel(QWaylandXdgToplevel *toplevel, const QSize &size);
@@ -110,24 +128,33 @@ class WaylandCompositor : public QWaylandCompositor {
     // The user touched or typed in the last ms milliseconds.
     bool             recentUserInput(int ms) const;
     Q_INVOKABLE bool usesNativeScale(QWaylandSurface *surface) const;
+    // A client the shell started to run a Marathon (Silica) app.
+    Q_INVOKABLE bool isFirstParty(QWaylandSurface *surface) const;
+    // An app that lays out for a desktop is sized to the panel in its own
+    // pixels and scaled to fit.
+    Q_INVOKABLE bool laysOutForDesktop(QWaylandSurface *surface) const;
     // The shell took a gesture from item mid-touch: its client gets wl_touch.cancel.
     Q_INVOKABLE void     cancelTouch(QQuickItem *item);
     Q_INVOKABLE QObject *getSurfaceById(int surfaceId);
     // The window's xdg surface, as a task's card and app window show it.
     Q_INVOKABLE QObject *shellSurfaceById(int surfaceId);
     Q_INVOKABLE void     setCompositorActive(bool active);
-    Q_INVOKABLE void     setOutputOrientation(const QString &orientation);
-    Q_INVOKABLE void     injectKey(int key, int modifiers, bool pressed);
+    // The app with keyboard focus has text input enabled (it takes text).
+    Q_INVOKABLE bool focusedTextInputEnabled() const;
+    Q_INVOKABLE void setOutputOrientation(const QString &orientation);
+    Q_INVOKABLE void injectKey(int key, int modifiers, bool pressed);
     // System back for a native app's window: dismisses its popup, closes its
     // dialog or sends its toolkit's back key, then emits nativeBackUnhandled
     // if the app showed no change (docs/NATIVE_APP_LIFECYCLE.md).
     Q_INVOKABLE void sendNativeBack(int surfaceId, bool keelHosted);
     Q_INVOKABLE void sendNativeForward(int surfaceId, bool keelHosted);
+    Q_INVOKABLE void sendNativeScrollToTop(int surfaceId);
     // The pill's back drag over a marathon_surface_v1 window, at a point in
     // scene coordinates; endBackGesture cancels it unless back went out.
     Q_INVOKABLE void sendBackProgress(int surfaceId, qreal progress, const QPointF &scenePosition);
     Q_INVOKABLE void endBackGesture(int surfaceId);
-    Q_INVOKABLE bool checkIdleInhibitors();
+    // The app (or "pid N") of a shown surface inhibiting idle, else empty.
+    Q_INVOKABLE QString idleInhibitor() const;
     // A marathon_surface_v1 secure window is on screen.
     Q_INVOKABLE bool showsSecureContent() const;
     // Apps whose every window is secure (Navigation1.SetAppWindowSecure).
@@ -148,11 +175,7 @@ class WaylandCompositor : public QWaylandCompositor {
     // Frozen transitions for graceful suspend before cgroup.freeze.
     Q_INVOKABLE void sendSuspendedState(const QString &appId, bool suspended);
 
-    bool             hasIdleInhibitingSurface() const {
-        return m_hasIdleInhibitor;
-    }
-
-    bool discardFrontBuffer() const {
+    bool             discardFrontBuffer() const {
         return m_discardFrontBuffer;
     }
 
@@ -171,10 +194,21 @@ class WaylandCompositor : public QWaylandCompositor {
     void systemBackTriggered();
     void nativeBackUnhandled(int surfaceId);
     void systemHomeTriggered();
+    void systemCallTriggered();
+    void systemEndTriggered();
+    void systemSwitcherTriggered();
+    // A Super shortcut: search, switcher, lock, quicksettings, close, keyboard,
+    // or Sym+Shift+V's clipboard.
+    void systemShortcut(const QString &name);
+    // A letter pressed with the speed key modifier: its app, if it has one.
+    void speedKeyRequested(const QString &letter);
+    void speedKeysChanged();
+    void systemHangupTriggered();
+    void systemScreenshotTriggered();
     void userActivity();
+    void keyPressed();
     void nativeTextInputPanelRequested(bool show);
     void textInputHintsChanged();
-    void hasIdleInhibitingSurfaceChanged();
     // An honoured xdg-activation request for a mapped toplevel. launchPid is
     // the process the shell launched with the token, or -1.
     void surfaceActivated(QWaylandSurface *surface, int surfaceId, QWaylandXdgSurface *xdgSurface,
@@ -182,6 +216,7 @@ class WaylandCompositor : public QWaylandCompositor {
 
   protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void retainedSelectionReceived(QMimeData *data) override;
 
   public:
     // The surface of a Keel app's cover window, or null.
@@ -222,12 +257,30 @@ class WaylandCompositor : public QWaylandCompositor {
     void        watchTextInputBinds();
     void        setCompositorRealtimePriority();
     void        calculateAndSetPhysicalSize();
+    // The connector's "panel orientation", as degrees the scene turns clockwise.
+    int panelRotation() const;
+    // Turns the window's content item by the panel's and the user's rotation.
+    void applySceneRotation();
+    // The window's size, turned with the scene when the panel is mounted turned.
+    QSize                     sceneSize() const;
+    int                       m_baseRotation  = 0;
+    int                       m_userRotation  = 0;
+    QWaylandOutput::Transform m_userTransform = QWaylandOutput::TransformNormal;
     // DPMS-off/on the primary output (opt-in via MARATHON_DOZE_DPMS).
     // Called from setCompositorActive with render already paused/resumed.
     // Drives the CRTC's ACTIVE property directly via a libdrm atomic
     // commit (the wlroots#1889-clean path for the mxsfb DSI panel).
     void setDisplayPowerState(bool on);
     bool initAtomicDisplay();
+    // Puts a black framebuffer on the CRTC's plane: a woken CRTC scans out
+    // its plane before the shell draws, so it must not hold the last app.
+    void showBlackFrame();
+    // setCompositorActive(false) once the frame on screen is the one the
+    // phone should wake to.
+    void suspendCompositor();
+    // Bumped by every setCompositorActive: a stale deferred suspend sees a
+    // newer value and does nothing.
+    quint64 m_activeSeq = 0;
 
     // Cached DRM handles for the ACTIVE-property display-off path.
     int                                     m_driFd               = -1;
@@ -235,6 +288,7 @@ class WaylandCompositor : public QWaylandCompositor {
     uint32_t                                m_crtcActivePropId    = 0;
     bool                                    m_atomicDisplayReady  = false;
     bool                                    m_atomicDisplayFailed = false;
+    uint32_t                                m_blackFb             = 0;
 
     QWaylandXdgShell                       *m_xdgShell           = nullptr;
     QWaylandWlShell                        *m_wlShell            = nullptr;
@@ -247,6 +301,7 @@ class WaylandCompositor : public QWaylandCompositor {
     CommitTimingManagerV1                  *m_commitTimingManager    = nullptr;
     LinuxDmabufManagerV1                   *m_linuxDmabufManager     = nullptr;
     WlDrmManager                           *m_wlDrmManager           = nullptr;
+    SharedClipboard                        *m_sharedClipboard        = nullptr;
     NativeClientScale                      *m_nativeClientScale      = nullptr;
     XdgActivationV1                        *m_xdgActivation          = nullptr;
     MarathonSurfaceManagerV1               *m_marathonSurfaceManager = nullptr;
@@ -258,12 +313,14 @@ class WaylandCompositor : public QWaylandCompositor {
     QList<QObject *>                        m_surfaces;
     QMap<int, QPointer<QWaylandSurface>>    m_surfaceMap;
     QMap<int, QPointer<QWaylandXdgSurface>> m_xdgSurfaceMap;
+    QPointer<QWaylandSurface>               m_activeFocus;
+    bool                                    m_xdgShellV2 = false;
+    bool                                    m_outputV4   = false;
     QMap<QProcess *, QString>               m_processes;
     QMap<qint64, int>                       m_pidToSurfaceId;
     QMap<int, qint64>                       m_surfaceIdToPid;
 
     int                                     m_nextSurfaceId;
-    bool                                    m_hasIdleInhibitor;
 
     // Present-pipeline (MARATHON_PRESENT_PIPELINE, default on): removes the
     // ~4-vblank app<->compositor round-trip that throttles client scroll to
@@ -281,10 +338,17 @@ class WaylandCompositor : public QWaylandCompositor {
     struct TrackedPopup {
         QPointer<QWaylandXdgPopup> popup;
         QPointer<QWaylandSurface>  surface;
+        // The client asked for xdg_popup.grab: a press outside dismisses it.
+        bool grabbed = false;
     };
-    QList<TrackedPopup> m_popups;
-    QSize               appConfigureSize(QWaylandSurface *surface) const;
-    QSize               fullOutputConfigureSize(QWaylandSurface *surface) const;
+    QList<TrackedPopup>          m_popups;
+    struct wl_protocol_logger   *m_popupGrabLogger = nullptr;
+    void                         notePopupGrab(struct wl_resource *popupResource);
+    QSize                        appConfigureSize(QWaylandSurface *surface) const;
+    qreal                        configureScale(QWaylandSurface *surface) const;
+    bool                         laysOutForDesktop(const QString &appId) const;
+    mutable QHash<QString, bool> m_laysOutForDesktop;
+    QSize                        fullOutputConfigureSize(QWaylandSurface *surface) const;
     // Frames of vsync free-run remaining before the compositor idles back to
     // 0fps. Refreshed on every client commit (QWaylandSurface::redraw),
     // decremented each frameSwapped. Touched from render + GUI threads.
@@ -296,16 +360,36 @@ class WaylandCompositor : public QWaylandCompositor {
     void sendPacedFrameCallbacks(bool idleTick);
     // Frames latch MARATHON_FRAME_PHASE_MS (0 by default) after the previous
     // vblank. Positive values retain the experimental late-latch path.
-    int                     m_framePhaseMs = 0;
-    bool                    m_passUpdate   = false;
-    QTimer                  m_gateTimer;
-    QTimer                  m_callbackTimer;
-    qint64                  nextVblankUs();
-    bool                    m_hiddenThrottle = true;
-    HiddenFrameThrottle     m_frameThrottle;
-    QElapsedTimer           m_frameClock;
-    QElapsedTimer           m_lastUserInput;
-    QElapsedTimer           m_activityEmitted;
+    int  m_framePhaseMs = 0;
+    bool m_passUpdate   = false;
+    // Since when a synced frame has been rendering or waiting for its flip,
+    // CLOCK_MONOTONIC us (-1: none); updates asked for meanwhile are held.
+    QAtomicInteger<qint64> m_frameBusySince{-1};
+    bool                   m_holdUpdates = false;
+    bool                   m_updateHeld  = false;
+    QTimer                 m_heldUpdateTimer;
+    void                   releaseHeldUpdate();
+    QTimer                 m_gateTimer;
+    QTimer                 m_callbackTimer;
+    qint64                 nextVblankUs();
+    void                   resolveOutputRefresh();
+    void                   advertiseRefresh();
+    qreal                  m_refreshHz      = 0;
+    qint64                 m_softPeriodUs   = 0; // Without a vblank, frames start this apart.
+    qint64                 m_softFrameUs    = 0;
+    bool                   m_hiddenThrottle = true;
+    HiddenFrameThrottle    m_frameThrottle;
+    QElapsedTimer          m_frameClock;
+    QElapsedTimer          m_lastUserInput;
+    QElapsedTimer          m_activityEmitted;
+    bool                   m_superShortcut = false;
+    QString                m_speedKeyLetters;
+    QString                m_speedKeyModifier  = QStringLiteral("super");
+    bool                   m_speedModifierHeld = false;
+    // The letter a speed key took the press of: its release is taken too.
+    char                    m_speedLetterDown   = 0;
+    KeyboardModifiers      *m_keyboardModifiers = nullptr;
+    SymControl              m_symControl;
     QElapsedTimer           m_keyboardFocusSince;
     QStringList             m_secureApps;
     QTimer                  m_hiddenFrameTimer;
@@ -322,6 +406,22 @@ class WaylandCompositor : public QWaylandCompositor {
     quint64                                   m_presentSequence = 0;
     Apps                                     *m_apps            = nullptr;
     QHash<QString, QPointer<QWaylandSurface>> m_covers;
+    struct DozeProperty {
+        uint32_t object;
+        uint32_t property;
+        uint64_t value;
+    };
+    struct SimpleDozeState {
+        QVector<DozeProperty> off;
+        QVector<DozeProperty> restore;
+        QVector<uint32_t>     framebuffers;
+        uint32_t              modeBlob = 0;
+    };
+    SimpleDozeState m_simpleDoze;
+    bool            m_simpleDozeDetached = false;
+    bool            m_simpleDrmQualified = false;
+    bool            setSimpleDrmPowerState(bool on);
+    void            releaseSimpleDozeState(SimpleDozeState &state) const;
 };
 
 #endif

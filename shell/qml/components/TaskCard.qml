@@ -27,6 +27,8 @@ Item {
     property Item nativeSurfaceItem: null
     property bool nativeSurfaceActive: false
     property Item registeredSurfaceItem: null
+    // The grab of an Android window as it docks; its url lives as long as it.
+    property var lastFrameGrab: null
     // Which preview path this card takes. Not `type === "native"`: a task
     // created through the warm-pool route carries its manifest type instead,
     // so an out-of-process app can read "marathon". Owning a surface is the
@@ -36,8 +38,6 @@ Item {
     // misfires when 14 TaskCards initialize concurrently with SurfaceRegistry
     // fanning out signals. Updated explicitly from updateRegisteredSurface().
     property bool useRegisteredSurface: false
-    // An upward drag on the cover closes the app unless the grid needs it to scroll.
-    property bool swipeClaimsDrag: true
     // The switcher holds a minimising window over this card's cover.
     readonly property bool docking: WindowOrigins.dockingAppId !== "" && WindowOrigins.dockingAppId === taskCard.appId
     // Showing the last captured cover: the card is on its way out.
@@ -48,6 +48,17 @@ Item {
 
     signal closed
     signal taskClosed(string appId)
+
+    // One step of the frost: its source at `fraction` of the card, sampled
+    // smoothly. Unseen; the next step or the frost's face samples it.
+    component FrostStep: ShaderEffectSource {
+        property real fraction
+
+        anchors.fill: parent
+        opacity: 0
+        smooth: true
+        textureSize: Qt.size(Math.max(1, Math.ceil(width * fraction)), Math.max(1, Math.ceil(height * fraction)))
+    }
 
     // A function, not a derived property, and every term read straight from
     // its source: this is called from onTaskSwitcherVisibleChanged, and Qt
@@ -89,10 +100,6 @@ Item {
         });
     }
 
-    function flyDistance() {
-        return Math.max(cardRoot.height, cardRoot.mapToItem(null, 0, cardRoot.height).y);
-    }
-
     function freeze() {
         coverSnapshot.scheduleUpdate();
         frozen = true;
@@ -120,10 +127,7 @@ Item {
     function reset() {
         closeAnimation.stop();
         restoreTimer.stop();
-        swipe.stop();
-        swipe.value = 0;
         cardRoot.closing = false;
-        cardRoot.dismissing = false;
         frozen = false;
     }
 
@@ -147,6 +151,12 @@ Item {
         refreshNativeSurface();
         updateRegisteredSurface();
     }
+    onDockingChanged: {
+        updateRegisteredSurface();
+        const window = taskCard.registeredSurfaceItem;
+        if (docking && window && window.children.some(child => child.surface)) // qmllint disable missing-property
+            window.grabToImage(result => taskCard.lastFrameGrab = result);
+    }
     // The app can exit before its card has animated out; the card keeps its last face.
     // Gone with its task, it stays closed.
     GridView.onRemove: {
@@ -157,31 +167,6 @@ Item {
     Component.onCompleted: {
         refreshNativeSurface();
         updateRegisteredSurface();
-    }
-
-    // Swipe-to-close: value is the cover's upward travel in px.
-    GestureTracker {
-        id: swipe
-
-        from: 0
-        commitDistance: cardRoot.height * 0.3
-        settleDuration: MMotion.moderate
-        // Close as soon as the cover has faded out; the spring's tail is invisible.
-        onValueChanged: {
-            if (cardRoot.dismissing && cardRoot.opacity === 0) {
-                swipe.stop();
-                cardRoot.dismissing = false;
-                cardRoot.closing = true;
-                taskCard.closeTask();
-            }
-        }
-        onSettled: {
-            if (cardRoot.dismissing) {
-                cardRoot.dismissing = false;
-                cardRoot.closing = true;
-                taskCard.closeTask();
-            }
-        }
     }
 
     Timer {
@@ -195,10 +180,8 @@ Item {
         id: cardRoot
 
         property bool closing: false
-        property bool dismissing: false
 
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: swipe.value
         width: glass.width
         height: glass.height + bannerRect.height
         readonly property bool pressed: (previewTapArea.pressed || handleTapArea.pressed) && !taskCard.suppressTapOpen
@@ -206,7 +189,7 @@ Item {
         property real closeFade: closing ? 0 : 1
 
         scale: closing ? 0.7 : (pressed ? 0.97 : 1)
-        opacity: closeFade * (1 - Math.min(1, -swipe.value / Math.max(1, swipe.commitDistance * 2.5)))
+        opacity: closeFade
 
         SequentialAnimation {
             id: closeAnimation
@@ -219,7 +202,7 @@ Item {
             }
 
             PauseAnimation {
-                duration: MMotion.moderate
+                duration: MMotion.ms(MMotion.moderate)
             }
 
             ScriptAction {
@@ -234,21 +217,18 @@ Item {
             anchors.left: parent.left
             width: Math.floor(taskCard.coverSize.width)
             height: Math.floor(taskCard.coverSize.height)
-            // Neutral dark glass: the highlight colours only mark text and state.
-            color: Qt.rgba(0, 0, 0, 0.55)
+            color: cardRoot.pressed ? Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity) : MColors.controlFill
             radius: Theme.paddingMedium
             antialiasing: true
             visible: !taskCard.docking
         }
 
-        // Taps open the app; an upward drag carries the cover off to close it.
+        // Taps open the app. Drags are the grid's and the pager's: only ✕ closes it.
         MouseArea {
             id: previewTapArea
 
             property real pressX: 0
             property real pressY: 0
-            property real pressValue: 0
-            property bool swiping: false
 
             // In taskCard coordinates: the cover moves under the finger.
             function cardPoint(mouse) {
@@ -257,77 +237,32 @@ Item {
 
             anchors.fill: glass
             z: 50
-            enabled: !cardRoot.dismissing && !cardRoot.closing
-            preventStealing: false
+            enabled: !cardRoot.closing
             propagateComposedEvents: true
             onPressed: mouse => {
+                // The cover lies under this area: a press on its actions goes on to it.
+                if (coverView.holdsPress(previewTapArea, mouse.x, mouse.y)) {
+                    Tasks.wakeApp(taskCard.appId);
+                    mouse.accepted = false;
+                    return;
+                }
                 var p = cardPoint(mouse);
                 pressX = p.x;
                 pressY = p.y;
-                pressValue = swipe.value;
-                swiping = false;
-                preventStealing = false;
-                swipe.to = -taskCard.flyDistance();
-                swipe.press();
                 mouse.accepted = true;
             }
-            onPositionChanged: mouse => {
-                var p = cardPoint(mouse);
-                var dx = p.x - pressX;
-                var dy = p.y - pressY;
-                if (!swiping && Math.abs(dy) > Application.styleHints.startDragDistance && Math.abs(dy) > Math.abs(dx)) {
-                    // Held only once it is a close: sideways is the pager's.
-                    if (dy < 0 && taskCard.swipeClaimsDrag) {
-                        swiping = true;
-                        preventStealing = true;
-                    }
-                }
-                if (swiping) {
-                    var v = pressValue + dy;
-                    swipe.move(v < 0 ? v : v * 0.2);
-                }
-            }
             onReleased: mouse => {
-                var commit = swipe.release();
-                if (swiping) {
-                    swiping = false;
-                    if (commit) {
-                        taskCard.freeze();
-                        cardRoot.dismissing = true;
-                        swipe.settleTo(swipe.to, Math.min(swipe.velocity, -swipe.flingVelocity));
-                    } else {
-                        swipe.settleTo(0);
-                    }
-                    return;
-                }
                 var p = cardPoint(mouse);
                 if (!taskCard.suppressTapOpen && Math.abs(p.x - pressX) < 15 && Math.abs(p.y - pressY) < 15) {
                     mouse.accepted = true;
                     taskCard.open();
                 }
             }
-            onCanceled: {
-                swipe.release();
-                if (swiping)
-                    swipe.settleTo(0);
-                swiping = false;
-            }
         }
 
-        Rectangle {
-            anchors.fill: glass
-            anchors.margins: 1
-            z: 3
-            radius: glass.radius - 1
-            color: "transparent"
-            border.width: 1
-            border.color: cardRoot.pressed ? Theme.highlightColor : Theme.rgba(Theme.primaryColor, 0.1)
-            visible: !taskCard.docking
-        }
-
-        // The cover is laid out at the glass's size; a live preview fills it,
-        // cropped from the top. Both draw through rounded WindowTextureItems,
-        // so the card needs no layer.
+        // The live preview fills the glass, cropped from the top. A cover is laid
+        // out at the glass's size over the preview frosted. Both draw through
+        // rounded WindowTextureItems, so the card needs no layer.
         Item {
             id: cardContent
 
@@ -348,15 +283,117 @@ Item {
                     radius: glass.radius
                 }
 
+                // The QS shade's frost, made the same way: the preview reduced
+                // to a 64th (keelambience's blur, 7.5% of the width) and
+                // smoothly scaled back, under the ambience's tone. The steps
+                // redraw only when the preview does.
+                Item {
+                    id: frost
+
+                    anchors.fill: parent
+                    z: 1
+                    visible: coverView.available && !MColors.eink && GraphicsInfo.api !== GraphicsInfo.Software && appPreview.item !== null && appPreview.item.ready // qmllint disable missing-property
+
+                    FrostStep {
+                        id: frost2
+
+                        fraction: 1 / 2
+                        sourceItem: frost.visible ? appPreview : null
+                    }
+                    FrostStep {
+                        id: frost4
+
+                        fraction: 1 / 4
+                        sourceItem: frost2
+                    }
+                    FrostStep {
+                        id: frost8
+
+                        fraction: 1 / 8
+                        sourceItem: frost4
+                    }
+                    FrostStep {
+                        id: frost16
+
+                        fraction: 1 / 16
+                        sourceItem: frost8
+                    }
+                    FrostStep {
+                        id: frost32
+
+                        fraction: 1 / 32
+                        sourceItem: frost16
+                    }
+                    FrostStep {
+                        id: frost64
+
+                        fraction: 1 / 64
+                        sourceItem: frost32
+                    }
+                    FrostStep {
+                        id: frostUp32
+
+                        fraction: 1 / 32
+                        sourceItem: frost64
+                    }
+                    FrostStep {
+                        id: frostUp16
+
+                        fraction: 1 / 16
+                        sourceItem: frostUp32
+                    }
+                    FrostStep {
+                        id: frostUp8
+
+                        fraction: 1 / 8
+                        sourceItem: frostUp16
+                    }
+
+                    WindowTextureItem {
+                        anchors.fill: parent
+                        source: frostUp8
+                        radius: glass.radius
+                    }
+
+                    // Its tone for any wallpaper, deeper: an app's frame can be a
+                    // white page, which this brings down to the glass's own level.
+                    KeelAmbienceBackground {
+                        id: frostTone
+
+                        visible: false
+                        light: AmbienceService.light
+                        toneOpacity: 0.85
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: glass.radius
+                        color: frostTone.light ? "white" : "black"
+                        opacity: frostTone.tone
+                    }
+
+                    // The dimmer keelambience lays over a dark ambience.
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: glass.radius
+                        visible: !frostTone.light
+                        color: Theme.highlightDimmerColor
+                        opacity: 0.12
+                    }
+                }
+
                 Loader {
                     id: appPreview
 
                     anchors.fill: parent
-                    visible: !coverView.available
+                    // Under a cover only the frost draws it; e-paper keeps the cover alone.
+                    opacity: coverView.available ? 0 : 1
                     active: !taskCard.secure
                     asynchronous: true
 
                     sourceComponent: Item {
+                        readonly property bool ready: liveTexture.ready
+
                         anchors.fill: parent
                         clip: true
                         enabled: false
@@ -562,6 +599,9 @@ Item {
                                     readonly property bool drawsInSubsurfaces: surfaceItem !== null && surfaceItem.children.some(child => child.surface !== undefined && child.surface !== null) // qmllint disable missing-property
                                     // The subsurfaces keep the client's coordinates, not the card-sized item's.
                                     readonly property size clientSize: drawsInSubsurfaces && surfaceItem.surface ? surfaceItem.surface.destinationSize : Qt.size(0, 0) // qmllint disable missing-property
+                                    // Android can take a stopped app's window away (TikTok
+                                    // does): its layers shrink to 1x1 and nothing is drawn.
+                                    readonly property bool hasFrame: drawsInSubsurfaces && surfaceItem.children.some(child => child.surface && child.surface.hasContent && child.surface.destinationSize.width > 1 && child.surface.destinationSize.height > 1) // qmllint disable missing-property
 
                                     width: clientSize.width > 0 ? clientSize.width : surfaceItem ? surfaceItem.width : 0
                                     height: clientSize.height > 0 ? clientSize.height : surfaceItem ? surfaceItem.height : 0
@@ -569,6 +609,15 @@ Item {
                                     sourceItem: drawsInSubsurfaces ? surfaceItem : null
                                     live: taskCard.taskSwitcherVisible
                                     hideSource: false
+                                    opacity: 0
+                                }
+
+                                // The window's last frame, taken as it docks: Android
+                                // may stop the app as it lands and take its layers away.
+                                Image {
+                                    id: lastFrame
+
+                                    source: taskCard.lastFrameGrab ? taskCard.lastFrameGrab.url : ""
                                     opacity: 0
                                 }
 
@@ -590,14 +639,14 @@ Item {
                                     readonly property real cardAspect: liveSnapshot.parentAspect
 
                                     anchors.fill: parent
-                                    source: surfaceTree.drawsInSubsurfaces ? surfaceTree : taskCard.nativeSurfaceActive ? taskCard.nativeSurfaceItem : taskCard.taskSwitcherVisible && taskCard.useRegisteredSurface ? taskCard.registeredSurfaceItem : previewContainer.liveApp !== null ? liveSnapshot : null
+                                    source: surfaceTree.drawsInSubsurfaces ? (surfaceTree.hasFrame || lastFrame.status !== Image.Ready ? surfaceTree : lastFrame) : taskCard.nativeSurfaceActive ? taskCard.nativeSurfaceItem : taskCard.taskSwitcherVisible && taskCard.useRegisteredSurface ? taskCard.registeredSurfaceItem : previewContainer.liveApp !== null ? liveSnapshot : null
                                     radius: glass.radius
                                     sourceRect: cardAspect >= appAspect ? Qt.rect((1 - appAspect / cardAspect) / 2, 0, appAspect / cardAspect, 1) : Qt.rect(0, 0, 1, cardAspect / appAspect)
                                 }
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    visible: previewContainer.liveApp === null && !taskCard.hasWaylandSurface
+                                    visible: previewContainer.liveApp === null && !taskCard.hasWaylandSurface && !coverView.available
                                     color: "transparent"
 
                                     Column {
@@ -610,17 +659,17 @@ Item {
                                             anchors.horizontalCenter: parent.horizontalCenter
                                         }
 
-                                        // On the card's dark glass, whatever the ambience.
+                                        // On the card's dark glass, whatever the ambience; ink on e-paper.
                                         Label {
                                             text: taskCard.title || taskCard.appId
-                                            color: Theme.lightPrimaryColor
+                                            color: MColors.eink ? Theme.primaryColor : Theme.lightPrimaryColor
                                             font.pixelSize: Theme.fontSizeSmall
                                             anchors.horizontalCenter: parent.horizontalCenter
                                         }
 
                                         Label {
                                             text: qsTr("Preview unavailable")
-                                            color: Theme.lightSecondaryColor
+                                            color: MColors.eink ? Theme.secondaryColor : Theme.lightSecondaryColor
                                             font.pixelSize: Theme.fontSizeExtraSmall
                                             anchors.horizontalCenter: parent.horizontalCenter
                                         }
@@ -804,7 +853,7 @@ Item {
 
         Behavior on closeFade {
             NumberAnimation {
-                duration: MMotion.moderate
+                duration: MMotion.ms(MMotion.moderate)
                 easing.type: Easing.OutCubic
             }
         }
@@ -828,7 +877,7 @@ Item {
         enabled: Constants.enableAnimations
 
         NumberAnimation {
-            duration: 250
+            duration: MMotion.ms(250)
             easing.type: Easing.OutCubic
         }
     }

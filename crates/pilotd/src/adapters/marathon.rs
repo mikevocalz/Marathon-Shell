@@ -77,6 +77,20 @@ pub async fn app_for_pid(session: &zbus::Connection, pid: u32) -> Option<crate::
     })
 }
 
+/// The app the shell's launcher started process `pid` for; empty for none.
+pub async fn app_id_for_pid(session: &zbus::Connection, pid: u32) -> Result<String, AdapterError> {
+    call(session, "Navigation", "AppIdForPid", &(pid,)).await
+}
+
+/// Starts `app_id` behind the app on screen, or wakes it (thaws a frozen
+/// one) when it runs.
+pub async fn start_in_background(
+    session: &zbus::Connection,
+    app_id: &str,
+) -> Result<bool, AdapterError> {
+    call(session, "Navigation", "StartAppInBackground", &(app_id,)).await
+}
+
 /// The Android app in front (`Navigation1.GetForegroundApp`), named by the
 /// desktop entry Deckard writes for it under `data`/applications.
 pub async fn android_in_front(
@@ -269,13 +283,12 @@ pub fn clock_items<S: std::hash::BuildHasher>(
                 let days: Vec<u32> = a
                     .get("repeat")
                     .and_then(Json::as_array)
-                    .map(|r| {
+                    .map_or_default(|r| {
                         r.iter()
                             .filter_map(Json::as_u64)
                             .filter_map(|d| u32::try_from(d).ok())
                             .collect()
-                    })
-                    .unwrap_or_default();
+                    });
                 (0..8)
                     .map(|d| (d, now.local_time(d, h, m)))
                     .find(|(d, t)| {

@@ -3,15 +3,23 @@
 //! no agent, and forgets its agents when it exits, so the agent registers
 //! each time the service starts. `GeoClue` is bus-activated and can take 90 s
 //! to come up without Wi-Fi or a SIM; nothing here waits on it on the GUI
-//! thread.
+//! thread. With location off, as GNOME Shell does, the agent's maximum
+//! accuracy is none, so `GeoClue` serves no client at all.
+//!
+//! On its own the shell takes one city-level fix an hour, for the time zone,
+//! which needs no satellites. Exact fixes, and so GNSS, run only while an app
+//! holds a `Start`, until it calls `Stop` or leaves the bus.
 
 use crate::i18n::fl;
 use std::collections::HashMap;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
+use async_io::Timer;
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::QString;
+use cxx_qt_lib::{QString, QStringList};
 use futures_lite::{stream, StreamExt};
 use zbus::fdo::{self, DBusProxy};
 use zbus::message::Header;
@@ -19,19 +27,25 @@ use zbus::names::BusName;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant as OwnedValue};
 
 use crate::ipc::{self, value, State};
-use crate::{io, log, permissions};
+use crate::{io, log, permissions, privacy};
 
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
     }
 
     extern "RustQt" {
         #[qobject]
         #[qproperty(bool, available, READ, NOTIFY)]
         #[qproperty(bool, active, READ, NOTIFY)]
+        /// The apps holding a fix: app ids, else process names.
+        #[qproperty(QStringList, users, READ, NOTIFY)]
+        /// The system's location switch.
+        #[qproperty(bool, enabled, READ, WRITE = set_enabled, NOTIFY)]
         #[qproperty(f64, latitude, READ, NOTIFY = location_changed)]
         #[qproperty(f64, longitude, READ, NOTIFY = location_changed)]
         #[qproperty(f64, accuracy, READ, NOTIFY = location_changed)]
@@ -48,10 +62,8 @@ pub mod qobject {
         #[qsignal]
         fn error(self: Pin<&mut Self>, message: &QString);
 
-        #[qinvokable]
-        fn start(self: &Location);
-        #[qinvokable]
-        fn stop(self: &Location);
+        #[cxx_name = "setEnabled"]
+        fn set_enabled(self: Pin<&mut Location>, enabled: bool);
     }
 
     impl cxx_qt::Threading for Location {}
@@ -60,10 +72,11 @@ pub mod qobject {
 
 use qobject::Location;
 
-#[derive(Default)]
 pub struct LocationRust {
     available: bool,
     active: bool,
+    users: QStringList,
+    enabled: bool,
     latitude: f64,
     longitude: f64,
     accuracy: f64,
@@ -71,8 +84,30 @@ pub struct LocationRust {
     speed: f64,
     heading: f64,
     timestamp: i64,
-    actor: Option<Sender<bool>>,
+    actor: Option<Sender<Ask>>,
 }
+
+impl Default for LocationRust {
+    fn default() -> Self {
+        Self {
+            available: false,
+            active: false,
+            users: QStringList::default(),
+            enabled: true,
+            latitude: 0.0,
+            longitude: 0.0,
+            accuracy: 0.0,
+            altitude: 0.0,
+            speed: 0.0,
+            heading: 0.0,
+            timestamp: 0,
+            actor: None,
+        }
+    }
+}
+
+/// The switch, for the agent, which answers `GeoClue` on the I/O thread.
+static ENABLED: AtomicBool = AtomicBool::new(true);
 
 #[derive(Clone, Copy, Default)]
 struct Fix {
@@ -88,8 +123,11 @@ struct Fix {
 impl cxx_qt::Initialize for Location {
     fn initialize(mut self: Pin<&mut Self>) {
         let (tx, rx) = async_channel::bounded(8);
-        io::spawn(run(self.qt_thread(), rx));
-        self.as_mut().rust_mut().actor = Some(tx);
+        let qt = self.qt_thread();
+        let (left, gone) = async_channel::bounded(16);
+        io::each_session_bus(move |session| follow_left(session, left.clone()));
+        io::each_system_bus(move |_| run(qt.clone(), rx.clone(), gone.clone()));
+        self.as_mut().rust_mut().actor = Some(tx.clone());
         self.as_mut()
             .on_location_changed(|obj| ipc::signal("Location", "LocationChanged", (fix(&obj),)))
             .release();
@@ -100,6 +138,7 @@ impl cxx_qt::Initialize for Location {
             "Location",
             Location1 {
                 qt: self.qt_thread(),
+                actor: tx,
             },
         );
     }
@@ -117,8 +156,28 @@ fn fix(location: &Location) -> State {
     ])
 }
 
+#[derive(Clone)]
 struct Location1 {
     qt: cxx_qt::CxxQtThread<Location>,
+    actor: Sender<Ask>,
+}
+
+impl Location1 {
+    async fn tell(&self, h: &Header<'_>, hold: bool) -> fdo::Result<()> {
+        let sender = h
+            .sender()
+            .ok_or_else(|| fdo::Error::AccessDenied("Unknown caller".into()))?
+            .to_string();
+        let ask = if hold {
+            Ask::Hold(sender)
+        } else {
+            Ask::Release(sender)
+        };
+        self.actor
+            .send(ask)
+            .await
+            .map_err(|_stopping| fdo::Error::Failed("the shell is stopping".into()))
+    }
 }
 
 #[zbus::interface(name = "org.marathonos.Shell.Location1")]
@@ -135,12 +194,15 @@ impl Location1 {
 
     async fn start(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
         ipc::admit(&h, "Location", &["location"]).await?;
-        ipc::on_gui(&self.qt, |obj| obj.start()).await
+        if !ENABLED.load(Ordering::Relaxed) {
+            return Err(fdo::Error::AccessDenied("Location is off".to_owned()));
+        }
+        self.tell(&h, true).await
     }
 
     async fn stop(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
         ipc::admit(&h, "Location", &["location"]).await?;
-        ipc::on_gui(&self.qt, |obj| obj.stop()).await
+        self.tell(&h, false).await
     }
 
     async fn get_location(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<State> {
@@ -150,16 +212,17 @@ impl Location1 {
 }
 
 impl Location {
-    fn start(&self) {
+    fn set_enabled(mut self: Pin<&mut Self>, enabled: bool) {
+        set!(self, enabled, enabled_changed, enabled);
+        ENABLED.store(enabled, Ordering::Relaxed);
         if let Some(actor) = &self.actor {
-            actor.try_send(true).ok();
+            actor.try_send(Ask::Enabled(enabled)).ok();
         }
-    }
-
-    fn stop(&self) {
-        if let Some(actor) = &self.actor {
-            actor.try_send(false).ok();
-        }
+        io::spawn(async {
+            if let Ok(bus) = io::system_bus().await {
+                announce_level(&bus).await;
+            }
+        });
     }
 
     fn apply(mut self: Pin<&mut Self>, fix: Fix) {
@@ -201,7 +264,12 @@ impl Fix {
 }
 
 const GEOCLUE: &str = "org.freedesktop.GeoClue2";
+const AGENT: &str = "/org/freedesktop/GeoClue2/Agent";
+const CITY: u32 = 4;
 const EXACT: u32 = 8;
+/// How often the shell takes its own fix, and how long it waits for one.
+const RELOCATE: Duration = Duration::from_hours(1);
+const GIVE_UP: Duration = Duration::from_mins(2);
 /// `GeoClue`'s apps that locate without asking: the shell, weatherd, the
 /// portal (which asks the user itself) and deckardd (Android asks per app).
 const SYSTEM: [&str; 4] = [
@@ -246,27 +314,52 @@ trait Client {
 
 type Qt = cxx_qt::CxxQtThread<Location>;
 
+/// What the actor is told.
+enum Ask {
+    Enabled(bool),
+    /// An app, by its bus name, wants exact fixes.
+    Hold(String),
+    Release(String),
+}
+
 enum Event {
-    Wanted(bool),
+    Ask(Ask),
     Closed,
     Restarted(bool),
     Updated(OwnedObjectPath),
+    Left(String),
+    Relocate,
+    GiveUp(u32),
+}
+
+/// The apps that leave the session bus, and with it their hold on the
+/// location.
+pub(crate) async fn follow_left(session: zbus::Connection, left: Sender<String>) {
+    let Ok(dbus) = DBusProxy::new(&session).await else {
+        return;
+    };
+    let Ok(mut changes) = dbus.receive_name_owner_changed().await else {
+        return;
+    };
+    while let Some(change) = changes.next().await {
+        let Ok(args) = change.args() else { continue };
+        let name = args.name().to_string();
+        if args.new_owner().is_none() && name.starts_with(':') {
+            left.try_send(name).ok();
+        }
+    }
 }
 
 #[allow(
     clippy::too_many_lines,
     reason = "the GeoClue connection and event-loop state belong to one actor task"
 )]
-async fn run(qt: Qt, wanted: Receiver<bool>) {
+async fn run(qt: Qt, asks: Receiver<Ask>, left: Receiver<String>) {
     let bus = match io::system_bus().await {
         Ok(bus) => bus,
         Err(e) => return log::warn("location", format_args!("no system bus: {e}")),
     };
-    if let Err(e) = bus
-        .object_server()
-        .at("/org/freedesktop/GeoClue2/Agent", Agent)
-        .await
-    {
+    if let Err(e) = bus.object_server().at(AGENT, Agent).await {
         log::warn("location", format_args!("cannot export the agent: {e}"));
     }
     let Ok(dbus) = DBusProxy::new(&bus).await else {
@@ -289,9 +382,7 @@ async fn run(qt: Qt, wanted: Receiver<bool>) {
         return;
     }
     // Only if GeoClue already runs: registering would start it just to sit idle.
-    if running {
-        add_agent(&bus).await;
-    }
+    let mut agent = running && add_agent(&bus).await;
     let owners = match dbus
         .receive_name_owner_changed_with_args(&[(0, GEOCLUE)])
         .await
@@ -302,32 +393,82 @@ async fn run(qt: Qt, wanted: Receiver<bool>) {
         Err(_) => stream::empty().boxed(),
     };
     let (new_fixes, fixes) = async_channel::bounded(8);
-    // The shell locates from the start, until something stops it.
-    let events = stream::once(Event::Wanted(true))
-        .chain(wanted.map(Event::Wanted))
+    let (give_up, rounds_over) = async_channel::bounded(1);
+    let events = stream::once(Event::Relocate)
+        .chain(asks.map(Event::Ask))
         .chain(stream::once(Event::Closed))
         .or(owners)
-        .or(fixes.map(Event::Updated));
+        .or(left.map(Event::Left))
+        .or(fixes.map(Event::Updated))
+        .or(Timer::interval(RELOCATE).map(|_| Event::Relocate))
+        .or(rounds_over.map(Event::GiveUp));
     let mut events = std::pin::pin!(events);
-    let (mut want, mut active) = (false, false);
+    // Bus name to app.
+    let mut holders: HashMap<String, String> = HashMap::new();
+    // The shell's own fix, while it waits for one.
+    let (mut own, mut rounds) = (None, 0u32);
+    let mut level = 0;
     let mut client: Option<ClientProxy<'static>> = None;
     while let Some(event) = events.next().await {
         match event {
             Event::Closed => break,
-            Event::Wanted(on) => want = on,
-            Event::Restarted(true) => add_agent(&bus).await,
+            Event::Relocate | Event::Ask(Ask::Enabled(true)) => {
+                relocate(&mut own, &mut rounds, &give_up);
+            }
+            Event::Ask(Ask::Enabled(false)) => {}
+            Event::GiveUp(round) => {
+                if own == Some(round) {
+                    own = None;
+                }
+            }
+            Event::Ask(Ask::Hold(name)) => {
+                let pid = async {
+                    let bus_name = BusName::try_from(name.as_str()).ok()?;
+                    let session = DBusProxy::new(&io::session_bus().await.ok()?).await.ok()?;
+                    session.get_connection_unix_process_id(bus_name).await.ok()
+                }
+                .await;
+                let app = pid.map_or_default(privacy::name);
+                if holders.insert(name, app).is_none() {
+                    users(&qt, &holders);
+                }
+            }
+            Event::Ask(Ask::Release(name)) | Event::Left(name) => {
+                if holders.remove(&name).is_some() {
+                    users(&qt, &holders);
+                }
+            }
+            Event::Restarted(true) => agent = add_agent(&bus).await,
             Event::Restarted(false) => {
+                agent = false;
                 client = None;
-                active = false;
+                level = 0;
             }
             Event::Updated(path) => {
                 let props = properties(&bus, &path).await;
                 let fix = Fix::from_properties(&props);
                 qt.queue(move |obj| obj.apply(fix)).ok();
-                continue;
+                own = None;
             }
         }
-        if want && client.is_none() {
+        let wanted = if !ENABLED.load(Ordering::Relaxed) {
+            0
+        } else if !holders.is_empty() {
+            EXACT
+        } else if own.is_some() {
+            CITY
+        } else {
+            0
+        };
+        if wanted == level {
+            continue;
+        }
+        if wanted > 0 && client.is_none() {
+            // GeoClue answers no GetClient of ours until our agent is in, and
+            // this loop is what registers it.
+            if !agent {
+                agent = add_agent(&bus).await;
+            }
             client = new_client(&bus, &new_fixes).await;
             if client.is_none() {
                 qt.queue(|obj| obj.error(&QString::from(fl!("location-client-failed"))))
@@ -335,42 +476,111 @@ async fn run(qt: Qt, wanted: Receiver<bool>) {
             }
         }
         let Some(c) = &client else { continue };
-        if want != active {
-            let result = if want {
-                c.start().await
-            } else {
-                c.stop().await
-            };
-            match result {
-                Ok(()) => active = want,
+        if level > 0 {
+            match c.stop().await {
+                Ok(()) => level = 0,
+                Err(e) => log::warn("location", format_args!("stop: {e}")),
+            }
+        }
+        if wanted > 0 && level == 0 {
+            let mut started = start(c, wanted).await;
+            if started.as_ref().is_err_and(denied) && ENABLED.load(Ordering::Relaxed) {
+                // GeoClue read our level as none: tell it again, then retry.
+                announce_level(&bus).await;
+                started = start(c, wanted).await;
+            }
+            match started {
+                Ok(()) => level = wanted,
                 Err(e) => {
-                    log::warn(
-                        "location",
-                        format_args!("{}: {e}", if want { "start" } else { "stop" }),
-                    );
-                    if want {
-                        qt.queue(|obj| {
-                            obj.error(&QString::from(fl!("location-start-failed")));
-                        })
+                    log::warn("location", format_args!("start: {e}"));
+                    qt.queue(|obj| obj.error(&QString::from(fl!("location-start-failed"))))
                         .ok();
-                    }
+                    // Retried at the next fix or app, not at every bus name that leaves.
+                    own = None;
                 }
             }
         }
+        let active = level > 0;
         qt.queue(move |mut obj| set!(obj, active, active_changed, active))
             .ok();
     }
 }
 
-async fn add_agent(bus: &zbus::Connection) {
+fn users(qt: &Qt, holders: &HashMap<String, String>) {
+    let mut names: Vec<&String> = holders.values().filter(|n| !n.is_empty()).collect();
+    names.sort();
+    names.dedup();
+    let mut users = QStringList::default();
+    for n in names {
+        users.append(QString::from(n.as_str()));
+    }
+    qt.queue(move |mut obj| set!(obj, users, users_changed, users))
+        .ok();
+}
+
+/// Starts a round of the shell's own fix, given up after `GIVE_UP`.
+fn relocate(own: &mut Option<u32>, rounds: &mut u32, give_up: &Sender<u32>) {
+    if own.is_some() || !ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
+    *rounds = rounds.wrapping_add(1);
+    let round = *rounds;
+    *own = Some(round);
+    let give_up = give_up.clone();
+    io::spawn(async move {
+        Timer::after(GIVE_UP).await;
+        give_up.send(round).await.ok();
+    });
+}
+
+async fn add_agent(bus: &zbus::Connection) -> bool {
     let added = async {
         ManagerProxy::new(bus)
             .await?
             .add_agent("marathon-shell")
             .await
     };
-    if let Err(e) = added.await {
-        log::warn("location", format_args!("AddAgent: {e}"));
+    let added = added
+        .await
+        .map_err(|e| log::warn("location", format_args!("AddAgent: {e}")))
+        .is_ok();
+    // GeoClue reads MaxAccuracyLevel once, while AddAgent runs, and reads a
+    // reply that never came as none; the signal sets it in GeoClue's copy.
+    if added {
+        announce_level(bus).await;
+    }
+    added
+}
+
+/// Signals the agent's `MaxAccuracyLevel` to `GeoClue`.
+async fn announce_level(bus: &zbus::Connection) {
+    let Ok(agent) = bus.object_server().interface::<_, Agent>(AGENT).await else {
+        return;
+    };
+    let changed = agent
+        .get()
+        .await
+        .max_accuracy_level_changed(agent.signal_emitter())
+        .await;
+    if let Err(e) = changed {
+        log::warn("location", format_args!("MaxAccuracyLevel: {e}"));
+    }
+}
+
+async fn start(client: &ClientProxy<'static>, level: u32) -> zbus::Result<()> {
+    client.set_requested_accuracy_level(level).await?;
+    client.start().await
+}
+
+/// `GeoClue`'s refusal, which is also how it reads an agent whose
+/// `MaxAccuracyLevel` it doesn't have.
+fn denied(error: &zbus::Error) -> bool {
+    match error {
+        zbus::Error::FDO(e) => matches!(**e, fdo::Error::AccessDenied(_)),
+        zbus::Error::MethodError(name, _, _) => {
+            name.as_str() == "org.freedesktop.DBus.Error.AccessDenied"
+        }
+        _ => false,
     }
 }
 
@@ -387,7 +597,6 @@ async fn new_client(
             .build()
             .await?;
         client.set_desktop_id("org.marathon.Shell").await?;
-        client.set_requested_accuracy_level(EXACT).await?;
         let mut fixes = client.receive_location_updated().await?;
         let updates = updates.clone();
         io::spawn(async move {
@@ -432,6 +641,9 @@ struct Agent;
 impl Agent {
     #[allow(clippy::unused_self, reason = "a D-Bus method")]
     fn authorize_app(&self, desktop_id: &str, requested_accuracy_level: u32) -> (bool, u32) {
+        if !ENABLED.load(Ordering::Relaxed) {
+            return (false, 0);
+        }
         let allowed = SYSTEM.contains(&desktop_id) || permissions::has(desktop_id, "location");
         if !allowed {
             permissions::ask_if_undecided(desktop_id, &["location".to_owned()]);
@@ -450,7 +662,11 @@ impl Agent {
     #[zbus(property)]
     #[allow(clippy::unused_self, reason = "a D-Bus property")]
     fn max_accuracy_level(&self) -> u32 {
-        EXACT
+        if ENABLED.load(Ordering::Relaxed) {
+            EXACT
+        } else {
+            0
+        }
     }
 }
 

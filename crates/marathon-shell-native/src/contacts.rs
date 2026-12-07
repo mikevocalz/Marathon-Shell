@@ -46,7 +46,7 @@ const INTERFACE: &str = "org.marathonos.Shell.Contacts1";
 struct Known {
     id: i32,
     name: String,
-    phone: String,
+    phones: Vec<String>,
 }
 
 #[derive(Default)]
@@ -73,7 +73,15 @@ async fn read(bus: &zbus::Connection) -> zbus::Result<Vec<Known>> {
                 .and_then(|v| i32::try_from(v).ok())
                 .unwrap_or_default(),
             name: field(&row, "name"),
-            phone: field(&row, "phone"),
+            phones: row
+                .get("phones")
+                .and_then(|v| {
+                    Vec::<HashMap<String, OwnedValue>>::try_from(v.try_clone().ok()?).ok()
+                })
+                .map_or_else(
+                    || vec![field(&row, "phone")],
+                    |list| list.iter().map(|e| field(e, "value")).collect(),
+                ),
         })
         .collect())
 }
@@ -81,35 +89,35 @@ async fn read(bus: &zbus::Connection) -> zbus::Result<Vec<Known>> {
 impl cxx_qt::Initialize for Contacts {
     fn initialize(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
-        io::spawn(async move {
-            let Ok(bus) = io::session_bus().await else {
-                return log::warn("Contacts", "no session bus");
-            };
-            let rule = MatchRule::builder()
-                .msg_type(zbus::message::Type::Signal)
-                .sender(BUS)
-                .interface(INTERFACE)
-                .member("ContactsChanged")
-                .build();
-            let changes = match rule {
-                Ok(rule) => MessageStream::for_match_rule(rule, &bus, None).await,
-                Err(e) => Err(e),
-            };
-            let Ok(changes) = changes else {
-                return log::warn("Contacts", "cannot follow the address book");
-            };
-            crate::ipc::named().await;
-            let mut changes = std::pin::pin!(changes);
-            loop {
-                match read(&bus).await {
-                    Ok(known) => {
-                        qt.queue(move |mut obj| obj.as_mut().rust_mut().known = known)
-                            .ok();
+        io::each_session_bus(move |bus| {
+            let qt = qt.clone();
+            async move {
+                let rule = MatchRule::builder()
+                    .msg_type(zbus::message::Type::Signal)
+                    .sender(BUS)
+                    .interface(INTERFACE)
+                    .member("ContactsChanged")
+                    .build();
+                let changes = match rule {
+                    Ok(rule) => MessageStream::for_match_rule(rule, &bus, None).await,
+                    Err(e) => Err(e),
+                };
+                let Ok(changes) = changes else {
+                    return log::warn("Contacts", "cannot follow the address book");
+                };
+                crate::ipc::named().await;
+                let mut changes = std::pin::pin!(changes);
+                loop {
+                    match read(&bus).await {
+                        Ok(known) => {
+                            qt.queue(move |mut obj| obj.as_mut().rust_mut().known = known)
+                                .ok();
+                        }
+                        Err(e) => log::warn("Contacts", format_args!("GetContacts: {e}")),
                     }
-                    Err(e) => log::warn("Contacts", format_args!("GetContacts: {e}")),
-                }
-                if changes.next().await.is_none() {
-                    return;
+                    if changes.next().await.is_none() {
+                        return;
+                    }
                 }
             }
         });
@@ -120,12 +128,14 @@ impl Contacts {
     fn get_contact_by_number(&self, number: &QString) -> QMap<QMapPair_QString_QVariant> {
         let number = number.to_string();
         let mut map = QMap::default();
-        if let Some(c) = self
-            .rust()
-            .known
-            .iter()
-            .find(|c| marathon_rt::daemon::same_number(&c.phone, &number))
-        {
+        let found = self.rust().known.iter().find_map(|c| {
+            let phone = c
+                .phones
+                .iter()
+                .find(|p| marathon_rt::daemon::same_number(p, &number))?;
+            Some((c, phone))
+        });
+        if let Some((c, phone)) = found {
             map.insert(QString::from("id"), QVariant::from(&c.id));
             map.insert(
                 QString::from("name"),
@@ -133,7 +143,7 @@ impl Contacts {
             );
             map.insert(
                 QString::from("phone"),
-                QVariant::from(&QString::from(&c.phone)),
+                QVariant::from(&QString::from(phone)),
             );
         }
         map

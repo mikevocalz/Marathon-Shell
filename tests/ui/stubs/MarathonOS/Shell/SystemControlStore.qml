@@ -7,10 +7,13 @@ QtObject {
     property bool isBluetoothOn: false
     property bool isAirplaneModeOn: false
     property bool isDndMode: false
+    property bool isSilent: false
     property bool isFlashlightOn: false
     property bool isLocationOn: false
     property bool isHotspotOn: false
     property bool isNightLightOn: false
+    property bool hasWarmLight: false
+    property int nightLightWarmth: 61
     property bool isRotationLocked: false
     property bool isAutoBrightnessOn: false
     property bool isLowPowerMode: false
@@ -20,8 +23,14 @@ QtObject {
     property real volume: 50
     property string hotspotSsid: ""
     property string hotspotPassword: ""
+    function shown(id, actual) {
+        return actual;
+    }
     function setBrightnessFromUser(v) {
         brightness = v;
+    }
+    function setNightLightWarmth(v) {
+        nightLightWarmth = v;
     }
     function setVolume(v) {
         volume = v;

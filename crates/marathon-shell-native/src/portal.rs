@@ -4,7 +4,8 @@
 //! GTK's org.gnome.desktop.interface and KDE's org.kde.kdeglobals.*);
 //! `FileChooser` opens the shell's picker sheet (`FileChooser`, QML
 //! `FileChooserPortal`) for Flatpaks and Android's pickers through deckardd,
-//! one request at a time.
+//! one request at a time. Access and `AppChooser` are served here too, by
+//! [`access`] and [`app_chooser`].
 
 #![allow(
     clippy::unused_self,
@@ -27,7 +28,7 @@ use zbus::{
 };
 
 use crate::theme::{self, Color};
-use crate::{io, log};
+use crate::{access, app_chooser, io, log};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -103,7 +104,30 @@ impl V {
 
 type Namespaces = BTreeMap<String, BTreeMap<String, V>>;
 
-static CURRENT: LazyLock<Mutex<Namespaces>> = LazyLock::new(|| Mutex::new(settings(None, 1)));
+/// What is served: the ambience, and the toolkits Settings lets it theme.
+#[derive(Clone, Copy)]
+struct Seed {
+    highlight: Option<Color>,
+    /// 0 no preference, 1 dark, 2 light.
+    scheme: u32,
+    gtk: bool,
+    kde: bool,
+}
+
+const UNSEEDED: Seed = Seed {
+    highlight: None,
+    scheme: 1,
+    gtk: true,
+    kde: true,
+};
+
+static SEED: Mutex<Seed> = Mutex::new(UNSEEDED);
+
+static CURRENT: LazyLock<Mutex<Namespaces>> = LazyLock::new(|| Mutex::new(settings(UNSEEDED)));
+
+fn seed() -> std::sync::MutexGuard<'static, Seed> {
+    SEED.lock().unwrap_or_else(|_| std::process::abort())
+}
 
 fn current() -> std::sync::MutexGuard<'static, Namespaces> {
     CURRENT.lock().unwrap_or_else(|_| std::process::abort())
@@ -114,10 +138,12 @@ fn kde_font(family: &str, points: u32) -> V {
     V::S(format!("{family},{points},-1,5,400,0,0,0,0,0,0,0,0,0,0,1"))
 }
 
-/// Every namespace served for an ambience. scheme: 0 no preference, 1
-/// dark, 2 light. GTK 3 stays on upstream Adwaita; GTK 4 and KDE consume the
-/// generated semantic colours.
-fn settings(accent: Option<Color>, scheme: u32) -> Namespaces {
+/// Every namespace served for an ambience. GTK 3 stays on upstream Adwaita;
+/// GTK 4 and KDE consume the generated semantic colours unless switched off,
+/// when they keep only the scheme.
+#[allow(clippy::too_many_lines, reason = "one table of every namespace")]
+fn settings(seed: Seed) -> Namespaces {
+    let Seed { scheme, .. } = seed;
     let s = |x: &str| V::S(x.to_owned());
     let theme = "Adwaita";
     let mut fdo = BTreeMap::from([
@@ -179,20 +205,32 @@ fn settings(accent: Option<Color>, scheme: u32) -> Namespaces {
             BTreeMap::from([("activeFont".to_owned(), kde_font(SANS, 11))]),
         ),
     ]);
-    if let Some(accent) = accent {
-        fdo.insert(
-            "accent-color".to_owned(),
-            V::Rgb(accent.red.into(), accent.green.into(), accent.blue.into()),
-        );
-        gnome.insert("accent-color".to_owned(), s(theme::gnome_accent(accent)));
-        for (group, keys) in theme::kde_colors(&theme::palette(accent, scheme != 2)) {
-            kde.entry(group)
-                .or_default()
-                .extend(keys.into_iter().map(|(k, v)| (k, V::S(v))));
+    if let Some(accent) = seed.highlight {
+        if seed.gtk {
+            fdo.insert(
+                "accent-color".to_owned(),
+                V::Rgb(accent.red.into(), accent.green.into(), accent.blue.into()),
+            );
+            gnome.insert("accent-color".to_owned(), s(theme::gnome_accent(accent)));
+        } else {
+            // Out of range is no accent, by the Settings portal's spec.
+            fdo.insert("accent-color".to_owned(), V::Rgb(-1.0, -1.0, -1.0));
         }
+        let scheme_name = if seed.kde {
+            for (group, keys) in theme::kde_colors(&theme::palette(accent, scheme != 2)) {
+                kde.entry(group)
+                    .or_default()
+                    .extend(keys.into_iter().map(|(k, v)| (k, V::S(v))));
+            }
+            "Marathon"
+        } else if scheme == 2 {
+            "BreezeLight"
+        } else {
+            "BreezeDark"
+        };
         kde.entry("General".to_owned())
             .or_default()
-            .insert("ColorScheme".to_owned(), s("Marathon"));
+            .insert("ColorScheme".to_owned(), s(scheme_name));
     }
     let mut out = Namespaces::from([
         ("org.freedesktop.appearance".to_owned(), fdo),
@@ -220,24 +258,46 @@ fn matches(ns: &str, filters: &[String]) -> bool {
         })
 }
 
-/// A new ambience: write GTK 4 and KDE files first, then announce what
-/// changed. KDE's platform theme reloads the whole palette when
-/// General/ColorScheme changes and ignores the colour keys themselves, as
-/// xdg-desktop-portal-kde signals it, so colours are announced through that
-/// key alone.
+/// A new ambience.
 pub(crate) fn set_ambience(highlight: Option<Color>, color_scheme: &str) {
     let scheme = match color_scheme {
         "lightondark" => 1,
         "darkonlight" => 2,
         _ => 0,
     };
+    {
+        let mut s = seed();
+        s.highlight = highlight;
+        s.scheme = scheme;
+    }
+    serve();
+}
+
+/// Settings' switches for GTK's and KDE's theming.
+pub(crate) fn set_theming(gtk: bool, kde: bool) {
+    {
+        let mut s = seed();
+        s.gtk = gtk;
+        s.kde = kde;
+    }
+    serve();
+}
+
+/// Writes GTK 4 and KDE files first, then announces what changed. KDE's
+/// platform theme reloads the whole palette when General/ColorScheme changes
+/// and ignores the colour keys themselves, as xdg-desktop-portal-kde signals
+/// it, so colours are announced through that key alone.
+fn serve() {
     io::spawn(async move {
-        if let Some(h) = highlight {
-            if let Err(e) = blocking::unblock(move || theme::write(h, scheme != 2)).await {
+        let s = *seed();
+        if let Some(h) = s.highlight {
+            if let Err(e) =
+                blocking::unblock(move || theme::write(h, s.scheme != 2, s.gtk, s.kde)).await
+            {
                 log::warn("portal", format_args!("writing native app themes: {e}"));
             }
         }
-        let next = settings(highlight, scheme);
+        let next = settings(s);
         let changes: Vec<(String, String, V)> = {
             let mut cur = current();
             let prev = std::mem::replace(&mut *cur, next.clone());
@@ -384,15 +444,7 @@ fn pending() -> std::sync::MutexGuard<'static, Option<Pending>> {
 fn finish(response: u32, results: HashMap<String, OwnedValue>) {
     let Some(p) = pending().take() else { return };
     p.reply.try_send((response, results)).ok();
-    let handle = p.handle;
-    io::spawn(async move {
-        if let Ok(bus) = io::session_bus().await {
-            bus.object_server()
-                .remove::<Request, _>(handle.as_ref())
-                .await
-                .ok();
-        }
-    });
+    unexport(p.handle);
 }
 
 fn gone(handle: &ObjectPath<'_>) {
@@ -408,20 +460,51 @@ fn gone(handle: &ObjectPath<'_>) {
     }
 }
 
-fn owned(v: Value<'_>) -> OwnedValue {
+pub(crate) fn owned(v: Value<'_>) -> OwnedValue {
     OwnedValue::try_from(v).unwrap_or_else(|_| OwnedValue::from(false))
 }
 
-/// A Request: xdg-desktop-portal closes it when the app gives up.
+/// A Request: xdg-desktop-portal closes it when the app gives up, and
+/// `closed` hears of it.
 struct Request {
     handle: OwnedObjectPath,
+    closed: fn(&ObjectPath<'_>),
 }
 
 #[interface(name = "org.freedesktop.impl.portal.Request")]
 impl Request {
     fn close(&self) {
-        gone(&self.handle.as_ref());
+        (self.closed)(&self.handle.as_ref());
     }
+}
+
+/// Exports the Request a backend method answers at `handle`.
+pub(crate) async fn export(
+    handle: &OwnedObjectPath,
+    closed: fn(&ObjectPath<'_>),
+) -> fdo::Result<()> {
+    let request = Request {
+        handle: handle.clone(),
+        closed,
+    };
+    io::session_bus()
+        .await?
+        .object_server()
+        .at(handle.as_ref(), request)
+        .await?;
+    Ok(())
+}
+
+/// Takes the Request at `handle` down once it is answered.
+pub(crate) fn unexport(handle: OwnedObjectPath) {
+    io::spawn(async move {
+        if let Ok(bus) = io::session_bus().await {
+            bus.object_server()
+                .remove::<Request, _>(handle.as_ref())
+                .await
+                .ok();
+        }
+    });
 }
 
 struct Chooser;
@@ -541,15 +624,7 @@ impl Chooser {
 
         let (tx, rx) = async_channel::bounded(1);
         let handle = OwnedObjectPath::from(handle);
-        let bus = io::session_bus().await?;
-        bus.object_server()
-            .at(
-                handle.as_ref(),
-                Request {
-                    handle: handle.clone(),
-                },
-            )
-            .await?;
+        export(&handle, gone).await?;
         *pending() = Some(Pending {
             handle,
             mode,
@@ -629,11 +704,14 @@ pub struct FileChooserRust;
 impl cxx_qt::Initialize for FileChooser {
     fn initialize(self: Pin<&mut Self>) {
         QT.set(self.qt_thread()).ok();
-        io::spawn(async {
+        io::each_session_bus(|bus| async move {
             let served = async {
-                let bus = io::session_bus().await?;
                 bus.object_server().at(PATH, Settings).await?;
                 bus.object_server().at(PATH, Chooser).await?;
+                bus.object_server().at(PATH, access::Access).await?;
+                bus.object_server()
+                    .at(PATH, app_chooser::AppChooser)
+                    .await?;
                 bus.request_name(NAME).await
             };
             if let Err(e) = served.await {
@@ -679,9 +757,7 @@ impl FileChooser {
             .map(|(k, v)| {
                 (
                     k.to_string(),
-                    v.value::<QString>()
-                        .map(|s| s.to_string())
-                        .unwrap_or_default(),
+                    v.value::<QString>().map_or_default(|s| s.to_string()),
                 )
             })
             .collect();

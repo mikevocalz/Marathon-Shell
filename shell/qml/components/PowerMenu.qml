@@ -10,6 +10,7 @@ Item {
     // "" | "reboot" | "shutdown" — a destructive choice waits here for confirmation.
     property string pending: ""
 
+    signal lockRequested
     signal sleepRequested
     signal rebootRequested
     signal shutdownRequested
@@ -86,7 +87,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             text: action.label
             font.pixelSize: Silica.Theme.fontSizeSmall
-            color: action.emphasised ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
+            color: Silica.Theme.primaryColor
         }
     }
 
@@ -121,6 +122,8 @@ Item {
         scale: 0.9
 
         Column {
+            id: choices
+
             anchors.centerIn: parent
             width: parent.width - 2 * Silica.Theme.horizontalPageMargin
             spacing: Silica.Theme.paddingLarge
@@ -148,6 +151,14 @@ Item {
                 topPadding: Silica.Theme.paddingLarge
                 visible: root.pending === ""
 
+                PowerAction {
+                    iconName: "lock"
+                    label: qsTr("Lock")
+                    onActivated: {
+                        root.lockRequested();
+                        root.hide();
+                    }
+                }
                 PowerAction {
                     iconName: "moon"
                     label: qsTr("Sleep")
@@ -188,7 +199,6 @@ Item {
             Silica.Button {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: qsTr("Cancel")
-                backgroundColor: "transparent"
                 onClicked: {
                     HapticManager.light();
                     root.cancel();
@@ -204,7 +214,7 @@ Item {
             target: backdrop
             property: "opacity"
             to: 1
-            duration: MMotion.quick
+            duration: MMotion.ms(MMotion.quick)
             easing.type: Easing.OutCubic
         }
 
@@ -212,7 +222,7 @@ Item {
             target: dialog
             property: "opacity"
             to: 1
-            duration: MMotion.quick
+            duration: MMotion.ms(MMotion.quick)
             easing.type: Easing.OutCubic
         }
 
@@ -233,16 +243,16 @@ Item {
                 target: backdrop
                 property: "opacity"
                 to: 0
-                duration: MMotion.fast
-                easing.type: Easing.InCubic
+                duration: MMotion.ms(MMotion.fast)
+                easing.type: Easing.OutCubic
             }
 
             NumberAnimation {
                 target: dialog
                 property: "opacity"
                 to: 0
-                duration: MMotion.fast
-                easing.type: Easing.InCubic
+                duration: MMotion.ms(MMotion.fast)
+                easing.type: Easing.OutCubic
             }
 
             NumberAnimation {
@@ -250,7 +260,7 @@ Item {
                 property: "scale"
                 to: 0.9
                 duration: MMotion.reduceMotion ? 0 : MMotion.fast
-                easing.type: Easing.InCubic
+                easing.type: Easing.OutCubic
             }
         }
 

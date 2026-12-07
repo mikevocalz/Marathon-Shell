@@ -165,13 +165,42 @@ TestCase {
         compare(app.archivedIds, []);
     }
 
+    function test_unreadThreadsCarryABadge() {
+        const app = makeApp();
+        const a = findChild(findChild(page(app), "conversation-a"), "unreadBadge");
+        verify(a.visible);
+        compare(a.children[0].text, "2");
+        verify(!findChild(findChild(page(app), "conversation-b"), "unreadBadge").visible);
+    }
+
     function test_openConversationShowsMessagesAndMarksRead() {
         const app = makeApp();
         mouseClick(findChild(page(app), "conversation-a"));
         const conv = waitForPage(app, "conversation");
         compare(conv.conversation.id, "a");
         compare(findChild(conv, "messageList").count, 2);
-        compare(Sms.read, ["a"]);
+        tryCompare(Sms, "read", ["a"]);
+    }
+
+    // A text into the open thread is read while it is on screen, and not
+    // while something covers it.
+    function test_openThreadReadsOnlyWhileShown() {
+        const app = makeApp();
+        app.openConversation(sample()[0]);
+        waitForPage(app, "conversation");
+        tryCompare(Sms, "read", ["a"]);
+        const unread = () => Sms.conversations.map(c => Object.assign({}, c, {
+                    unreadCount: c.id === "a" ? 1 : 0
+                }));
+        Sms.conversations = unread();
+        tryCompare(Sms, "read", ["a", "a"]);
+        app.newMessage();
+        waitForPage(app, "matches");
+        Sms.conversations = unread();
+        wait(50);
+        compare(Sms.read, ["a", "a"]);
+        app.pageStack.pop();
+        tryCompare(Sms, "read", ["a", "a", "a"]);
     }
 
     function test_sendClearsFieldOnConfirmation() {
@@ -221,10 +250,42 @@ TestCase {
         const field = findChild(conv, "messageField");
         field.text = "Hello";
         conv.send();
-        Sms.sendFailed("+15551234567", "No modem");
+        Sms.sendFailed("+15551234567", "network");
         compare(field.text, "Hello");
         verify(/No mobile network/.test(findChild(conv, "sendStatus").text));
         verify(findChild(conv, "sendButton").enabled);
+    }
+
+    // The reason is telephonyd's code, never what the modem said: "modem"
+    // in ModemManager's error name read as "no network".
+    function test_sendFailureSaysWhy_data() {
+        return [
+            {
+                tag: "no-smsc",
+                reason: "no-smsc",
+                text: /message centre/
+            },
+            {
+                tag: "no-modem",
+                reason: "no-modem",
+                text: /modem isn't ready/
+            },
+            {
+                tag: "unknown",
+                reason: "org.freedesktop.ModemManager1.Error.Core.Failed",
+                text: /^Not sent. Try again.$/
+            }
+        ];
+    }
+
+    function test_sendFailureSaysWhy(data) {
+        const app = makeApp();
+        app.openConversation(sample()[0]);
+        const conv = waitForPage(app, "conversation");
+        findChild(conv, "messageField").text = "Hello";
+        conv.send();
+        Sms.sendFailed("+15551234567", data.reason);
+        verify(data.text.test(findChild(conv, "sendStatus").text), findChild(conv, "sendStatus").text);
     }
 
     function test_draftIsKeptPerConversation() {

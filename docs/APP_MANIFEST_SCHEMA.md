@@ -45,7 +45,7 @@ restricted permissions.
 | `tested-on` | each width in `testedOn.widths` is laid out by a test under `tests/` (`width: N`), and `keyboard` is only declared when a test sends key events |
 | `id-cmake` | `add_marathon_app(...)` and `install_keel_actions(...)` in `CMakeLists.txt` use the app id, which names the install directory and the `org.marathonos.<id>` D-Bus name |
 | `id-keel-actions` | the Keel Actions manifest's `appId` is `org.marathonos.<id>` |
-| `id-directory` | with `--system-app`, the app's directory is named after its id |
+| `id-directory` | with `--system-app`, the app's directory is named after its id; an app from Shipwright keeps its id in a directory without the `shipwright-` or `shoal-` prefix (`apps/pacific` holds `shipwright-pacific`) |
 | `id-package` | (warning) the package is named `<id>.marathon` or `<id>-<version>.marathon` |
 | `package` | the package extracts (the installer's archive rules: no symlinks, no paths outside the app) |
 
@@ -95,6 +95,7 @@ Required: `manifestVersion`, `id`, `name`, `version`, `entryPoint`, `icon`,
 | `permissions` | array | Names from the permission vocabulary. |
 | `permissionReasons` | object | Permission name → why the app needs it, shown to the user (10–300 characters). Required for every sensitive permission. |
 | `minShellVersion` | string | Oldest shell the app runs on. |
+| `minImage` | string | Set by `scripts/reef/publish-apps` on a copy of an OS app that Reef installs: the oldest `IMAGE_VERSION` it runs on (the image it was built against). Ignored for the OS's own copy. |
 | `protected` | boolean | A system app: cannot be uninstalled and holds its permissions without a prompt. Honoured only for an app the OS installed or signed with a system key ([CODE_SIGNING_GUIDE.md](CODE_SIGNING_GUIDE.md#trusted-keys)); ignored for any other. |
 | `toolkit` | `keel` \| `marathonui` | How the runner hosts the app. Default `keel`. |
 | `categories` | array | `Communication`, `Productivity`, `Entertainment`, `Utility`, `System`. |
@@ -106,6 +107,8 @@ Required: `manifestVersion`, `id`, `name`, `version`, `entryPoint`, `icon`,
 | `backgroundCapabilities` | array | Categories the app may hold `AppLifecycle1.BeginBackgroundTask` for: `active-call`, `active-navigation`, `audio-playback`, `countdown-timer`, `download`, `location-tracking`, `periodic-sync`, `recording`. |
 | `requiresQtModules` | array | `webengine`: the runner loads QtWebEngine before the app starts. |
 | `chromiumFlags` | string | Space-separated Chromium switches over the device default. Needs `requiresQtModules: ["webengine"]`. |
+| `webEngine` | `webkit` | The app embeds WPE WebKit, whose web processes run in a bubblewrap sandbox of their own: the runner keeps user namespaces, mounts and every path (no Landlock file rules), as for a WebEngine app, and never comes from the pool. |
+| `environment` | object | Variable → value, set for the app's runner. Only engine and Qt Quick tuning: names start with `WEBKIT_`, `JSC_`, `QSG_` or `QML_` and contain none of `PATH`, `PLUGIN`, `PRELOAD`, `LIBRARY`; the shell drops any other (`marathon_apps::apps::environment_allowed`). |
 | `testedOn` | object | Below. |
 | `dataLifecycle` | object | Below. |
 

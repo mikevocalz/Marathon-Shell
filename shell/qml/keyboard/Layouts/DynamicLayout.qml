@@ -11,6 +11,22 @@ Item {
     property var layoutData: null
     property bool rtl: dynamicLayout.layoutData ? dynamicLayout.layoutData.rtl : false
     property bool isLoading: dynamicLayout.layoutData === null
+    // Every row on one grid of key widths, so keys stand under each other:
+    // the longest row of letters fills it, a shorter one is centred, and
+    // the letters' row with shift and backspace gives them what is left.
+    readonly property int units: {
+        const rows = dynamicLayout.layoutData ? dynamicLayout.layoutData.rows : [];
+        let most = 10;
+        for (let i = 0; i < rows.length; i++)
+            most = Math.max(most, rows[i].keys.length + (i === rows.length - 1 ? 3 : 0));
+        return most;
+    }
+    readonly property real gap: Math.round(1 * Constants.scaleFactor)
+    readonly property real unit: (width + gap) / units
+
+    function unitsWide(count) {
+        return count * dynamicLayout.unit - dynamicLayout.gap;
+    }
 
     signal keyClicked(string text)
     signal backspaceClicked
@@ -25,6 +41,10 @@ Item {
     Component.onCompleted: {
         if (LanguageManager.currentLayout)
             dynamicLayout.layoutData = JSON.parse(LanguageManager.currentLayout);
+    }
+    onLayoutDataChanged: {
+        if (dynamicLayout.layoutData)
+            Dictionary.setLanguage(dynamicLayout.layoutData.dictionary || dynamicLayout.layoutData.id);
     }
 
     Column {
@@ -53,15 +73,16 @@ Item {
                     property var rowData: rowDelegate.modelData
                     property bool isLastRow: rowDelegate.index === (dynamicLayout.layoutData.rows.length - 1)
                     property int charKeyCount: keyRow.rowData.keys.length
-                    property real sideKeyWidth: isLastRow ? Math.floor(keyRow.width * 0.15) : 0
-                    property real totalSideWidth: sideKeyWidth * 2
-                    property int gapCount: isLastRow ? (charKeyCount + 1) : (charKeyCount - 1)
-                    property real totalSpacing: keyRow.spacing * gapCount
-                    property real availableForChars: keyRow.width - (isLastRow ? totalSideWidth : 0) - totalSpacing
-                    property real keyWidth: availableForChars / charKeyCount
+                    // Half the grid's spare units on either side: shift and
+                    // backspace on the last row, an inset on the others.
+                    readonly property real spare: (dynamicLayout.units - charKeyCount) / 2
+                    property real sideKeyWidth: isLastRow ? dynamicLayout.unitsWide(spare) : 0
+                    property real keyWidth: dynamicLayout.unitsWide(1)
 
                     width: parent.width
-                    spacing: Math.round(1 * Constants.scaleFactor)
+                    spacing: dynamicLayout.gap
+                    leftPadding: isLastRow ? 0 : spare * dynamicLayout.unit
+                    rightPadding: leftPadding
                     layoutDirection: dynamicLayout.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
                     Key {
@@ -83,11 +104,15 @@ Item {
                             id: keyDelegate
 
                             required property var modelData
+                            required property int index
+                            // The top row of ten holds the digits, as on a hardware keyboard.
+                            readonly property string digit: rowDelegate.index === 0 && keyRow.charKeyCount === 10 ? String((keyDelegate.index + 1) % 10) : ""
 
                             width: keyRow.keyWidth
                             text: keyDelegate.modelData.char
                             displayText: dynamicLayout.shifted || dynamicLayout.capsLock ? keyDelegate.modelData.char.toUpperCase() : keyDelegate.modelData.char
-                            alternateChars: keyDelegate.modelData.alts
+                            alternateText: keyDelegate.digit
+                            alternateChars: keyDelegate.digit !== "" ? [keyDelegate.digit].concat(keyDelegate.modelData.alts) : keyDelegate.modelData.alts
                             onClicked: {
                                 dynamicLayout.keyClicked(keyDelegate.displayText);
                             }
@@ -114,8 +139,8 @@ Item {
 
                 Rectangle {
                     width: parent.width
-                    height: 2
-                    color: "#666666"
+                    height: Math.round(Constants.scaleFactor)
+                    color: MColors.keyboardFret
                     visible: rowDelegate.index < (dynamicLayout.layoutData.rows.length - 1)
                 }
             }
@@ -123,21 +148,19 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: Math.round(2 * Constants.scaleFactor)
-            color: "#666666"
+            height: Math.round(Constants.scaleFactor)
+            color: MColors.keyboardFret
         }
 
         Row {
             id: row4
 
-            property real availableWidth: row4.width - row4.spacing * 5
-
             width: parent.width
-            spacing: Math.round(1 * Constants.scaleFactor)
+            spacing: dynamicLayout.gap
             layoutDirection: dynamicLayout.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
             Key {
-                width: row4.availableWidth * 0.12
+                width: dynamicLayout.unitsWide(1.5)
                 text: "123"
                 displayText: "123"
                 isSpecial: true
@@ -147,7 +170,7 @@ Item {
             }
 
             Key {
-                width: row4.availableWidth * 0.08
+                width: dynamicLayout.unitsWide(1)
                 text: "emoji"  // i18n: not user-facing
                 iconName: "smiley"
                 isSpecial: true
@@ -161,7 +184,7 @@ Item {
             }
 
             Key {
-                width: row4.availableWidth * 0.5
+                width: dynamicLayout.unitsWide(dynamicLayout.units - 6)
                 text: " "
                 //: space bar key label
                 displayText: qsTr("space")
@@ -172,7 +195,7 @@ Item {
             }
 
             Key {
-                width: row4.availableWidth * 0.08
+                width: dynamicLayout.unitsWide(1)
                 text: "dismiss"  // i18n: not user-facing
                 iconName: "chevron-down"
                 isSpecial: true
@@ -182,7 +205,7 @@ Item {
             }
 
             Key {
-                width: row4.availableWidth * 0.08
+                width: dynamicLayout.unitsWide(1)
                 text: "."
                 displayText: "."
                 onClicked: {
@@ -191,7 +214,7 @@ Item {
             }
 
             Key {
-                width: row4.availableWidth * 0.14
+                width: dynamicLayout.unitsWide(1.5)
                 text: "enter"  // i18n: not user-facing
                 iconName: "corner-down-left"
                 isSpecial: true

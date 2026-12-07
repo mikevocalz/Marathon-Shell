@@ -89,6 +89,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "findById"]
         fn find_by_id(self: &Apps, app_id: &QString) -> QMap_QString_QVariant;
+        /// As `findById`, or from its desktop file for an app kept off the
+        /// grid (a desktop app launched from the Store).
+        #[qinvokable]
+        #[cxx_name = "findEntry"]
+        fn find_entry(self: &Apps, app_id: &QString) -> QMap_QString_QVariant;
         #[qinvokable]
         #[cxx_name = "getAppAtIndex"]
         fn get_app_at_index(self: &Apps, index: i32) -> QMap_QString_QVariant;
@@ -175,6 +180,56 @@ impl cxx_qt::Initialize for Apps {
             .await;
             qt.queue(move |obj| obj.set_registry(found)).ok();
         });
+        let qt = self.qt_thread();
+        std::thread::Builder::new()
+            .name("apps-watch".into())
+            .spawn(move || {
+                if let Err(e) = watch_user_installs(&qt) {
+                    crate::log::warn("apps", format_args!("not watching user installs: {e}"));
+                }
+            })
+            .ok();
+    }
+}
+
+/// Reads the apps again when one is installed, updated or removed beside
+/// the OS's: Reef's store handler and marathon-dev do it from their own
+/// processes, and an update Reef installed ran only after a restart.
+fn watch_user_installs(qt: &cxx_qt::CxxQtThread<Apps>) -> std::io::Result<()> {
+    use inotify::{Inotify, WatchMask};
+    let root = marathon_apps::paths::user_installs();
+    std::fs::create_dir_all(&root)?;
+    let mut inotify = Inotify::init()?;
+    let mask = WatchMask::CREATE
+        | WatchMask::DELETE
+        | WatchMask::MOVED_FROM
+        | WatchMask::MOVED_TO
+        | WatchMask::CLOSE_WRITE;
+    // Each app's directory too: an update rewrites its files and receipt.
+    let watch = |inotify: &mut Inotify| -> std::io::Result<()> {
+        inotify.watches().add(&root, mask)?;
+        for app in std::fs::read_dir(&root)?.flatten() {
+            inotify.watches().add(app.path(), mask).ok();
+        }
+        Ok(())
+    };
+    watch(&mut inotify)?;
+    let mut buffer = [0_u8; 4096];
+    loop {
+        inotify.read_events_blocking(&mut buffer)?;
+        // An install writes its files, then its receipt: one scan for it.
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            if !inotify
+                .read_events(&mut buffer)
+                .is_ok_and(|mut more| more.next().is_some())
+            {
+                break;
+            }
+        }
+        watch(&mut inotify)?;
+        let found = marathon_apps::apps::scan();
+        qt.queue(move |obj| obj.set_registry(found)).ok();
     }
 }
 
@@ -200,8 +255,7 @@ static APPS_ORDER: LazyLock<RwLock<Vec<App>>> = LazyLock::new(RwLock::default);
 fn text(map: &QMap<QMapPair_QString_QVariant>, key: &str) -> String {
     map.get(&QString::from(key))
         .and_then(|v| v.value::<QString>())
-        .map(|s| s.to_string())
-        .unwrap_or_default()
+        .map_or_default(|s| s.to_string())
 }
 
 fn list(map: &QMap<QMapPair_QString_QVariant>, key: &str) -> Vec<String> {
@@ -214,15 +268,12 @@ fn list(map: &QMap<QMapPair_QString_QVariant>, key: &str) -> Vec<String> {
             .map(ToString::to_string)
             .collect();
     }
-    value
-        .value::<QList<QVariant>>()
-        .map(|l| {
-            l.iter()
-                .filter_map(QVariant::value::<QString>)
-                .map(|s| s.to_string())
-                .collect()
-        })
-        .unwrap_or_default()
+    value.value::<QList<QVariant>>().map_or_default(|l| {
+        l.iter()
+            .filter_map(QVariant::value::<QString>)
+            .map(|s| s.to_string())
+            .collect()
+    })
 }
 
 fn map_of(value: &QVariant) -> Option<QMap<QMapPair_QString_QVariant>> {
@@ -296,6 +347,7 @@ fn manifest_map(m: &marathon_apps::apps::App) -> QMap<QMapPair_QString_QVariant>
         QVariant::from(&m.is_protected),
     );
     map.insert(QString::from("isSystem"), QVariant::from(&m.is_system));
+    map.insert(QString::from("rotates"), QVariant::from(&m.rotates));
     for (key, value) in [
         ("permissions", &m.permissions),
         ("searchKeywords", &m.search_keywords),
@@ -373,19 +425,28 @@ impl Apps {
 
     fn find_by_id(&self, app_id: &QString) -> QMap<QMapPair_QString_QVariant> {
         let id = app_id.to_string();
-        self.apps
-            .iter()
-            .find(|a| a.id == id)
-            .map(to_map)
-            .unwrap_or_default()
+        self.apps.iter().find(|a| a.id == id).map_or_default(to_map)
+    }
+
+    fn find_entry(&self, app_id: &QString) -> QMap<QMapPair_QString_QVariant> {
+        let id = app_id.to_string();
+        if let Some(app) = self.apps.iter().find(|a| a.id == id) {
+            return to_map(app);
+        }
+        crate::desktop::find(&id)
+            .and_then(|path| {
+                from_desktop(&crate::desktop::parse(&QString::from(
+                    &*path.to_string_lossy(),
+                )))
+            })
+            .map_or_default(|app| to_map(&app))
     }
 
     fn get_app_at_index(&self, index: i32) -> QMap<QMapPair_QString_QVariant> {
         usize::try_from(index)
             .ok()
             .and_then(|i| self.apps.get(i))
-            .map(to_map)
-            .unwrap_or_default()
+            .map_or_default(to_map)
     }
 
     fn app_ids_by_type(&self, kind: &QString) -> QStringList {
@@ -425,8 +486,7 @@ impl Apps {
     fn get_app(&self, app_id: &QString) -> QMap<QMapPair_QString_QVariant> {
         manifest(&app_id.to_string())
             .as_ref()
-            .map(manifest_map)
-            .unwrap_or_default()
+            .map_or_default(manifest_map)
     }
 
     #[allow(clippy::unused_self, reason = "a QML invokable")]

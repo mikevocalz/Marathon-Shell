@@ -9,8 +9,21 @@ QtObject {
     property int estimatedBatteryTime: 0
     property string powerProfile: "balanced"
     property bool powerProfilesSupported: true
+    property bool hasAssistKey: true
+    property bool hasPrivacySwitch: true
+    property bool hasNfc: true
+    property bool hasTrackpad: true
+    property bool hasNavigationKeys: true
+    property string speedKey: "assist"
+    property var chargeHistory: []
+    property var rateHistory: []
+    signal historyChanged
+
+    function loadHistory(hours) {
+    }
 
     function reset() {
+        hasNavigationKeys = true;
         batteryLevel = 80;
         isCharging = false;
         isPluggedIn = false;

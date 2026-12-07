@@ -27,6 +27,7 @@ TestCase {
     function init() {
         Modem.reset();
         Network.reset();
+        Security.reset();
         Bluetooth.reset();
         SettingsController.reset();
     }
@@ -69,6 +70,17 @@ TestCase {
         tryVerify(() => !Network.wifiEnabled);
         verify(!child(s.page, "noNetworks").visible);
         compare(child(s.page, "networks").count, 0);
+    }
+
+    function test_nfcSwitchFollowsTheSetting() {
+        const s = open("nfc");
+        const nfc = child(s.page, "nfcSwitch");
+        verify(nfc.checked);
+        nfc.clicked(null);
+        verify(!Settings.nfcEnabled);
+        verify(!nfc.checked);
+        nfc.clicked(null);
+        verify(Settings.nfcEnabled);
     }
 
     function test_turningWifiOnScans() {
@@ -122,6 +134,19 @@ TestCase {
         compare(retry.password, "hunter22x");
     }
 
+    function test_captivePortalOffersSignIn() {
+        Network.wifiConnected = true;
+        Network.wifiSsid = "Cafe";
+        Network.wifiSignalStrength = 80;
+        Network.connectivity = "portal";
+        const s = open("wifi");
+        verify(child(s.page, "currentStatus").text.startsWith("Sign-in required"));
+        child(s.page, "currentNetwork").clicked(null);
+        compare(Network.calls[Network.calls.length - 1], ["openPortal"]);
+        Network.connectivity = "limited";
+        verify(child(s.page, "currentStatus").text.startsWith("Connected · No internet"));
+    }
+
     function test_forgetSavedNetwork() {
         Network.availableNetworks = [
             {
@@ -145,6 +170,103 @@ TestCase {
         mouseClick(findChild(menu, "forgetItem"));
         verify(!Network.calls.some(c => c[0] === "forget"));
         tryVerify(() => Network.calls.some(c => c[0] === "forget" && c[1] === "Home"), 10000);
+    }
+
+    function openHome() {
+        Network.wifiConnected = true;
+        Network.wifiSsid = "Home";
+        Network.wifiSignalStrength = 80;
+        Network.details = {
+            saved: true,
+            connected: true,
+            secured: true,
+            autoJoin: true,
+            privateAddress: "fixed",
+            macAddress: "ea:68:64:62:8c:a2",
+            ipv4Address: "192.168.68.62",
+            subnetMask: "255.255.252.0",
+            router: "192.168.68.1",
+            dns: "192.168.68.1"
+        };
+        const s = open("wifi");
+        child(s.page, "currentNetwork").clicked(null);
+        tryVerify(() => s.app.pageStack.currentPage.ssid === "Home");
+        const page = s.app.pageStack.currentPage;
+        tryCompare(page, "status", PageStatus.Active);
+        return {
+            app: s.app,
+            page: page
+        };
+    }
+
+    function test_networkPageShowsTheLink() {
+        const s = openHome();
+        compare(child(s.page, "ipAddress").value, "192.168.68.62");
+        compare(child(s.page, "macAddress").value, "EA:68:64:62:8C:A2");
+        compare(child(s.page, "privateAddressBox").currentIndex, 1);
+        verify(!child(s.page, "manualIp").visible);
+        child(s.page, "autoJoinSwitch").clicked(null);
+        compare(Network.calls[Network.calls.length - 1], ["option", "Home", "autoJoin", "false"]);
+    }
+
+    function test_lowDataModeSetsTheNetworkMetered() {
+        const s = openHome();
+        const low = child(s.page, "lowDataSwitch");
+        verify(!low.checked);
+        low.clicked(null);
+        compare(Network.calls[Network.calls.length - 1], ["option", "Home", "lowData", "true"]);
+    }
+
+    function test_manualIpFieldsFollowTheChoice() {
+        const s = openHome();
+        const fields = child(s.page, "manualIp");
+        verify(!fields.visible);
+        s.page.editIp = true;
+        verify(fields.visible);
+        compare(child(s.page, "addressField").text, "192.168.68.62");
+        compare(child(s.page, "maskField").text, "255.255.252.0");
+        s.page.editIp = false;
+        verify(!fields.visible);
+    }
+
+    function test_networkPasswordNeedsThePin() {
+        const s = openHome();
+        compare(child(s.page, "passwordText").text, "Tap to show");
+        verify(!child(s.page, "shareCode").visible);
+        child(s.page, "passwordItem").clicked(null);
+        let dialog = activeDialog(s.app);
+        dialog.pin = "9999";
+        dialog.accept();
+        tryCompare(s.app.pageStack, "currentPage", s.page);
+        compare(child(s.page, "passwordText").text, "Tap to show");
+        child(s.page, "passwordItem").clicked(null);
+        dialog = activeDialog(s.app);
+        dialog.pin = "1234";
+        dialog.accept();
+        tryCompare(s.app.pageStack, "currentPage", s.page);
+        compare(child(s.page, "passwordText").text, "hunter22");
+        verify(child(s.page, "shareCode").visible);
+        compare(Security.calls[Security.calls.length - 1], ["wifiPassword", "Home", "1234"]);
+    }
+
+    function test_savedNetworksListsAndOpens() {
+        Network.saved = [
+            {
+                ssid: "Home",
+                lastUsed: 2
+            },
+            {
+                ssid: "Office",
+                lastUsed: 1
+            }
+        ];
+        const s = open("wifi");
+        child(s.page, "savedNetworksItem").clicked();
+        tryVerify(() => findChild(s.app.pageStack.currentPage, "saved-Office") !== null);
+        const list = s.app.pageStack.currentPage;
+        tryCompare(list, "status", PageStatus.Active);
+        child(list, "saved-Office").clicked(null);
+        tryVerify(() => s.app.pageStack.currentPage.ssid === "Office");
     }
 
     function test_hiddenNetwork() {
@@ -420,8 +542,11 @@ TestCase {
         verify(!child(s.page, "placeholder").enabled);
         const data = child(s.page, "dataSwitch");
         verify(!data.checked);
+        Modem.dataFailed = true;
+        compare(data.description, "Couldn't connect. Tap to try again.");
         data.clicked(null);
         verify(Modem.dataEnabled);
+        compare(data.description, "Use the mobile network for internet");
         child(s.page, "roamingSwitch").clicked(null);
         verify(Modem.dataRoamingAllowed);
         const mode = child(s.page, "modeCombo");
@@ -437,6 +562,56 @@ TestCase {
         Modem.registered = false;
         compare(child(s.page, "operatorItem").value, "No service");
         verify(!child(s.page, "signalItem").visible);
+    }
+
+    function test_cellularShowsTheApnSet() {
+        Modem.apn = "wap.mymeteor.ie";
+        const s = open("cellular");
+        const apn = child(s.page, "apnEntry");
+        compare(apn.subtitle, "wap.mymeteor.ie (automatic)");
+        Modem.customApn = "data.mymeteor.ie";
+        compare(apn.subtitle, "data.mymeteor.ie");
+        const loads = Modem.apnLoads;
+        Modem.dataConnected = true;
+        compare(Modem.apnLoads, loads + 1);
+    }
+
+    function test_apnPageRereadsWhenDataConnects() {
+        Modem.apn = "wap.mymeteor.ie";
+        const s = open("apn");
+        compare(child(s.page, "liveApn").value, "wap.mymeteor.ie");
+        child(s.page, "apnField").text = "data.mymeteor.ie";
+        child(s.page, "useApn").clicked(null);
+        compare(Modem.customApn, "data.mymeteor.ie");
+        verify(!child(s.page, "automaticSwitch").checked);
+        const loads = Modem.apnLoads;
+        Modem.dataConnected = true;
+        compare(Modem.apnLoads, loads + 1);
+        Modem.dataConnected = false;
+        compare(Modem.apnLoads, loads + 2);
+    }
+
+    function test_apnPageRefusesWhatNetworkManagerWould() {
+        const s = open("apn");
+        const field = child(s.page, "apnField");
+        field.text = "my apn";
+        verify(field.errorHighlight);
+        verify(field.description !== "");
+        verify(!child(s.page, "useApn").enabled);
+        field.text = "my.apn";
+        verify(!field.errorHighlight);
+        verify(child(s.page, "useApn").enabled);
+    }
+
+    function test_apnPageKeepsTheApnTheShellRefused() {
+        Modem.customApn = "data.mymeteor.ie";
+        Modem.refuseApn = true;
+        const s = open("apn");
+        const field = child(s.page, "apnField");
+        field.text = "other.apn";
+        child(s.page, "useApn").clicked(null);
+        compare(Modem.customApn, "data.mymeteor.ie");
+        verify(!child(s.page, "automaticSwitch").checked);
     }
 
     function test_cellularWithoutSimOrModem() {

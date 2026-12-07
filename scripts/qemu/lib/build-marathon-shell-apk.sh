@@ -78,6 +78,7 @@ done
 podman run --rm -i \
     "${WORK_MOUNT_ARGS[@]}" \
     -e MARATHON_DEFAULT_GOOGLE_CLIENT_ID="${MARATHON_DEFAULT_GOOGLE_CLIENT_ID:-}" \
+    -e MARATHON_DEFAULT_GOOGLE_CLIENT_SECRET="${MARATHON_DEFAULT_GOOGLE_CLIENT_SECRET:-}" \
     -e MARATHON_DEFAULT_MICROSOFT_CLIENT_ID="${MARATHON_DEFAULT_MICROSOFT_CLIENT_ID:-}" \
     -e MARATHON_SHELL_GIT="$MARATHON_SHELL_GIT" \
     -e MARATHON_SHELL_REF="$MARATHON_SHELL_REF" \
@@ -108,7 +109,7 @@ apk add --no-cache --quiet \
     qt6-qtsvg-dev qt6-qtlocation-dev qt6-qtpositioning-dev \
     qt6-qtspeech-dev qt6-qttools-dev \
     hunspell-dev pulseaudio-dev wayland-dev wayland-protocols \
-    mesa-dev dbus-dev eudev-dev libinput-dev linux-pam-dev 2>&1 | tail -3 || true
+    mesa-dev dbus-dev eudev-dev libinput-dev linux-pam-dev libjpeg-turbo-dev gstreamer-dev gst-plugins-base-dev 2>&1 | tail -3 || true
 
 KEEL_SILICA_APK="$(ls -1v /local-apks/keel-silica-[0-9]*.apk 2>/dev/null | tail -1 || true)"
 KEEL_SILICA_DEV_APK="$(ls -1v /local-apks/keel-silica-dev-*.apk 2>/dev/null | tail -1 || true)"
@@ -118,6 +119,22 @@ if [ -z "$KEEL_SILICA_APK" ]; then
 fi
 apk add --no-cache --quiet --allow-untrusted "$KEEL_SILICA_APK" $KEEL_SILICA_DEV_APK
 echo "keel-silica installed from $KEEL_SILICA_APK"
+
+# The camera app builds against our libcamera, not Alpine's older one.
+# The APKBUILD reads abuild's variables ($srcdir, $CARCH) at top level.
+LIBCAMERA_VER="$(set +u; . /aports-src/libcamera/APKBUILD; echo "$pkgver-r$pkgrel")"
+apk add --no-cache --quiet --allow-untrusted \
+    "/local-apks/libcamera-$LIBCAMERA_VER.apk" \
+    "/local-apks/libcamera-ipa-$LIBCAMERA_VER.apk" \
+    "/local-apks/libcamera-dev-$LIBCAMERA_VER.apk"
+echo "libcamera $LIBCAMERA_VER installed"
+
+# The shell links Qt's static InputSupport (evdevtouch), so it builds against
+# our qtbase; every installed qtbase subpackage moves to it together.
+QTBASE_VER="$(set +u; . /aports-src/qt6-qtbase/APKBUILD; echo "$pkgver-r$pkgrel")"
+apk add --no-cache --quiet --allow-untrusted $(apk info | grep -E '^qt6-qtbase(-[a-z0-9-]+)?$' |
+    sed "s|.*|/local-apks/&-$QTBASE_VER.apk|")
+echo "qt6-qtbase $QTBASE_VER installed"
 
 mkdir -p /root/.abuild
 abuild-keygen -a -n -q
@@ -158,6 +175,17 @@ echo "wrote /out/${TARGET}"
 ICON_APK="$(echo "$TARGET" | sed "s/^marathon-shell-/marathon-icon-theme-/")"
 cp "/root/packages/aports/aarch64/${ICON_APK}" "/out/${ICON_APK}"
 echo "wrote /out/${ICON_APK}"
+# The built-in browser installs itself where Pacific is absent; the test app
+# is there for `apk add` on development devices.
+for SUB in browser test-app; do
+    SUB_APK="$(echo "$TARGET" | sed "s/^marathon-shell-/marathon-shell-$SUB-/")"
+    cp "/root/packages/aports/aarch64/${SUB_APK}" "/out/${SUB_APK}"
+    echo "wrote /out/${SUB_APK}"
+done
+# Pilot is a runner app; its client of pilotd is in this package's runner.
+PILOT_APK="$(echo "$TARGET" | sed "s/^marathon-shell-/shoal-pilot-/")"
+cp "/root/packages/aports/aarch64/${PILOT_APK}" "/out/${PILOT_APK}"
+echo "wrote /out/${PILOT_APK}"
 CSCRIPT
 
 echo "+-- done: $MKOSI_PKG_DIR/$TARGET --+"

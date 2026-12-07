@@ -35,6 +35,10 @@ ApplicationWindow {
 
     property Item callPage: null
     property Item incomingPage: null
+    // A call page to close once the page stack settles.
+    property Item closingPage: null
+    // The call page, to show once the page stack settles.
+    property bool callPageWanted: false
 
     property Component mainPage: Component {
         MainPage {
@@ -53,7 +57,15 @@ ApplicationWindow {
     }
 
     // "/call" fills the dialer; another app never places the call itself.
+    // "history", a missed call's notification, shows the call log.
     function handleRoute(name, params) {
+        if (name === "history" && !inCall) {
+            const main = pageStack.currentPage as MainPage;
+            if (main && main.tabs)
+                main.tabs.moveTo(1);
+            markCallLogSeen();
+            return;
+        }
         if (name !== "/call" || inCall)
             return;
         const number = String((params && params.number) || "").trim();
@@ -83,6 +95,11 @@ ApplicationWindow {
 
     function showCallPage() {
         if (callPage)
+            return;
+        // The page stack refuses a push mid-transition: a call answered from
+        // the shell while the incoming page still slides in.
+        callPageWanted = pageStack.busy;
+        if (callPageWanted)
             return;
         if (incomingPage && pageStack.currentPage === incomingPage) {
             callPage = pageStack.replace(Qt.resolvedUrl("pages/ActiveCallPage.qml"), {
@@ -118,10 +135,23 @@ ApplicationWindow {
 
     function closeCallPages() {
         const lowest = incomingPage || callPage;
+        callPageWanted = false;
         callPage = null;
         incomingPage = null;
         if (lowest)
-            pageStack.pop(pageStack.previousPage(lowest));
+            popBelow(lowest);
+    }
+
+    // The page stack refuses a pop mid-transition: a call that ends while its
+    // page is still sliding in is closed once the slide is over.
+    function popBelow(page) {
+        if (pageStack.busy) {
+            closingPage = page;
+            return;
+        }
+        closingPage = null;
+        if (pageStack.find(p => p === page))
+            pageStack.pop(pageStack.previousPage(page));
     }
 
     function requestContacts() {
@@ -164,6 +194,17 @@ ApplicationWindow {
 
         interval: 1500
         onTriggered: root.finishCall()
+    }
+
+    Connections {
+        target: pageStack
+
+        function onBusyChanged() {
+            if (!pageStack.busy && root.closingPage)
+                root.popBelow(root.closingPage);
+            else if (!pageStack.busy && root.callPageWanted)
+                root.showCallPage();
+        }
     }
 
     Connections {
@@ -235,7 +276,7 @@ ApplicationWindow {
             callStartedAt = Date.now();
             showCallPage();
         }
-        if (route === "/call") {
+        if (route === "/call" || route === "history") {
             let params = {};
             try {
                 params = JSON.parse(routeParams || "{}");

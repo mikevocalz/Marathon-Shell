@@ -1,6 +1,9 @@
 #include <cmath>
 #include <QClipboard>
+#include <QMimeData>
 #include <QGuiApplication>
+#include <QStyleHints>
+#include <QRect>
 #include <QScreen>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -47,6 +50,7 @@
 #include "marathon-shell-native/src/ipc.cxxqt.h"
 #include "marathon-shell-native/src/alarms.cxxqt.h"
 #include "src/services/gesturetracker.h"
+#include "src/components/nightlightitem.h"
 #include "src/components/windowtextureitem.h"
 #include "src/components/backdropprobe.h"
 #include "src/services/waketouchfilter.h"
@@ -57,11 +61,14 @@
 #include "marathon-shell-native/src/timezone.cxxqt.h"
 #include "marathon-shell-native/src/network.cxxqt.h"
 #include "marathon-shell-native/src/power.cxxqt.h"
+#include "marathon-shell-native/src/privacy.cxxqt.h"
+#include "marathon-shell-native/src/usb.cxxqt.h"
 #include "marathon-shell-native/src/device.cxxqt.h"
 #include "marathon-shell-native/src/display.cxxqt.h"
 #include "src/services/wakeonkeyfilter.h"
 #include "marathon-shell-native/src/pilot.cxxqt.h"
 #include "marathon-shell-native/src/weather.cxxqt.h"
+#include "src/services/einkinput.h"
 #include "src/services/inputboost.h"
 #include "src/services/touchresampler.h"
 #include "marathon-shell-native/src/audio.cxxqt.h"
@@ -72,6 +79,8 @@
 #include "marathon-shell-native/src/ambience.cxxqt.h"
 #include "marathon-shell-native/src/ngf.cxxqt.h"
 #include "marathon-shell-native/src/portal.cxxqt.h"
+#include "marathon-shell-native/src/access.cxxqt.h"
+#include "marathon-shell-native/src/app_chooser.cxxqt.h"
 #include "marathon-shell-native/src/file_model.cxxqt.h"
 #include "marathon-shell-native/src/bluetooth.cxxqt.h"
 #include "marathon-shell-native/src/gate.cxxqt.h"
@@ -80,7 +89,11 @@
 #include "src/wayland/waylandcompositormanager.h"
 #include "src/managers/marathoninputmethodengine.h"
 #include "src/managers/cursormanager.h"
+#if MARATHON_HAVE_QT_GUI_PRIVATE
+#include "src/services/trackpadinput.h"
+#endif
 #include "src/components/svgimageprovider.h"
+#include "src/components/wallpaperimageprovider.h"
 
 #include "marathon-shell-native/src/mpris.cxxqt.h"
 #include "marathon-shell-native/src/location.cxxqt.h"
@@ -99,6 +112,7 @@
 #include "marathon-shell-native/src/ui.cxxqt.h"
 #include "marathon-shell-native/src/share.cxxqt.h"
 #include "src/services/inputcontext.h"
+#include "src/services/homeunlock.h"
 #include "src/services/remotetextinput.h"
 #include "marathon-shell-native/src/text_input.cxxqt.h"
 #include "marathon-shell-native/src/words.cxxqt.h"
@@ -106,6 +120,7 @@
 
 #ifdef HAVE_WAYLAND
 #include "src/wayland/waylandcompositor.h"
+#include "src/wayland/keyboardmodifiers.h"
 #include "src/wayland/nativeclientscale.h"
 #include "src/wayland/nativesurfaceitem.h"
 #include "src/diag/fpsmonitor.h"
@@ -125,6 +140,10 @@
 #include <QtGui/private/qinputdevicemanager_p_p.h>
 #include <QtInputSupport/private/qevdevtouchhandler_p.h>
 #include <QtInputSupport/private/qevdevutil_p.h>
+#include <linux/input.h>
+#include <qpa/qwindowsysteminterface.h>
+#include <sys/ioctl.h>
+#include "src/wayland/keyrouting.h"
 // Where Qt defines it; outside Qt's build the header declares a global one.
 namespace QtPrivateLogging {
     const QLoggingCategory &qLcEvdevTouch();
@@ -166,6 +185,8 @@ static void connectTasks(Tasks *tasks, WaylandCompositor *wc) {
     QObject::connect(tasks, &Tasks::nativeBackRequested, wc, &WaylandCompositor::sendNativeBack);
     QObject::connect(tasks, &Tasks::nativeForwardRequested, wc,
                      &WaylandCompositor::sendNativeForward);
+    QObject::connect(tasks, &Tasks::nativeScrollToTopRequested, wc,
+                     &WaylandCompositor::sendNativeScrollToTop);
 
     QObject::connect(wc, &WaylandCompositor::appLaunched, tasks,
                      [=](const QString &command, int pid) { tasks->appLaunched(command, pid); });
@@ -215,6 +236,44 @@ static void connectTasks(Tasks *tasks, WaylandCompositor *wc) {
 #endif
 
 #ifdef MARATHON_HAVE_INPUT_SUPPORT
+// A touchscreen's keys (the MP01's under the panel): evdevtouch drops them
+// and libinput leaves touchscreens alone, so they're read here and given to
+// the window as libinput would. Null for a touchscreen without keys.
+static std::unique_ptr<QObject> openTouchKeys(const QString &node) {
+    const int fd = ::open(QFile::encodeName(node).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+        return nullptr;
+    constexpr int bitsPerLong                     = 8 * sizeof(unsigned long);
+    unsigned long bits[KEY_CNT / bitsPerLong + 1] = {};
+    bool          keys                            = false;
+    if (::ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) >= 0)
+        for (int code = 0; code < KEY_CNT && !keys; ++code)
+            keys = (bits[code / bitsPerLong] >> (code % bitsPerLong) & 1) &&
+                KeyRouting::touchscreenKey(code) >= 0;
+    if (!keys) {
+        ::close(fd);
+        return nullptr;
+    }
+    auto  reader   = std::make_unique<QObject>();
+    auto *notifier = new QSocketNotifier(fd, QSocketNotifier::Read, reader.get());
+    QObject::connect(notifier, &QObject::destroyed, [fd] { ::close(fd); });
+    QObject::connect(notifier, &QSocketNotifier::activated, notifier, [fd, notifier] {
+        input_event event;
+        ssize_t     n;
+        while ((n = ::read(fd, &event, sizeof event)) == sizeof event) {
+            const int key = KeyRouting::touchscreenKey(event.code);
+            if (event.type != EV_KEY || key < 0)
+                continue;
+            QWindowSystemInterface::handleExtendedKeyEvent(
+                nullptr, event.value ? QEvent::KeyPress : QEvent::KeyRelease, key, Qt::NoModifier,
+                event.code + 8, 0, 0, QString(), event.value == 2);
+        }
+        if (n == 0 || (n < 0 && errno != EAGAIN))
+            notifier->setEnabled(false);
+    });
+    return reader;
+}
+
 // Qt's QEvdevTouchManager, except that a udev "add" for a node already read
 // doesn't open it again.
 static void startTouchInput(const QString &specification) {
@@ -231,6 +290,12 @@ static void startTouchInput(const QString &specification) {
             return std::unique_ptr<QObject>(new QEvdevTouchScreenHandlerThread(node, handlerSpec));
         },
         qApp);
+    const auto keys = new TouchDevices(openTouchKeys, qApp);
+    // The reader threads stop before the application tears down the devices they report to.
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, qApp, [devices, keys] {
+        delete keys;
+        delete devices;
+    });
     const auto updateCount = [devices] {
         int registered = 0;
         for (QObject *handler : devices->handlers())
@@ -239,7 +304,8 @@ static void startTouchInput(const QString &specification) {
         QInputDeviceManagerPrivate::get(QGuiApplicationPrivate::inputDeviceManager())
             ->setDeviceCount(QInputDeviceManager::DeviceTypeTouch, registered);
     };
-    const auto add = [devices, updateCount](const QString &node) {
+    const auto add = [devices, keys, updateCount](const QString &node) {
+        keys->add(node);
         if (auto *handler = static_cast<QEvdevTouchScreenHandlerThread *>(devices->add(node)))
             QObject::connect(handler, &QEvdevTouchScreenHandlerThread::touchDeviceRegistered,
                              devices, updateCount);
@@ -257,7 +323,8 @@ static void startTouchInput(const QString &specification) {
         add(node);
     QObject::connect(discovery, &QDeviceDiscovery::deviceDetected, devices, add);
     QObject::connect(discovery, &QDeviceDiscovery::deviceRemoved, devices,
-                     [devices, updateCount](const QString &node) {
+                     [devices, keys, updateCount](const QString &node) {
+                         keys->remove(node);
                          if (devices->remove(node))
                              updateCount();
                      });
@@ -357,9 +424,67 @@ static void startupMark(const char *phase) {
     fprintf(stderr, "[Startup] %lld ms %s\n", static_cast<long long>(t.elapsed()), phase);
 }
 
+static QVariantMap deviceProfileMap(const marathon::device::Profile &device) {
+    return QVariantMap{
+        {QStringLiteral("panelDither"), device.panel_dither},
+        {QStringLiteral("navigationKeys"), device.navigation_keys},
+        {QStringLiteral("speedKey"), device.speed_key},
+        {QStringLiteral("liveBlur"), device.live_blur},
+        {QStringLiteral("panelDepth"), device.panel_depth},
+        {QStringLiteral("panelDpi"), device.panel_dpi},
+        {QStringLiteral("displayTechnology"), device.display_technology},
+        {QStringLiteral("cutout"),
+         QRect(device.cutout_x, device.cutout_y, device.cutout_width, device.cutout_height)}};
+}
+
+// Plymouth's device scale for this panel (ply-utils.c get_device_scale): 2
+// from 1200 lines up when both axes pass 192 dpi, else 1. The boot splash is
+// drawn at it, so what comes after Plymouth takes over its frame unchanged.
+static int plymouthDeviceScale() {
+    const QScreen *screen = QGuiApplication::primaryScreen();
+    const QSize    px     = screen->size();
+    const QSizeF   mm     = screen->physicalSize();
+    if (px.height() < 1200 || mm.width() <= 0 || mm.height() <= 0)
+        return 1;
+    return px.width() * 25.4 / mm.width() > 192 && px.height() * 25.4 / mm.height() > 192 ? 2 : 1;
+}
+
+// marathon-carrier-home-crypt's PIN pad for the encrypted /home: the screen,
+// touch and theme, and nothing from the session, which lives on /home.
+static int runHomeUnlock(const QStringList &command) {
+    const marathon::device::Profile device = marathon::device::profile();
+    // Silica at the shell's scale (Ambience::setScale) in the default
+    // ambience's highlight (Meridian's); the person's own is on /home. The
+    // device's interface size too, so the pad lands on the lock screen's.
+    qputenv("KEEL_THEME_PIXEL_RATIO",
+            QByteArray::number(ScreenMetrics::computeDpi(QGuiApplication::primaryScreen()) / 320 *
+                               device.ui_scale));
+    qputenv("KEEL_THEME_HIGHLIGHT_COLOR", "#7df0d4");
+    QQuickWindow::setTextRenderType(QQuickWindow::QtTextRendering);
+
+    QQmlApplicationEngine engine;
+    QQmlContext          *ctx = engine.rootContext();
+    ctx->setContextProperty(QStringLiteral("DeviceProfile"), deviceProfileMap(device));
+    ctx->setContextProperty(QStringLiteral("MARATHON_LAYER_SAMPLES"), device.hw_msaa_samples);
+    ctx->setContextProperty(QStringLiteral("MARATHON_USER_SCALE"), device.ui_scale);
+    ctx->setContextProperty(QStringLiteral("PlymouthScale"), plymouthDeviceScale());
+    ctx->setContextProperty(QStringLiteral("Platform"),
+                            QVariantMap{{QStringLiteral("hasHardwareKeyboard"),
+                                         marathon::device::has_hardware_keyboard()}});
+    createObject<ScreenMetrics>(ctx, "ScreenMetricsCpp", &engine);
+    createObject<HomeUnlock>(ctx, "HomeUnlockCpp", command, &engine);
+    engine.load(QUrl(QStringLiteral("qrc:/qt/qml/MarathonOS/Shell/qml/HomeUnlock.qml")));
+    if (engine.rootObjects().isEmpty())
+        return 1;
+    return QGuiApplication::exec();
+}
+
 int main(int argc, char *argv[]) {
     if (argc == 4 && std::strcmp(argv[1], "--rename-app-ids") == 0)
         return marathon::app_ids::rename_app_ids(argv[2], argv[3]);
+    // --home-unlock -- <command that takes the PIN on stdin>
+    const bool homeUnlock =
+        argc > 3 && std::strcmp(argv[1], "--home-unlock") == 0 && std::strcmp(argv[2], "--") == 0;
     startupMark("main");
 
     qputenv("QML_XHR_ALLOW_FILE_READ", "1");
@@ -468,21 +593,27 @@ int main(int argc, char *argv[]) {
     // outranks the QT_IM_MODULE=none in some device configs, and it is unset
     // once the context exists so apps keep their QT_IM_MODULE=wayland.
     // After a session restart the previous shell's master can outlive its
-    // process for a moment, and eglfs_kms opening the card then never gets it.
-    if (qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QLatin1String("eglfs"))) {
+    // process for a moment, and eglfs_kms opening the card then never gets it;
+    // so can Plymouth's under the Q25's boot PIN pad (linuxfb on DRM).
+    if (qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QLatin1String("eglfs")) ||
+        (qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QLatin1String("linuxfb")) &&
+         qEnvironmentVariableIntValue("QT_QPA_FB_DRM") != 0)) {
         const int waited = marathon::device::wait_for_drm_master(5000);
-        if (waited < 0)
-            qCritical()
-                << "[MarathonShell] DRM master still held after 5 s; the display will not update";
-        else if (waited > 0)
+        if (waited < 0) {
+            // greetd starts the session again, which waits for the old shell first.
+            qCritical() << "[MarathonShell] DRM master still held after 5 s; exiting";
+            return 1;
+        }
+        if (waited > 0)
             qWarning() << "[MarathonShell] waited" << waited << "ms for DRM master";
     }
 
     // Touch comes from Qt's evdevtouch, read on its own thread with the
     // device's parameters; 71-marathon-touch.rules hides touchscreens from
-    // libinput, which eglfs reads on the GUI thread.
-    const bool evdevTouch =
-        qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QLatin1String("eglfs")) &&
+    // libinput, which the EGLFS and LinuxFB backends read on the GUI thread.
+    const QString qpaPlatform = qEnvironmentVariable("QT_QPA_PLATFORM");
+    const bool    evdevTouch  = (qpaPlatform.startsWith(QLatin1String("eglfs")) ||
+                                 qpaPlatform.startsWith(QLatin1String("linuxfb"))) &&
         !qEnvironmentVariableIsSet("QT_QPA_GENERIC_PLUGINS");
     QStringList touchSpec;
     if (evdevTouch) {
@@ -506,6 +637,12 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     startupMark("application");
     qunsetenv("QT_IM_MODULES");
+    // Qt Quick steps animations by a frame of the screen's rate each frame.
+    // Where that rate is made up and the panel's is given, step by the clock.
+    if (const qreal panelHz = qEnvironmentVariable("MARATHON_OUTPUT_HZ").toDouble(); panelHz > 0 &&
+        qAbs(panelHz - QGuiApplication::primaryScreen()->refreshRate()) > 0.5 &&
+        !qEnvironmentVariableIsSet("QSG_USE_SIMPLE_ANIMATION_DRIVER"))
+        qputenv("QSG_USE_SIMPLE_ANIMATION_DRIVER", "1");
     if (evdevTouch) {
 #ifdef MARATHON_HAVE_INPUT_SUPPORT
         startTouchInput(touchSpec.join(QLatin1Char(':')));
@@ -513,6 +650,22 @@ int main(int argc, char *argv[]) {
         qunsetenv("QT_QPA_GENERIC_PLUGINS");
 #endif
     }
+    // Qt's 10 px drag slop and 800 ms hold ignore density: 10 px is 0.86 mm
+    // at 295 dpi, inside a resting finger's wobble. Android's touch slop
+    // (8 dp) and long press, in the panel's real pixels.
+    {
+        const marathon::device::Profile dp  = marathon::device::profile();
+        const qreal                     dpi = dp.panel_dpi > 0 ?
+            dp.panel_dpi :
+            QGuiApplication::primaryScreen()->physicalDotsPerInch();
+        QGuiApplication::styleHints()->setStartDragDistance(qMax(10, qRound(8 * dpi / 160)));
+        QGuiApplication::styleHints()->setMousePressAndHoldInterval(500);
+        // E-paper: a blinking caret is a panel update twice a second, forever.
+        if (dp.display_technology == QLatin1String("epaper"))
+            QGuiApplication::styleHints()->setCursorFlashTime(0);
+    }
+    if (homeUnlock)
+        return runHomeUnlock(QCoreApplication::arguments().mid(3));
 
     // MSAA gate. Mesa hides etnaviv MSAA behind ETNA_DEBUG=msaa_4x since 22.3.0
     // and Vivante GC7000Lite reports GL_MAX_SAMPLES ≤ 1, so the target HW
@@ -729,21 +882,21 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<FileChooserModel>("MarathonOS.Shell", 1, 0, "FileChooserModel");
     qmlRegisterType<WindowTextureItem>("MarathonOS.Shell", 1, 0, "WindowTextureItem");
     qmlRegisterType<BackdropProbe>("MarathonOS.Shell", 1, 0, "BackdropProbe");
+    qmlRegisterType<NightLightItem>("MarathonOS.Shell", 1, 0, "NightLight");
 
     auto *sessionStore = new Session();
     sessionStore->setParent(&app);
     qmlRegisterSingletonInstance<Session>("MarathonOS.Shell", 1, 0, "SessionStore", sessionStore);
 
     engine.addImageProvider("svg", new SvgImageProvider());
+    engine.addImageProvider("wallpaper", new WallpaperImageProvider());
 
     auto *ctx = engine.rootContext();
 
     auto *screenMetrics = createObject<ScreenMetrics>(ctx, "ScreenMetricsCpp", &app);
 
     const marathon::device::Profile device = marathon::device::profile();
-    ctx->setContextProperty(QStringLiteral("DeviceProfile"),
-                            QVariantMap{{QStringLiteral("panelDither"), device.panel_dither},
-                                        {QStringLiteral("panelDepth"), device.panel_depth}});
+    ctx->setContextProperty(QStringLiteral("DeviceProfile"), deviceProfileMap(device));
     ctx->setContextProperty(QStringLiteral("Platform"),
                             QVariantMap{{QStringLiteral("hasHardwareKeyboard"),
                                          marathon::device::has_hardware_keyboard()}});
@@ -757,7 +910,7 @@ int main(int argc, char *argv[]) {
     startupMark("stores");
     auto *settingsManager = new marathon::Settings();
     settingsManager->setParent(&app);
-    settingsManager->load(device.screen_timeout_ms);
+    settingsManager->load(device.screen_timeout_ms, device.ui_scale);
     qmlRegisterSingletonInstance<marathon::Settings>("MarathonOS.Shell", 1, 0, "SettingsManagerCpp",
                                                      settingsManager);
 
@@ -832,18 +985,10 @@ int main(int argc, char *argv[]) {
 
     ctx->setContextProperty("MARATHON_DEBUG_ENABLED", debugEnabled);
 
-    // MARATHON_LAYER_SAMPLES → QML Constants.layerSamples. Default 4 (the
-    // QML design system was authored against), env override 0 on GPUs
-    // without HW multisample renderbuffers (etnaviv GC7000Lite on the
-    // i.MX 8M Quad). Without this gate every layer-wrapped QML item
-    // tries to allocate a 4× MSAA renderbuffer, the alloc fails, Qt logs
-    // "Layer requested 4 samples but multisample renderbuffers are not
-    // supported" at ~100 lines/sec during animations. See memory
-    // [Etnaviv MSAA trap].
-    bool      samplesOk       = false;
-    const int envLayerSamples = qEnvironmentVariableIntValue("MARATHON_LAYER_SAMPLES", &samplesOk);
-    const int layerSamples    = samplesOk ? envLayerSamples : 4;
-    ctx->setContextProperty("MARATHON_LAYER_SAMPLES", layerSamples);
+    // Constants.layerSamples: the device profile's MSAA, as for the window
+    // (MARATHON_LAYER_SAMPLES overrides both). Etnaviv has no multisample
+    // renderbuffers, and a 4× layer there drew at 2 fps.
+    ctx->setContextProperty("MARATHON_LAYER_SAMPLES", marathon::device::profile().hw_msaa_samples);
 
     // MARATHON_GPU_HDR → QML Constants.gpuHdr. Default false. When true,
     // AppBackdropBlur (and other halo / glow primitives) requests an
@@ -877,7 +1022,7 @@ int main(int argc, char *argv[]) {
         qInfo() << "[Profiler] App System initialized:" << timer.elapsed() << "ms";
     }
 
-    createObject<MarathonInputMethodEngine>(ctx, "InputMethodEngine", &app);
+    createObject<MarathonInputMethodEngine>(ctx, "InputMethodEngine", settingsManager, &app);
     qInfo() << "Input Method Engine initialized";
 
     auto *remoteTextInput = new RemoteTextInput();
@@ -893,6 +1038,14 @@ int main(int argc, char *argv[]) {
             return {};
 #endif
         },
+        [compositorManager](const QString &appId) {
+#ifdef HAVE_WAYLAND
+            return RemoteTextInputTarget::hasWindow(appId, compositorManager->compositor());
+#else
+            Q_UNUSED(appId);
+            return false;
+#endif
+        },
         &app);
     QObject::connect(remoteTextInput, &RemoteTextInput::panelWanted, remoteTextInputFilter,
                      [=](bool show) {
@@ -906,11 +1059,23 @@ int main(int argc, char *argv[]) {
 #ifdef HAVE_WAYLAND
     QObject::connect(compositorManager, &WaylandCompositorManager::compositorCreated, tasks,
                      [tasks](WaylandCompositor *wc) { connectTasks(tasks, wc); });
+    auto *keyboardModifiers = new KeyboardModifiers(&app);
+    qmlRegisterSingletonInstance<KeyboardModifiers>("MarathonOS.Shell", 1, 0, "KeyboardModifiers",
+                                                    keyboardModifiers);
+    QObject::connect(compositorManager, &WaylandCompositorManager::compositorCreated,
+                     keyboardModifiers, [keyboardModifiers](WaylandCompositor *wc) {
+                         wc->setKeyboardModifiers(keyboardModifiers);
+                     });
 #endif
     auto *notificationService = new Notifications();
     notificationService->setParent(&app);
     qmlRegisterSingletonInstance<Notifications>("MarathonOS.Shell", 1, 0, "NotificationService",
                                                 notificationService);
+    auto *notificationStacks = new NotificationStacks();
+    notificationStacks->setParent(notificationService);
+    notificationService->setStacks(notificationStacks);
+    qmlRegisterSingletonInstance<NotificationStacks>("MarathonOS.Shell", 1, 0, "NotificationStacks",
+                                                     notificationStacks);
     notificationService->setDndEnabled(settingsManager->getDndEnabled());
     QObject::connect(settingsManager, &marathon::Settings::dndEnabledChanged, notificationService,
                      [=] { notificationService->setDndEnabled(settingsManager->getDndEnabled()); });
@@ -925,17 +1090,31 @@ int main(int argc, char *argv[]) {
     auto *power = new Power();
     power->setParent(&app);
     qmlRegisterSingletonInstance<Power>("MarathonOS.Shell", 1, 0, "Power", power);
+    auto *privacy = new Privacy();
+    privacy->setParent(&app);
+    qmlRegisterSingletonInstance<Privacy>("MarathonOS.Shell", 1, 0, "Privacy", privacy);
+    privacy->setCovers(settingsManager->getPrivacySwitch());
+    QObject::connect(settingsManager, &marathon::Settings::privacySwitchChanged, privacy,
+                     [=] { privacy->setCovers(settingsManager->getPrivacySwitch()); });
+    auto *usb = new Usb();
+    usb->setParent(&app);
+    qmlRegisterSingletonInstance<Usb>("MarathonOS.Shell", 1, 0, "Usb", usb);
     auto *display = new marathon::Display();
     display->setParent(&app);
     display->start(QStringLiteral("/sys/class/backlight"), QStringLiteral("/sys/bus/iio/devices"),
-                   device.brightness_floor);
+                   device.brightness_floor, device.brightness_dim);
     qmlRegisterSingletonInstance<marathon::Display>("MarathonOS.Shell", 1, 0, "Display", display);
     const std::pair<const char *, void (marathon::Display::*)()> displaySettings[] = {
         {"rotationLocked", &marathon::Display::rotationLockedChanged},
+        {"userBrightness", &marathon::Display::userBrightnessChanged},
         {"nightLightEnabled", &marathon::Display::nightLightEnabledChanged},
         {"nightLightTemperature", &marathon::Display::nightLightTemperatureChanged},
+        {"nightLightFrom", &marathon::Display::nightLightFromChanged},
+        {"nightLightTo", &marathon::Display::nightLightToChanged},
         {"nightLightSchedule", &marathon::Display::nightLightScheduleChanged},
         {"learnedCurve", &marathon::Display::learnedCurveChanged},
+        {"restingRefreshMode", &marathon::Display::restingRefreshModeChanged},
+        {"autoClear", &marathon::Display::autoClearChanged},
     };
     for (const auto &setting : displaySettings) {
         const char   *name    = setting.first;
@@ -947,6 +1126,7 @@ int main(int argc, char *argv[]) {
         QObject::connect(display, changed, settingsManager, // clazy:exclude=connect-non-signal
                          [=] { settingsManager->set(key, display->property(name)); });
     }
+    display->applyRestored();
     display->setAutoBrightness(settingsManager->getAutoBrightness());
     QObject::connect(settingsManager, &marathon::Settings::autoBrightnessChanged, display,
                      [=] { display->setAutoBrightness(settingsManager->getAutoBrightness()); });
@@ -972,8 +1152,13 @@ int main(int argc, char *argv[]) {
     });
     auto *wakeTouchFilter = new WakeTouchFilter(&app);
     app.installEventFilter(wakeTouchFilter);
-    QObject::connect(display, &marathon::Display::screenOnChanged, wakeTouchFilter,
-                     [=] { wakeTouchFilter->setScreenOn(display->getScreenOn()); });
+    // Blanked at the ear in a call counts as off: the cheek touches nothing.
+    const auto touchable = [=] {
+        wakeTouchFilter->setScreenOn(display->getScreenOn() && !display->getProximityBlanked());
+    };
+    QObject::connect(display, &marathon::Display::screenOnChanged, wakeTouchFilter, touchable);
+    QObject::connect(display, &marathon::Display::proximityBlankedChanged, wakeTouchFilter,
+                     touchable);
     auto *bluetoothManager = new Bluetooth();
     bluetoothManager->setParent(&app);
     ctx->setContextProperty("BluetoothManagerCpp", bluetoothManager);
@@ -989,6 +1174,15 @@ int main(int argc, char *argv[]) {
     auto *locationManager = new Location();
     locationManager->setParent(&app);
     ctx->setContextProperty("LocationManager", locationManager);
+    // The privacy switch cuts location as the Location switch does.
+    const auto applyLocation = [=] {
+        locationManager->setEnabled(settingsManager->getLocationEnabled() &&
+                                    !privacy->getBlocked().contains(QStringLiteral("location")));
+    };
+    applyLocation();
+    QObject::connect(settingsManager, &marathon::Settings::locationEnabledChanged, locationManager,
+                     applyLocation);
+    QObject::connect(privacy, &Privacy::switchChanged, locationManager, applyLocation);
     // Never starts location itself: with Location off there is no fix and the zone stays.
     const auto automaticTimeZone = [=] {
         if (!settingsManager->getAutomaticTimeZone() || !locationManager->getActive() ||
@@ -1021,6 +1215,13 @@ int main(int argc, char *argv[]) {
     auto *clipboard = new Clipboard();
     clipboard->setParent(&app);
     ctx->setContextProperty("ClipboardManagerCpp", clipboard);
+    QObject::connect(
+        QGuiApplication::clipboard(), &QClipboard::dataChanged, clipboard, [clipboard] {
+            const QMimeData *data = QGuiApplication::clipboard()->mimeData();
+            // A password manager's copy stays out of the history.
+            if (data && data->hasText() && data->data("x-kde-passwordManagerHint") != "secret")
+                clipboard->remember(data->text());
+        });
     auto *alarmManager = new Alarms();
     alarmManager->setParent(&app);
     ctx->setContextProperty("AlarmManagerCpp", alarmManager);
@@ -1153,7 +1354,7 @@ int main(int argc, char *argv[]) {
                              display->forceScreenOn();
                      });
     QObject::connect(alarmManager, &Alarms::alarmTriggered, display,
-                     &marathon::Display::turnScreenOn);
+                     [display] { display->turnScreenOn(QStringLiteral("alarm")); });
 
     // logind has HandlePowerKey=ignore (50-marathon.conf): the shell owns
     // the power button, and Power reads it from /dev/input, since Qt routes
@@ -1161,10 +1362,13 @@ int main(int argc, char *argv[]) {
     // Full CPU clock while the user interacts; the power key counts, since
     // waking the display is the slowest thing a press does.
     app.installEventFilter(new InputBoost(&app));
+    if (display->getRefreshControls())
+        app.installEventFilter(new EinkInput(&app));
     QObject::connect(power, &Power::powerKeyPressed, &app, [] { marathon::boost::input(); });
     if (device.wake_on_key) {
-        app.installEventFilter(new WakeOnKeyFilter([display]() { return !display->getScreenOn(); },
-                                                   [display]() { display->turnScreenOn(); }, &app));
+        app.installEventFilter(new WakeOnKeyFilter(
+            [display]() { return !display->getScreenOn(); },
+            [display]() { display->turnScreenOn(QStringLiteral("keyboard key")); }, &app));
     }
     QObject::connect(alarmManager, &Alarms::ringing, audioManager, [=](bool sound, bool vibrate) {
         power->acquireWakelock(QStringLiteral("alarm_ringing"));
@@ -1206,8 +1410,9 @@ int main(int argc, char *argv[]) {
                 ::read(sigPipe[0], drain, sizeof(drain));
                 const QString path =
                     qEnvironmentVariable("MARATHON_SCREENSHOT_PATH", "/tmp/marathon-shot.png");
-                const bool ok = screenshotService->saveScreenshotTo(path);
-                qInfo() << "[Screenshot] SIGUSR1 →" << path << (ok ? "OK" : "FAIL");
+                screenshotService->saveFrameTo(path, [path](bool ok) {
+                    qInfo() << "[Screenshot] SIGUSR1 →" << path << (ok ? "OK" : "FAIL");
+                });
             });
             qInfo() << "[Screenshot] SIGUSR1 handler armed (default path /tmp/marathon-shot.png)";
         }
@@ -1225,6 +1430,21 @@ int main(int argc, char *argv[]) {
                                                           weather);
 
     createObject<CursorManager>(ctx, "CursorManager", &app);
+    // Started at boot: Plymouth's last frame is still on screen, and the
+    // shell's first frame carries the splash on (MarathonShell.qml).
+    {
+        QFile      uptime(QStringLiteral("/proc/uptime"));
+        const bool atBoot = uptime.open(QIODevice::ReadOnly) &&
+            uptime.readAll().split(' ').value(0).toDouble() < 300;
+        ctx->setContextProperty("MarathonBootHandover",
+                                atBoot &&
+                                    QFile::exists(QStringLiteral(
+                                        "/usr/share/plymouth/themes/marathon/marathon-logo.png")));
+        ctx->setContextProperty(QStringLiteral("PlymouthScale"), plymouthDeviceScale());
+    }
+#if MARATHON_HAVE_QT_GUI_PRIVATE
+    createObject<TrackpadInput>(ctx, "TrackpadInput", &app);
+#endif
     if (debugEnabled || profileMode) {
         qInfo() << "[Profiler] Hardware Managers initialized:" << timer.elapsed() << "ms";
     }
@@ -1385,9 +1605,23 @@ int main(int argc, char *argv[]) {
         QObject::connect(tasks, &Tasks::foregroundAppIdChanged, &app, [=] {
             WaylandCompositor *compositor = compositorManager->compositor();
             if (tasks->getForegroundAppId().isEmpty() && compositor)
-                compositor->releaseForeignKeyboard();
+                compositor->releaseKeyboard();
+        });
+        // Nor while the screen is off: the lock screen only comes up at the
+        // wake, and until then the app in front would turn its camera back on.
+        QObject::connect(display, &marathon::Display::screenOnChanged, &app, [=] {
+            WaylandCompositor *compositor = compositorManager->compositor();
+            if (!display->getScreenOn() && compositor)
+                compositor->releaseKeyboard();
         });
 #endif
+        // Before the file chooser, which takes the portal's name.
+        auto *access = new AccessPortal();
+        access->setParent(&app);
+        ctx->setContextProperty("AccessPortal", access);
+        auto *appChooser = new AppChooserPortal();
+        appChooser->setParent(&app);
+        ctx->setContextProperty("AppChooserPortal", appChooser);
         auto *fileChooser = new FileChooser();
         fileChooser->setParent(&app);
         ctx->setContextProperty("FileChooserPortal", fileChooser);
@@ -1454,6 +1688,22 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    // E-paper: frames pace to the panel's fast waveform and count as
+    // motion (eink.rs). Both run on the render thread.
+    if (display->getRefreshControls()) {
+        for (QObject *root : roots) {
+            if (auto *win = qobject_cast<QQuickWindow *>(root)) {
+                QObject::connect(
+                    win, &QQuickWindow::beforeFrameBegin, win, [] { marathon::eink::pace(); },
+                    Qt::DirectConnection);
+                QObject::connect(
+                    win, &QQuickWindow::frameSwapped, win, [] { marathon::eink::frame(); },
+                    Qt::DirectConnection);
+                break;
+            }
+        }
+    }
+
     // MARATHON_TOUCH_RESAMPLE=0 turns it off.
     if (evdevTouch && !device.touch_filter &&
         qEnvironmentVariable("MARATHON_TOUCH_RESAMPLE") != QLatin1String("0")) {
@@ -1462,10 +1712,15 @@ int main(int argc, char *argv[]) {
             if (auto *win = qobject_cast<QQuickWindow *>(root)) {
                 auto *resampler = new TouchResampler(win, win->contentItem());
 #ifdef HAVE_WAYLAND
-                resampler->setVblankClock([compositorManager]() -> qint64 {
-                    WaylandCompositor *compositor = compositorManager->compositor();
-                    return compositor ? compositor->frameLatchUs() : -1;
-                });
+                resampler->setVblankClock(
+                    [compositorManager]() -> qint64 {
+                        WaylandCompositor *compositor = compositorManager->compositor();
+                        return compositor ? compositor->frameLatchUs() : -1;
+                    },
+                    [compositorManager]() -> qreal {
+                        WaylandCompositor *compositor = compositorManager->compositor();
+                        return compositor ? compositor->outputRefreshHz() : 0;
+                    });
 #else
                 Q_UNUSED(resampler);
 #endif
@@ -1495,12 +1750,38 @@ int main(int argc, char *argv[]) {
 
         const bool        filterMobile = settingsManager->getFilterMobileFriendlyApps();
 
+        auto             *userAppsDebounce = new QTimer(&app);
+        userAppsDebounce->setSingleShot(true);
+        userAppsDebounce->setInterval(500);
+
+        // Android writes an app's icon after its entry, so a scan that
+        // found an icon missing watches for it.
+        auto      *iconWatcher       = new QFileSystemWatcher(&app);
+        const auto watchMissingIcons = [iconWatcher, userAppsDebounce](const QVariantList &apps) {
+            bool appeared = false;
+            for (const QVariant &v : apps) {
+                const QString icon = v.toMap().value(QStringLiteral("missingIcon")).toString();
+                if (icon.isEmpty())
+                    continue;
+                const QString dir = QFileInfo(icon).absolutePath();
+                if (!iconWatcher->directories().contains(dir))
+                    iconWatcher->addPath(dir);
+                appeared = appeared || QFileInfo::exists(icon);
+            }
+            // Written between the scan and the watch.
+            if (appeared)
+                userAppsDebounce->start();
+        };
+        QObject::connect(iconWatcher, &QFileSystemWatcher::directoryChanged, userAppsDebounce,
+                         qOverload<>(&QTimer::start));
+
 #ifdef HAVE_QT_CONCURRENT
         auto *watcher = new QFutureWatcher<QVariantList>(&app);
         QObject::connect(watcher, &QFutureWatcher<QVariantList>::finished, &app,
-                         [watcher, appModel]() {
+                         [watcher, appModel, watchMissingIcons]() {
                              const QVariantList nativeApps = watcher->result();
                              appModel->addApps(nativeApps);
+                             watchMissingIcons(nativeApps);
                              watcher->deleteLater();
                          });
 
@@ -1511,6 +1792,7 @@ int main(int argc, char *argv[]) {
 #else
         const QVariantList nativeApps = marathon::desktop::scan(searchPaths, filterMobile);
         appModel->addApps(nativeApps);
+        watchMissingIcons(nativeApps);
 #endif
 
         // Rescans parse every entry on the pool (Waydroid rewrites its
@@ -1544,12 +1826,14 @@ int main(int argc, char *argv[]) {
             }
             appModel->addApps(apps);
         };
-        const auto rescanDesktopApps = [scanDesktopApps, replaceApps, settingsManager, searchPaths,
+        const auto rescanDesktopApps = [scanDesktopApps, replaceApps, watchMissingIcons,
+                                        settingsManager, searchPaths,
                                         generation = std::make_shared<int>(0)]() {
             scanDesktopApps(generation, searchPaths, settingsManager->getFilterMobileFriendlyApps(),
-                            [replaceApps](const QVariantList &apps) {
+                            [replaceApps, watchMissingIcons](const QVariantList &apps) {
                                 replaceApps(apps,
                                             {QStringLiteral("native"), QStringLiteral("flatpak")});
+                                watchMissingIcons(apps);
                             });
         };
         // "Hide desktop apps" applies as soon as it is switched.
@@ -1559,10 +1843,7 @@ int main(int argc, char *argv[]) {
         // Waydroid writes and removes its apps' entries here while it runs.
         const QString userApps = QDir::homePath() + QStringLiteral("/.local/share/applications");
         QDir().mkpath(userApps);
-        auto *userAppsWatcher  = new QFileSystemWatcher({userApps}, &app);
-        auto *userAppsDebounce = new QTimer(&app);
-        userAppsDebounce->setSingleShot(true);
-        userAppsDebounce->setInterval(500);
+        auto *userAppsWatcher = new QFileSystemWatcher({userApps}, &app);
         QObject::connect(userAppsWatcher, &QFileSystemWatcher::directoryChanged, userAppsDebounce,
                          qOverload<>(&QTimer::start));
         QObject::connect(userAppsDebounce, &QTimer::timeout, &app, rescanDesktopApps);

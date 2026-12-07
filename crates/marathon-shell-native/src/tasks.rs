@@ -15,9 +15,10 @@
 )]
 
 mod dbus;
+pub(crate) use dbus::runner_name;
 mod keel;
 pub(crate) use dbus::{playback_changed, uninstalled};
-mod launch;
+pub(crate) mod launch;
 mod lifecycle;
 mod pool;
 
@@ -135,6 +136,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "isAppLaunching"]
         fn is_app_launching(self: &Tasks, app_id: &QString) -> bool;
+        /// The app window gave up waiting for the app's window: the next
+        /// launch starts afresh rather than being taken for this one.
+        #[qinvokable]
+        #[cxx_name = "launchAbandoned"]
+        fn launch_abandoned(self: Pin<&mut Tasks>, app_id: &QString);
         #[qinvokable]
         #[cxx_name = "pidForAppId"]
         fn pid_for_app_id(self: &Tasks, app_id: &QString) -> i64;
@@ -149,6 +155,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setCoverVisible"]
         fn set_cover_visible(self: &Tasks, app_id: &QString, visible: bool);
+        /// The height, in cover pixels, of the strip at the bottom of a Keel
+        /// app's cover that holds its cover actions; 0 when it has none.
+        #[qinvokable]
+        #[cxx_name = "coverActionStrip"]
+        fn cover_action_strip(self: &Tasks, app_id: &QString) -> i32;
         /// The app's window in front now, or the next one it maps within a
         /// few seconds; true when it had one to bring forward.
         #[cxx_name = "expectWindow"]
@@ -156,6 +167,9 @@ pub mod qobject {
         #[cxx_name = "setAppSecure"]
         fn set_app_secure(self: Pin<&mut Tasks>, app_id: &QString, secure: bool);
 
+        #[qsignal]
+        #[cxx_name = "coverActionStripChanged"]
+        fn cover_action_strip_changed(self: Pin<&mut Tasks>, app_id: &QString);
         #[qsignal]
         #[cxx_name = "appLaunchStarted"]
         fn app_launch_started(self: Pin<&mut Tasks>, app_id: &QString, name: &QString);
@@ -244,6 +258,9 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "nativeForwardRequested"]
         fn native_forward_requested(self: Pin<&mut Tasks>, surface_id: i32, keel_hosted: bool);
+        #[qsignal]
+        #[cxx_name = "nativeScrollToTopRequested"]
+        fn native_scroll_to_top_requested(self: Pin<&mut Tasks>, surface_id: i32);
 
         // The compositor's events.
         #[cxx_name = "appLaunched"]
@@ -295,6 +312,11 @@ pub mod qobject {
             locked: bool,
             quick_settings_open: bool,
         );
+        /// The Android app the switcher shows just minimised, else "": Deckard
+        /// pauses it rather than stopping it (Navigation1.SwitcherAppChanged).
+        #[qinvokable]
+        #[cxx_name = "setSwitcherApp"]
+        fn set_switcher_app(self: Pin<&mut Tasks>, app_id: &QString);
 
         // The lifecycle.
         /// An app the shell draws itself (an in-shell QML app or a native
@@ -327,6 +349,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "handleSystemForward"]
         fn handle_system_forward(self: Pin<&mut Tasks>) -> bool;
+        /// A tap on the status bar: the app in front scrolls to its top.
+        #[qinvokable]
+        #[cxx_name = "handleSystemScrollToTop"]
+        fn handle_system_scroll_to_top(self: Pin<&mut Tasks>) -> bool;
         #[qinvokable]
         #[cxx_name = "minimizeForegroundApp"]
         fn minimize_foreground_app(self: Pin<&mut Tasks>) -> bool;
@@ -345,7 +371,8 @@ pub mod qobject {
         #[cxx_name = "killOldestFrozenApp"]
         fn kill_oldest_frozen_app(self: Pin<&mut Tasks>) -> i32;
         /// Thaws and SIGTERMs every app, SIGKILLs what is left after
-        /// `grace_ms`, then `allAppsStopped`.
+        /// `grace_ms`, stops the graphical session meanwhile, then
+        /// `allAppsStopped`.
         #[cxx_name = "stopAllApps"]
         fn stop_all_apps(self: Pin<&mut Tasks>, grace_ms: i32);
         #[qinvokable]
@@ -401,6 +428,8 @@ pub mod qobject {
 }
 
 use qobject::Tasks;
+
+use crate::app_ids;
 
 type Qt = cxx_qt::CxxQtThread<Tasks>;
 type Map = QMap<QMapPair_QString_QVariant>;
@@ -485,6 +514,7 @@ pub struct TasksRust {
     current_app_id: String,
     locked: bool,
     quick_settings_open: bool,
+    switcher_app: String,
     // The launcher.
     launching: HashSet<String>,
     background_launches: HashSet<String>,
@@ -502,8 +532,16 @@ pub struct TasksRust {
     window_clients: HashMap<i32, i64>,
     expected_windows: HashMap<String, Instant>,
     android_handoffs: HashMap<String, launch::AndroidHandoff>,
+    // An Android app → when the shell last sent it a back.
+    backed_out: HashMap<String, Instant>,
+    // An Android app Android started while the phone was locked.
+    locked_handoff: Option<String>,
     secure: HashMap<String, bool>,
+    // A Keel app → its cover's action strip height.
+    cover_strips: HashMap<String, i32>,
     pool: pool::Pool,
+    // Each sandbox's bus proxies (a spare's and its app's), by its instance.
+    bus_proxies: HashMap<String, Vec<crate::bus_proxy::BusProxy>>,
     // The lifecycle.
     lifecycle: lifecycle::Lifecycle,
 }
@@ -511,9 +549,10 @@ pub struct TasksRust {
 impl cxx_qt::Initialize for Tasks {
     fn initialize(self: Pin<&mut Self>) {
         QT.set(self.qt_thread()).ok();
+        crate::bus_proxy::remove_all();
         dbus::export(self.qt_thread());
         keel::export(self.qt_thread());
-        pool::refill_later(self.qt_thread(), std::time::Duration::from_secs(8));
+        self.refill_later(std::time::Duration::from_secs(8));
     }
 }
 
@@ -668,8 +707,7 @@ impl Tasks {
         let caller = self.as_mut().rust_mut().callers.remove(&app_id.to_string());
         caller
             .filter(|c| self.task(c).is_some())
-            .map(|c| QString::from(&c))
-            .unwrap_or_default()
+            .map_or_default(|c| QString::from(&c))
     }
 
     fn move_to_front(mut self: Pin<&mut Self>, app_id: &str) {
@@ -739,8 +777,7 @@ impl Tasks {
             device
                 .get(&QString::from(k))
                 .and_then(|v| v.value::<QString>())
-                .map(|s| s.to_string())
-                .unwrap_or_default()
+                .map_or_default(|s| s.to_string())
         };
         let int = |k: &str| {
             device
@@ -760,7 +797,7 @@ impl Tasks {
         let viewport = (self.device.viewport_width, self.device.viewport_height);
         self.as_mut().rust_mut().device = Device {
             render_node: profile.render_node(),
-            gpu_webgl: profile.gpu_stack() == "mesa-v3d",
+            gpu_webgl: matches!(profile.gpu_stack().as_str(), "mesa-v3d" | "mesa-panfrost"),
             runner_pool: profile.runner_pool(),
             runner_width,
             runner_height,
@@ -814,7 +851,25 @@ impl Tasks {
             self.as_mut().rust_mut().foreground_app_id = front.clone();
             self.as_mut().foreground_app_id_changed();
             dbus::foreground_changed(&front.to_string());
-            self.set_front_app(&front);
+            self.as_mut().set_front_app(&front);
+        }
+        if !locked {
+            if let Some(app_id) = self.as_mut().rust_mut().locked_handoff.take() {
+                self.show_android_app(&app_id);
+            }
+        }
+    }
+
+    fn set_switcher_app(mut self: Pin<&mut Self>, app_id: &QString) {
+        let id = app_id.to_string();
+        let id = if id.starts_with(app_ids::ANDROID) {
+            id
+        } else {
+            String::new()
+        };
+        if self.switcher_app != id {
+            dbus::switcher_changed(&id);
+            self.as_mut().rust_mut().switcher_app = id;
         }
     }
 }

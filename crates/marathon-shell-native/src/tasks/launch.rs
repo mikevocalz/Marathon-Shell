@@ -13,7 +13,7 @@ use cxx_qt_lib::{QString, QVariant};
 
 use super::{dbus, later, pool, q, Launch, Map, Tasks};
 use crate::apps::{self, App};
-use crate::{app_ids, desktop, io, log, sandbox};
+use crate::{app_ids, bus_proxy, desktop, io, log, sandbox};
 
 /// A launcher process (`deckard-launch app launch`) is not the app: its window
 /// may come this long after it exits.
@@ -21,11 +21,82 @@ const EXITED_LAUNCH_GRACE: Duration = Duration::from_secs(30);
 /// An app with no process of its own keeps its card this long after its
 /// last window, for a replacement.
 const WINDOW_GRACE: Duration = Duration::from_secs(1);
+/// How long after a back an Android app's window going is its closing.
+const BACK_CLOSES: Duration = Duration::from_secs(3);
 const EXPECT_WINDOW: Duration = Duration::from_secs(10);
 /// Android can replace its first toplevel while the cold session finishes booting.
 const ANDROID_HANDOFF_GRACE: Duration = Duration::from_secs(45);
 /// A second tap within this of the first starts no second copy.
 const LAUNCH_HOLD: Duration = Duration::from_secs(10);
+/// How long a launcher may take to start before its launch is dropped.
+const LAUNCHER_START_LIMIT: Duration = Duration::from_secs(10);
+
+/// Flatpak hands a sandbox the accessibility bus, and Qt then runs as if a
+/// screen reader were on (Telegram's "Screen Reader mode"). The shell's
+/// `GBM_BACKENDS_PATH` names the host's `/usr/lib/gbm`, which in a runtime is
+/// the runtime's own: Element's Chromium found no GBM backend there and
+/// never opened a window.
+const FLATPAK_RUN: &str = "flatpak run --no-a11y-bus --unset-env=GBM_BACKENDS_PATH ";
+
+/// A Flatpak left on its toolkit's own colours: no generated gtk.css or KDE
+/// palette, no KDE platform theme, libadwaita's own accent. The portal still
+/// gives it the light or dark scheme.
+const UNTHEMED_FLATPAK: &str = "flatpak run --no-a11y-bus --unset-env=GBM_BACKENDS_PATH \
+    --nofilesystem=xdg-config/gtk-4.0 \
+    --nofilesystem=xdg-config/kdeglobals --nofilesystem=xdg-data/color-schemes \
+    --unset-env=QT_QPA_PLATFORMTHEME --env=ADW_DEBUG_ACCENT_COLOR=blue ";
+
+/// Chromium keeps its keys in plain text on a desktop it doesn't know, so an
+/// Electron app (Signal, Element) said it found no keyring; GNOME's name
+/// makes it use the Secret Service. Only those apps get it: Qt picks its
+/// platform theme from the same variable. Signal's Flatpak passes its own
+/// store, plain text unless `SIGNAL_PASSWORD_STORE` says otherwise, and first
+/// shows a dialog warning of it.
+const ELECTRON_DESKTOP: &str =
+    "--env=XDG_CURRENT_DESKTOP=marathon:GNOME --env=SIGNAL_PASSWORD_STORE=gnome-libsecret ";
+
+/// The command a Flatpak's desktop entry runs, with Marathon's options.
+fn flatpak_exec(exec: &str, themed: bool, electron: bool) -> String {
+    let run = if themed {
+        FLATPAK_RUN
+    } else {
+        UNTHEMED_FLATPAK
+    };
+    let run = if electron {
+        format!("{run}{ELECTRON_DESKTOP}")
+    } else {
+        run.to_owned()
+    };
+    exec.replacen("flatpak run ", &run, 1)
+}
+
+/// Whether a Flatpak's `metadata` builds it on Electron's base app.
+fn electron_base(metadata: &str) -> bool {
+    metadata
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("base="))
+        .any(|base| base.split('/').nth(1) == Some("org.electronjs.Electron2.BaseApp"))
+}
+
+/// The installed Flatpak's metadata, the user's installation first.
+pub(crate) fn is_electron_flatpak(app_id: &str) -> bool {
+    [
+        marathon_rt::dirs::home().join(".local/share/flatpak/app"),
+        Path::new("/var/lib/flatpak/app").to_path_buf(),
+    ]
+    .iter()
+    .find_map(|dir| std::fs::read_to_string(dir.join(app_id).join("current/active/metadata")).ok())
+    .is_some_and(|m| electron_base(&m))
+}
+
+/// Android desktop files are rewritten during a session cutover. The
+/// catalogue may still hold the old launcher until Shell restarts.
+fn android_exec(app: &App) -> String {
+    desktop_entry(&app.id)
+        .map(|entry| entry.exec)
+        .filter(|command| !command.is_empty())
+        .unwrap_or_else(|| app.exec.clone())
+}
 
 pub(super) fn is_android_app_id(app_id: &str) -> bool {
     app_ids::android_package(app_id).is_some_and(|package| package.contains('.'))
@@ -116,21 +187,20 @@ pub(super) fn descends_from(pid: i64, ancestor: i64) -> bool {
     false
 }
 
+/// Whether any of `commands` is Deckard's launcher.
+fn android_launcher_runs<'a>(mut commands: impl Iterator<Item = &'a String>) -> bool {
+    commands.any(|command| command.starts_with(app_ids::LAUNCHER))
+}
+
 /// An entry kept off the grid (Waydroid's stock Android apps) still
 /// launches by its id.
 fn desktop_entry(app_id: &str) -> Option<App> {
-    let dirs =
-        std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".to_owned());
-    let found = std::iter::once(marathon_rt::dirs::data())
-        .chain(dirs.split(':').map(std::path::PathBuf::from))
-        .map(|d| d.join("applications").join(format!("{app_id}.desktop")))
-        .find(|p| p.is_file())?;
+    let found = desktop::find(app_id)?;
     let map = desktop::parse(&QString::from(&*found.to_string_lossy()));
     let text = |k: &str| {
         map.get(&q(k))
             .and_then(|v| v.value::<QString>())
-            .map(|s| s.to_string())
-            .unwrap_or_default()
+            .map_or_default(|s| s.to_string())
     };
     Some(App {
         id: text("id"),
@@ -213,6 +283,16 @@ impl Tasks {
         self.resolve(&app_id.to_string()).is_some()
     }
 
+    pub(super) fn launch_abandoned(mut self: Pin<&mut Self>, app_id: &QString) {
+        let id = app_id.to_string();
+        if self.as_mut().rust_mut().launching.remove(&id) {
+            log::warn(
+                "tasks",
+                format_args!("{id}: launch abandoned, no window came"),
+            );
+        }
+    }
+
     pub(super) fn is_app_launching(&self, app_id: &QString) -> bool {
         let id = app_id.to_string();
         self.launching.contains(&id)
@@ -230,8 +310,19 @@ impl Tasks {
         self.pid_for(&app_id.to_string())
     }
 
+    /// The app behind a runner's pid, or its bus proxy's.
     pub(super) fn app_for_pid(&self, pid: i64) -> String {
-        self.pid_to_app.get(&pid).cloned().unwrap_or_default()
+        self.pid_to_app
+            .get(&pid)
+            .or_else(|| {
+                self.bus_proxies
+                    .values()
+                    .flatten()
+                    .find(|p| p.pid == pid)
+                    .map(|p| &p.app_id)
+            })
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub(super) fn app_id_for_pid(&self, pid: i64) -> QString {
@@ -270,16 +361,44 @@ impl Tasks {
 
     #[allow(clippy::unused_self, reason = "a QML invokable")]
     pub(super) fn set_cover_visible(&self, app_id: &QString, visible: bool) {
-        if !app_id.is_empty() {
-            dbus::runner(&app_id.to_string(), "SetCoverStatus", (i32::from(visible),));
+        if app_id.is_empty() {
+            return;
+        }
+        let id = app_id.to_string();
+        dbus::runner(&id, "SetCoverStatus", (i32::from(visible),));
+        if visible {
+            dbus::cover_action_strip(self.qt_thread(), id);
+        }
+    }
+
+    pub(super) fn cover_action_strip(&self, app_id: &QString) -> i32 {
+        self.cover_strips
+            .get(&app_id.to_string())
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub(super) fn set_cover_action_strip(mut self: Pin<&mut Self>, app_id: &str, height: i32) {
+        let old = self
+            .as_mut()
+            .rust_mut()
+            .cover_strips
+            .insert(app_id.to_owned(), height);
+        if old != Some(height) {
+            self.cover_action_strip_changed(&q(app_id));
         }
     }
 
     /// A hosted Keel app learns from this whether it is in front; a
     /// runner takes it from its window.
     pub(super) fn set_app_active(&self, app_id: &str, active: bool) {
-        if self.is_keel_host(app_id) {
+        let hosted = self.is_keel_host(app_id);
+        if hosted {
             dbus::runner(app_id, "SetActive", (active,));
+        }
+        // Its cover's actions, read while it still runs: frozen, it cannot answer.
+        if !active && (hosted || Self::is_marathon_app(app_id)) {
+            dbus::cover_action_strip(self.qt_thread(), app_id.to_owned());
         }
     }
 
@@ -459,6 +578,15 @@ impl Tasks {
             self.as_mut().open(&app, true);
             self.as_mut().show(&app, &task.kind, task.surface_id);
             self.as_mut().rust_mut().launching.remove(&app.id);
+            // An Android card can outlive its app (force-stopped under
+            // another app's prompt); only Android knows whether to front
+            // the task or start the app, and its window takes the card.
+            if is_android_app_id(&app.id) {
+                let exec = android_exec(&app);
+                if !exec.is_empty() {
+                    self.as_mut().spawn_requested(&q(&exec), &Map::default());
+                }
+            }
             self.launched(&app);
             return true;
         }
@@ -510,13 +638,14 @@ impl Tasks {
             self.as_mut().open(app, false);
             self.as_mut().show(app, "native", -1);
         }
-        // Android desktop files are rewritten during a session cutover. The
-        // catalogue may still hold the old launcher until Shell restarts.
         let exec = if is_android_app_id(&app.id) {
-            desktop_entry(&app.id)
-                .map(|entry| entry.exec)
-                .filter(|command| !command.is_empty())
-                .unwrap_or_else(|| app.exec.clone())
+            android_exec(app)
+        } else if app.kind == "flatpak" {
+            flatpak_exec(
+                &app.exec,
+                crate::settings::themed(&app.id),
+                is_electron_flatpak(&app.id),
+            )
         } else {
             app.exec.clone()
         };
@@ -536,7 +665,20 @@ impl Tasks {
                 .insert(exec.clone(), launch);
             if exec.starts_with(app_ids::LAUNCHER) {
                 self.as_mut().wake(&app.id);
-                self.as_mut().while_android_starts();
+                self.as_mut().refresh_android_starting();
+                // A launcher that never started has no exit to wait for.
+                let command = exec.clone();
+                later(self.qt_thread(), LAUNCHER_START_LIMIT, move |mut obj| {
+                    if obj
+                        .as_mut()
+                        .rust_mut()
+                        .pending_by_command
+                        .remove(&command)
+                        .is_some()
+                    {
+                        obj.refresh_android_starting();
+                    }
+                });
             }
             self.as_mut().spawn_requested(&q(&exec), &Map::default());
         }
@@ -548,29 +690,37 @@ impl Tasks {
         true
     }
 
-    /// `deckard-launch` starts the session and waits for Android itself;
-    /// until Android runs, the launch watchdog is held off.
-    fn while_android_starts(mut self: Pin<&mut Self>) {
-        if self.android_starting {
-            return;
+    /// Android is starting while a `deckard-launch` the shell ran still
+    /// runs: it starts the session, waits for Android to boot (and boots it
+    /// again if the boot hangs) and only then hands the app over. The
+    /// launch watchdog waits on that, not on a fixed guess.
+    pub(super) fn refresh_android_starting(mut self: Pin<&mut Self>) {
+        let starting = android_launcher_runs(
+            self.pending_by_command
+                .keys()
+                .chain(self.active_by_pid.values().map(|launch| &launch.command)),
+        );
+        if starting != self.android_starting {
+            self.as_mut().rust_mut().android_starting = starting;
+            self.as_mut().android_starting_changed();
         }
-        self.as_mut().rust_mut().android_starting = true;
-        self.as_mut().android_starting_changed();
-        let qt = self.qt_thread();
-        io::spawn(async move {
-            dbus::wait_for_android().await;
-            qt.queue(|mut obj| {
-                obj.as_mut().rust_mut().android_starting = false;
-                obj.as_mut().android_starting_changed();
-            })
-            .ok();
-        });
     }
 
     /// `org.freedesktop.Application.Activate` on the desktop id; anything
     /// that does not answer it starts as before.
     fn activate_running(mut self: Pin<&mut Self>, app: App, foreground_generation: u64) {
         self.as_mut().wake(&app.id);
+        // The window it maps in answer comes in front, as a launch's would:
+        // without an activation token it would map in the background (a
+        // GTK app playing on with its window closed never showed again).
+        self.as_mut()
+            .rust_mut()
+            .expected_windows
+            .insert(app.id.clone(), Instant::now() + EXPECT_WINDOW);
+        log::warn(
+            "tasks",
+            format_args!("{}: running, asked for a window", app.id),
+        );
         let qt = self.qt_thread();
         io::spawn(async move {
             let activated = dbus::activate(&app.id).await;
@@ -587,7 +737,12 @@ impl Tasks {
                     return;
                 }
                 obj.as_mut().open(&app, false);
-                obj.as_mut().show(&app, "native", -1);
+                // GTK answers Activate after its window has mapped; the
+                // splash shown then took that window off the screen.
+                match obj.task(&app.id).filter(|t| t.surface_id >= 0).cloned() {
+                    Some(task) => obj.as_mut().show(&app, &task.kind, task.surface_id),
+                    None => obj.as_mut().show(&app, "native", -1),
+                }
                 obj.as_mut().rust_mut().launching.remove(&app.id);
                 obj.launched(&app);
             })
@@ -613,6 +768,7 @@ impl Tasks {
             requires_qt: Vec::new(),
             storage_spare,
             wayland_socket: String::new(),
+            bus_dir: String::new(),
             render_node: d.render_node.clone(),
             gpu_webgl: d.gpu_webgl,
             thumbnails: d.thumbnails.clone(),
@@ -639,17 +795,53 @@ impl Tasks {
         path.exists().then(|| path.to_string_lossy().into_owned())
     }
 
+    /// The bus proxy for `app_id` in sandbox `instance`, listening.
+    pub(super) fn start_bus_proxy(
+        mut self: Pin<&mut Self>,
+        app_id: &str,
+        permissions: &[String],
+        instance: &str,
+    ) -> std::io::Result<()> {
+        let names = marathon_apps::apps::find(app_id)
+            .filter(|a| a.is_system)
+            .map(|a| a.dbus);
+        let policy = bus_proxy::Policy {
+            app_id,
+            permissions,
+            names: names.as_ref(),
+        };
+        let proxy = bus_proxy::start(&policy, instance)?;
+        let mut rust = self.as_mut().rust_mut();
+        let proxies = rust.bus_proxies.entry(instance.to_owned()).or_default();
+        for spare in proxies.iter_mut() {
+            spare.adopt(app_id);
+        }
+        proxies.push(proxy);
+        Ok(())
+    }
+
+    /// A sandbox ended, or never started: its Wayland socket and its bus
+    /// proxy go.
+    pub(super) fn close_sandbox(mut self: Pin<&mut Self>, instance: &str) {
+        self.as_mut().sandbox_socket_closed(&q(instance));
+        self.as_mut().rust_mut().bus_proxies.remove(instance);
+        bus_proxy::remove(instance);
+    }
+
     fn launch_marathon(mut self: Pin<&mut Self>, app: &App, foreground_generation: u64) -> bool {
         if !self.background_launches.contains(&app.id) {
             self.as_mut().open(app, false);
             self.as_mut().show(app, &app.kind, -1);
         }
         let mut runner = self.runner(&app.id, &app.permissions, false);
-        let webengine = sandbox::uses_webengine(&runner);
+        let webengine = sandbox::uses_webengine(&runner) || sandbox::uses_webkit(&runner);
+        let camera = sandbox::uses_camera(&runner);
         let mut env = sandbox::environment(&runner);
         // A spare can write every app's data: it takes only Marathon's own,
-        // and not WebEngine's, whose environment is per app.
-        if !sandbox::is_user_installed(&app.id) && !webengine {
+        // and not a web engine app's, the camera's or a terminal's, whose
+        // confinement, environment or home is per app.
+        let terminal = app.permissions.iter().any(|p| p == "terminal");
+        if !sandbox::is_user_installed(&app.id) && !webengine && !camera && !terminal {
             let storage = app.permissions.iter().any(|p| p == "storage");
             let launch = Launch {
                 app_id: app.id.clone(),
@@ -660,7 +852,10 @@ impl Tasks {
                 foreground_generation,
                 ..Launch::default()
             };
-            if self.as_mut().adopt_spare(storage, launch, &env) {
+            if self
+                .as_mut()
+                .adopt_spare(storage, launch, &app.permissions, &env)
+            {
                 let qt = self.qt_thread();
                 let id = app.id.clone();
                 later(qt, LAUNCH_HOLD, move |mut obj| {
@@ -684,6 +879,18 @@ impl Tasks {
                 self.app_launch_failed(&q(&app.id), &q(&app.name), &q("No sandbox Wayland socket"));
                 return false;
             }
+            // No proxy, no launch: the app never gets the unfiltered bus.
+            if let Err(e) = self
+                .as_mut()
+                .start_bus_proxy(&app.id, &app.permissions, &instance)
+            {
+                log::warn("tasks", format_args!("no bus proxy for {}: {e}", app.id));
+                self.as_mut().close_sandbox(&instance);
+                self.as_mut().rust_mut().launching.remove(&app.id);
+                self.app_launch_failed(&q(&app.id), &q(&app.name), &q("No bus proxy"));
+                return false;
+            }
+            runner.bus_dir = bus_proxy::dir(&instance).to_string_lossy().into_owned();
         }
         let mut command = sandbox::command_line(&sandbox::argv(&runner, &pool::runner_path()));
         if let Some((route, params)) = self.as_mut().take_route() {
@@ -767,9 +974,11 @@ impl Tasks {
         let Some(launch) = self.as_mut().rust_mut().active_by_pid.remove(&pid) else {
             return;
         };
+        if launch.command.starts_with(app_ids::LAUNCHER) {
+            self.as_mut().refresh_android_starting();
+        }
         if !launch.sandbox_instance.is_empty() {
-            self.as_mut()
-                .sandbox_socket_closed(&q(&launch.sandbox_instance));
+            self.as_mut().close_sandbox(&launch.sandbox_instance);
         }
         // The app's pid may be the sandbox's inner runner (matched by its
         // window), which died with the sandbox.
@@ -796,6 +1005,10 @@ impl Tasks {
                 }
             });
         }
+        // The app runs on in a newer launch, whose card this exit is not.
+        if replacement_active {
+            return;
+        }
         // Exited before any window: a launcher, unless no window comes.
         if !self.windows.contains_key(&launch.app_id) && self.task(&launch.app_id).is_none() {
             let app_id = launch.app_id.clone();
@@ -810,7 +1023,10 @@ impl Tasks {
                     .is_some_and(|l| l.pid == pid)
                 {
                     obj.as_mut().rust_mut().exited_launches.remove(&app_id);
-                    obj.finish_exit(&app_id);
+                    // Closed from the switcher and opened again meanwhile.
+                    if !obj.active_by_pid.values().any(|l| l.app_id == app_id) {
+                        obj.finish_exit(&app_id);
+                    }
                 }
             });
             return;
@@ -846,6 +1062,12 @@ impl Tasks {
         let Some(app) = self.resolve(app_id) else {
             return false;
         };
+        // Refused, Android gives up on the launch: it shows once the phone
+        // is unlocked instead.
+        if self.locked {
+            self.as_mut().rust_mut().locked_handoff = Some(app_id.to_owned());
+            return true;
+        }
         let generation = self.as_mut().claim_foreground(app_id);
         let handoff = AndroidHandoff {
             deadline: Instant::now() + ANDROID_HANDOFF_GRACE,
@@ -916,6 +1138,8 @@ impl Tasks {
             .entry(app_id.to_owned())
             .or_default()
             .push(surface_id);
+        // Its window came, by whichever path: the launch is over.
+        rust.launching.remove(app_id);
     }
 
     /// Files the window under its launch and shows it only while that launch
@@ -955,6 +1179,7 @@ impl Tasks {
             && !self
                 .foreground_launches
                 .owns_foreground(launch.foreground_generation)
+            && !self.waits_in_front(&launch.app_id)
         {
             return false;
         }
@@ -968,8 +1193,32 @@ impl Tasks {
         true
     }
 
+    /// The app's window is open in front, waiting for this window: its
+    /// splash, or its error after a slow start (Android's window 1 s after
+    /// "didn't respond" was mapped with no view, and never showed).
+    fn waits_in_front(&self, app_id: &str) -> bool {
+        !app_id.is_empty() && self.app_window_open && !self.locked && self.current_app_id == app_id
+    }
+
     /// Android's own rule for an activity in front: in answer to the
     /// user's input on the app in front.
+    /// An Android window that replaces the Android app in front was opened
+    /// by it (a picker, a settings panel, another app): as in Android's task
+    /// stack, it returns there when it closes.
+    fn note_android_caller(mut self: Pin<&mut Self>, app_id: &str) {
+        let front = self.current_app_id.clone();
+        if self.app_window_open
+            && front != app_id
+            && front.starts_with(app_ids::ANDROID)
+            && app_id.starts_with(app_ids::ANDROID)
+        {
+            self.as_mut()
+                .rust_mut()
+                .callers
+                .insert(app_id.to_owned(), front);
+        }
+    }
+
     fn take_front(
         mut self: Pin<&mut Self>,
         app_id: &str,
@@ -977,6 +1226,7 @@ impl Tasks {
         icon: &str,
         surface_id: i32,
     ) -> bool {
+        self.as_mut().note_android_caller(app_id);
         let handoff_active = self
             .android_handoffs
             .get(app_id)
@@ -1005,9 +1255,15 @@ impl Tasks {
         surface_id: i32,
         recent_input: bool,
     ) -> bool {
+        self.as_mut().refill_after_map();
         let (sandboxed, title) = (sandbox_app_id.to_string(), title.to_string());
         let xdg = if sandboxed.is_empty() {
-            xdg_app_id.to_string()
+            let id = xdg_app_id.to_string();
+            if apps::get(&id).is_none() {
+                crate::desktop::by_wm_class(&id).unwrap_or(id)
+            } else {
+                id
+            }
         } else {
             sandboxed.clone()
         };
@@ -1034,6 +1290,7 @@ impl Tasks {
             .android_handoffs
             .get(&xdg)
             .is_some_and(|handoff| handoff.active(Instant::now(), &self.foreground_launches));
+        front_input |= self.waits_in_front(&xdg);
         if pid > 0 {
             if let Some(launch) = self.active_by_pid.get(&pid).cloned() {
                 if self.background_launches.contains(&launch.app_id) || launch.kind == "native" {
@@ -1160,8 +1417,7 @@ impl Tasks {
         let left: Vec<i32> = self
             .windows
             .get(&app_id)
-            .map(|w| w.iter().copied().filter(|s| *s != surface_id).collect())
-            .unwrap_or_default();
+            .map_or_default(|w| w.iter().copied().filter(|s| *s != surface_id).collect());
         let task_surface = self.task(&app_id).map(|t| t.surface_id);
         if let Some(&newest) = left.last() {
             self.as_mut()
@@ -1175,18 +1431,27 @@ impl Tasks {
         }
         self.as_mut().rust_mut().windows.remove(&app_id);
         if task_surface.is_none_or(|s| s == surface_id) {
+            // Back on an Android app's first screen finishes its task, and
+            // Android takes its window: the app closed, even within a launch's
+            // handoff, which otherwise waits for Android to re-create it.
+            let backed_out = self
+                .backed_out
+                .get(&app_id)
+                .is_some_and(|at| at.elapsed() < BACK_CLOSES);
             let grace = self
                 .android_handoffs
                 .get(&app_id)
-                .filter(|handoff| handoff.active(Instant::now(), &self.foreground_launches))
+                .filter(|handoff| {
+                    !backed_out && handoff.active(Instant::now(), &self.foreground_launches)
+                })
                 .map_or(WINDOW_GRACE, |handoff| {
                     handoff.deadline.saturating_duration_since(Instant::now())
                 });
             later(self.qt_thread(), grace, move |mut obj| {
-                if obj
-                    .android_handoffs
-                    .get(&app_id)
-                    .is_some_and(|handoff| handoff.active(Instant::now(), &obj.foreground_launches))
+                if !backed_out
+                    && obj.android_handoffs.get(&app_id).is_some_and(|handoff| {
+                        handoff.active(Instant::now(), &obj.foreground_launches)
+                    })
                 {
                     return;
                 }
@@ -1226,6 +1491,7 @@ impl Tasks {
             return;
         }
         let Some(task) = task else { return };
+        self.as_mut().note_android_caller(&task.app_id);
         self.as_mut()
             .open_app_requested(&q(&task.app_id), &q(&task.title), &q(&task.icon), false);
         self.show_requested(
@@ -1253,8 +1519,7 @@ impl Tasks {
                 .pid_to_app
                 .iter()
                 .find(|(p, _)| descends_from(pid, **p))
-                .map(|(_, a)| a.clone())
-                .unwrap_or_default();
+                .map_or_default(|(_, a)| a.clone());
         }
         if app_id.is_empty() {
             log::warn(
@@ -1274,9 +1539,48 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{
-        discard_app_windows, is_android_app_id, is_foreground_flatpak_run, AndroidHandoff,
-        ForegroundLaunches,
+        android_launcher_runs, discard_app_windows, electron_base, flatpak_exec, is_android_app_id,
+        is_foreground_flatpak_run, AndroidHandoff, ForegroundLaunches,
     };
+
+    #[test]
+    fn android_starts_while_its_launcher_runs() {
+        let launcher = "/usr/libexec/deckard-launch app launch org.fdroid.fdroid".to_owned();
+        let native = "/usr/bin/marathon-calculator".to_owned();
+        assert!(android_launcher_runs([&native, &launcher].into_iter()));
+        assert!(!android_launcher_runs([&native].into_iter()));
+        assert!(!android_launcher_runs(std::iter::empty()));
+    }
+
+    #[test]
+    fn a_flatpak_runs_without_the_accessibility_bus() {
+        let exec =
+            "flatpak run --branch=stable --arch=aarch64 --command=Telegram org.telegram.desktop";
+        let themed = flatpak_exec(exec, true, false);
+        assert!(themed.starts_with(
+            "flatpak run --no-a11y-bus --unset-env=GBM_BACKENDS_PATH --branch=stable"
+        ));
+        let unthemed = flatpak_exec(exec, false, false);
+        assert!(unthemed
+            .starts_with("flatpak run --no-a11y-bus --unset-env=GBM_BACKENDS_PATH --nofilesystem"));
+        assert!(unthemed.ends_with("--command=Telegram org.telegram.desktop"));
+        assert!(is_foreground_flatpak_run(&themed) && is_foreground_flatpak_run(&unthemed));
+    }
+
+    #[test]
+    fn an_electron_flatpak_is_told_a_desktop_chromium_keeps_keys_on() {
+        let signal = "[Application]\nname=org.signal.Signal\nruntime=org.freedesktop.Platform/aarch64/26.08\nbase=app/org.electronjs.Electron2.BaseApp/aarch64/26.08\ncommand=signal-desktop\n";
+        let shortwave = "[Application]\nname=de.haeckerfelix.Shortwave\nruntime=org.gnome.Platform/aarch64/51\n";
+        assert!(electron_base(signal) && !electron_base(shortwave));
+        let exec = "flatpak run --command=signal-desktop org.signal.Signal";
+        let run = flatpak_exec(exec, true, true);
+        assert!(run.starts_with(
+            "flatpak run --no-a11y-bus --unset-env=GBM_BACKENDS_PATH \
+             --env=XDG_CURRENT_DESKTOP=marathon:GNOME \
+             --env=SIGNAL_PASSWORD_STORE=gnome-libsecret --command"
+        ));
+        assert!(is_foreground_flatpak_run(&run));
+    }
 
     #[test]
     fn stopped_android_session_discards_only_its_old_surfaces() {

@@ -288,18 +288,102 @@ if(TARGET Qt6::WaylandCompositor AND WAYLAND_CLIENT_FOUND AND WAYLAND_SCANNER AN
         COMMAND ${WAYLAND_SCANNER} client-header ${_text_input_xml} ${_text_input_gen}/text-input-unstable-v3-client.h
         COMMAND ${WAYLAND_SCANNER} private-code ${_text_input_xml} ${_text_input_gen}/text-input-unstable-v3.c
         DEPENDS ${_text_input_xml})
+    set_source_files_properties(../../shell/src/managers/marathoninputcontext.cpp PROPERTIES
+        COMPILE_DEFINITIONS QT_STATICPLUGIN)
     add_executable(test_shell_textinputreplace
         test_textinputreplace.cpp
         ../../shell/src/services/inputcontext.cpp
+        ../../shell/src/managers/marathoninputcontext.cpp
         ${_text_input_gen}/text-input-unstable-v3-client.h
         ${_text_input_gen}/text-input-unstable-v3.c
     )
     target_link_libraries(test_shell_textinputreplace
-        Qt6::Test Qt6::Quick Qt6::WaylandCompositor ${WAYLAND_CLIENT_LIBRARIES})
+        Qt6::Test Qt6::Quick Qt6::GuiPrivate Qt6::WaylandCompositor ${WAYLAND_CLIENT_LIBRARIES})
     target_include_directories(test_shell_textinputreplace PRIVATE
         ${CMAKE_SOURCE_DIR}/shell/src ${_text_input_gen} ${WAYLAND_CLIENT_INCLUDE_DIRS})
     add_test(NAME Shell_TextInputReplace COMMAND test_shell_textinputreplace)
     set_tests_properties(Shell_TextInputReplace PROPERTIES ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+endif()
+
+# A Qt app's text input goes off when focus leaves its field, so the
+# trackpad scrolls it instead of moving a caret
+if(TARGET Qt6::WaylandCompositor)
+    add_executable(test_shell_textinputfocus test_textinputfocus.cpp)
+    target_link_libraries(test_shell_textinputfocus
+        Qt6::Test Qt6::Quick Qt6::Qml Qt6::WaylandCompositor)
+    target_include_directories(test_shell_textinputfocus PRIVATE ${CMAKE_SOURCE_DIR}/shell/src)
+    add_test(NAME Shell_TextInputFocus COMMAND test_shell_textinputfocus)
+    set_tests_properties(Shell_TextInputFocus PROPERTIES ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+endif()
+
+# Copy and paste between apps, Android and the shell through the compositor
+if(TARGET Qt6::WaylandCompositorPrivate AND WAYLAND_CLIENT_FOUND)
+    add_executable(test_shell_sharedclipboard
+        test_sharedclipboard.cpp
+        ../../shell/src/wayland/sharedclipboard.cpp
+    )
+    target_link_libraries(test_shell_sharedclipboard
+        Qt6::Test Qt6::Quick Qt6::Qml Qt6::WaylandCompositor Qt6::WaylandCompositorPrivate
+        ${WAYLAND_CLIENT_LIBRARIES})
+    target_include_directories(test_shell_sharedclipboard PRIVATE ${CMAKE_SOURCE_DIR}/shell
+        ${WAYLAND_CLIENT_INCLUDE_DIRS})
+    add_test(NAME Shell_SharedClipboard COMMAND test_shell_sharedclipboard)
+    set_tests_properties(Shell_SharedClipboard PROPERTIES ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+endif()
+
+# The Q25's Sym key is Ctrl for copy, paste, cut, select all and undo
+if(TARGET Qt6::WaylandCompositorPrivate)
+    find_package(Qt6 COMPONENTS GuiPrivate QUIET)
+    add_executable(test_shell_symcontrol
+        test_symcontrol.cpp
+        ../../shell/src/wayland/symcontrol.cpp
+        ../../shell/src/wayland/keyboardmodifiers.cpp
+        ../../shell/src/wayland/sharedclipboard.cpp
+    )
+    target_link_libraries(test_shell_symcontrol
+        Qt6::Test Qt6::Quick Qt6::Qml Qt6::GuiPrivate
+        Qt6::WaylandCompositor Qt6::WaylandCompositorPrivate)
+    target_include_directories(test_shell_symcontrol PRIVATE ${CMAKE_SOURCE_DIR}/shell)
+    target_compile_definitions(test_shell_symcontrol PRIVATE
+        Q25_XKB_SYMBOLS="${CMAKE_SOURCE_DIR}/packaging/packages/device-zinwa-q25-marathon/q25.xkb-symbols")
+    add_test(NAME Shell_SymControl COMMAND test_shell_symcontrol)
+    set_tests_properties(Shell_SymControl PROPERTIES ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+endif()
+
+# An idle inhibitor holds the screen on only while its surface is shown
+set(_idle_inhibit_xml ${WAYLAND_PROTOCOLS_DIR}/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml)
+if(TARGET Qt6::WaylandCompositor AND WAYLAND_CLIENT_FOUND AND WAYLAND_SCANNER AND EXISTS ${_idle_inhibit_xml})
+    set(_idle_inhibit_gen ${CMAKE_CURRENT_BINARY_DIR}/idle-inhibit)
+    file(MAKE_DIRECTORY ${_idle_inhibit_gen})
+    add_custom_command(
+        OUTPUT ${_idle_inhibit_gen}/idle-inhibit-unstable-v1-client.h
+               ${_idle_inhibit_gen}/idle-inhibit-unstable-v1.c
+        COMMAND ${WAYLAND_SCANNER} client-header ${_idle_inhibit_xml} ${_idle_inhibit_gen}/idle-inhibit-unstable-v1-client.h
+        COMMAND ${WAYLAND_SCANNER} private-code ${_idle_inhibit_xml} ${_idle_inhibit_gen}/idle-inhibit-unstable-v1.c
+        DEPENDS ${_idle_inhibit_xml})
+    add_executable(test_shell_idleinhibit
+        test_idleinhibit.cpp
+        ../../shell/src/components/windowtextureitem.cpp
+        ${_idle_inhibit_gen}/idle-inhibit-unstable-v1-client.h
+        ${_idle_inhibit_gen}/idle-inhibit-unstable-v1.c
+    )
+    qt_add_resources(test_shell_idleinhibit "test_shell_idleinhibit_shaders"
+        PREFIX "/marathon/shaders"
+        BASE "${CMAKE_SOURCE_DIR}/shell/shaders"
+        FILES
+            ${CMAKE_SOURCE_DIR}/shell/shaders/windowcorner.vert.qsb
+            ${CMAKE_SOURCE_DIR}/shell/shaders/windowcorner.frag.qsb
+    )
+    target_link_libraries(test_shell_idleinhibit
+        Qt6::Test Qt6::Quick Qt6::WaylandCompositor ${WAYLAND_CLIENT_LIBRARIES})
+    target_include_directories(test_shell_idleinhibit PRIVATE
+        ${CMAKE_SOURCE_DIR}/shell ${_idle_inhibit_gen} ${WAYLAND_CLIENT_INCLUDE_DIRS})
+    add_test(NAME Shell_IdleInhibit COMMAND test_shell_idleinhibit)
+    set_tests_properties(Shell_IdleInhibit PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
 

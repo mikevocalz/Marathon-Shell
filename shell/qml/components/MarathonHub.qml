@@ -7,6 +7,7 @@ import Sailfish.Silica 1.0 as Silica
 import Marathon.Silica 1.0 as Silica
 import "../core/Agenda.js" as Agenda
 import "../core/Clock.js" as Clock
+import "../ui/PhosphorGlyphs.js" as Phosphor
 
 // The Hub: today's date and calendar agenda,
 // then the notifications by day, on the lightly frosted ambience. Like
@@ -15,6 +16,10 @@ Rectangle {
     id: hub
 
     property bool isInPeekMode: false
+    // Peeking over the screen, what it frosts, bottom to top; empty, the ambience.
+    property var backdrops: []
+    // As a page, it frosts only while on screen.
+    property bool frostShown: true
     property var agenda: []
     // An app id narrows the list to that app; "" shows everything.
     property string filterApp: ""
@@ -121,6 +126,17 @@ Rectangle {
             value: hub.filterApp
             enabled: hub.filterApp !== ""
         }
+        // Newest first; the same second, the later one first.
+        sorters: [
+            RoleSorter {
+                roleName: "timestamp"
+                sortOrder: Qt.DescendingOrder
+            },
+            RoleSorter {
+                roleName: "id"
+                sortOrder: Qt.DescendingOrder
+            }
+        ]
     }
 
     // clickNotification opens the sender's app, if one is installed.
@@ -133,16 +149,30 @@ Rectangle {
 
     signal closed
 
-    // The blurred ambience, opaque even over an app.
+    // The screen it peeks over, frosted live, or the ambience.
     color: "transparent"
 
-    // The window's size, not the hub's: the peek animates the hub's width,
+    // Over the whole scene, sampled where the Hub lies, so it stays put
+    // while the peek slides and widens the Hub.
+    FrostedBackdrop {
+        id: frost
+
+        anchors.fill: parent
+        visible: supported && hub.backdrops.length > 0 && hub.frostShown
+        sources: hub.backdrops
+        region: Qt.rect(0, 0, ambience.width, ambience.height)
+        light: AmbienceService.light
+        tone: ambience.tone
+    }
+
+    // The scene's size, not the hub's: the peek animates the hub's width,
     // and each new size would reload the blurred wallpaper mid-animation.
     KeelAmbienceBackground {
         id: ambience
 
-        width: hub.Window.width
-        height: hub.Window.height
+        visible: !frost.visible
+        width: hub.Window.contentItem ? hub.Window.contentItem.width : 0
+        height: hub.Window.contentItem ? hub.Window.contentItem.height : 0
         wallpaper: AmbienceService.wallpaperUrl
         toneOpacity: 0.4
         light: AmbienceService.light
@@ -187,13 +217,13 @@ Rectangle {
         displaced: Transition {
             NumberAnimation {
                 property: "y"
-                duration: MMotion.moderate
+                duration: MMotion.ms(MMotion.moderate)
                 easing.type: Easing.OutCubic
             }
             NumberAnimation {
                 property: "opacity"
                 to: 1
-                duration: MMotion.moderate
+                duration: MMotion.ms(MMotion.moderate)
                 easing.type: Easing.OutCubic
             }
         }
@@ -206,6 +236,8 @@ Rectangle {
         }
 
         Silica.PullDownMenu {
+            // The status bar is drawn over the Hub's top.
+            topInset: Constants.statusBarHeight
             visible: list.count > 0
 
             Silica.MenuItem {
@@ -290,7 +322,7 @@ Rectangle {
                 height: Silica.Theme.itemSizeExtraSmall
                 contentWidth: chips.width
                 flickableDirection: Flickable.HorizontalFlick
-                boundsBehavior: Flickable.StopAtBounds
+                boundsBehavior: Flickable.DragAndOvershootBounds
                 clip: true
                 visible: hub.sources.length > 1
 
@@ -304,16 +336,21 @@ Rectangle {
                         onClicked: hub.filterApp = ""
                     }
 
+                    // By count: a new count or name updates the chips, where a
+                    // new array would make every one again on each notification.
                     Repeater {
-                        model: hub.sources
+                        objectName: "hubChips"
+                        model: hub.sources.length
 
                         Silica.FilterChip {
-                            required property var modelData
+                            required property int index
+                            // Gone a moment before the chip is, as an app leaves.
+                            readonly property var source: hub.sources[index]
 
-                            text: modelData.unread > 0 ? modelData.label + " " + modelData.unread : modelData.label
-                            checked: hub.filterApp === modelData.app
+                            text: source?.unread > 0 ? source.label + " " + source.unread : source?.label ?? ""
+                            checked: hub.filterApp === source?.app
                             automaticCheck: false
-                            onClicked: hub.filterApp = checked ? "" : modelData.app
+                            onClicked: hub.filterApp = checked ? "" : source.app
                         }
                     }
                 }
@@ -356,12 +393,16 @@ Rectangle {
             // marked each row with its service.
             readonly property bool fromPerson: ["messages", "phone", "call", "email", "mail"].indexOf(appKey) >= 0
             // AppModel.count: look again once the apps have loaded.
-            readonly property string appIcon: fromPerson || AppModel.count === 0 ? "" : (AppModel.findById(appKey).icon || "")
+            // By the id as given: Flatpak ids have capitals (org.gnome.Fractal).
+            readonly property string appIcon: fromPerson || AppModel.count === 0 ? "" : (AppModel.findById(String(appId || "")).icon || "")
 
             unread: !isRead
+            separator: ListView.section === ListView.nextSection
             avatarText: appIcon ? "" : hub.monogramFor(title, appKey)
-            avatarIcon: appKey === "phone" ? "phone" : ""
-            image: icon || appIcon
+            avatarIcon: appKey === "phone" ? "phone" : appKey === "messages" ? "user" : ""
+            // A person keeps their monogram over a theme icon ("mail-unread"),
+            // which draws dark on the disc; only a picture of them replaces it.
+            image: fromPerson && icon !== "" && !icon.startsWith("/") && icon.indexOf(":") < 0 && !Phosphor.Glyphs[icon] ? "" : icon || appIcon
             glyphReplacesMonogram: appKey !== "messages"
             actions: model.actions || []
             actionIcons: !!model.actionIcons
@@ -379,11 +420,17 @@ Rectangle {
         }
     }
 
-    // What scrolls up fades out under the status bar.
+    // What scrolls up fades out under the status bar; on e-paper it goes
+    // under flat paper.
     Rectangle {
         width: parent.width
         height: Constants.statusBarHeight + Silica.Theme.paddingLarge
-        gradient: Gradient {
+        color: MColors.background
+        gradient: MColors.eink ? undefined : topFade
+
+        Gradient {
+            id: topFade
+
             GradientStop {
                 position: 0.6
                 color: Silica.Theme.rgba("black", 0.85)
@@ -400,7 +447,12 @@ Rectangle {
         anchors.bottom: parent.bottom
         width: parent.width
         height: Silica.Theme.itemSizeMedium + Silica.Theme.paddingLarge
-        gradient: Gradient {
+        color: MColors.background
+        gradient: MColors.eink ? undefined : bottomFade
+
+        Gradient {
+            id: bottomFade
+
             GradientStop {
                 position: 0.0
                 color: "transparent"
@@ -442,7 +494,8 @@ Rectangle {
     }
 
     function monogramFor(name, appId) {
-        if (appId === "phone" || appId === "call")
+        // A bare number has no initials: the person glyph, as phones show it.
+        if (appId === "phone" || appId === "call" || /^[+\d\s().#*-]+$/.test(name || ""))
             return "";
         const parts = (name || "").split(/\s+/).map(p => hub.initialsOf(p)).filter(p => p.length > 0);
         if (parts.length === 0)
@@ -462,7 +515,8 @@ Rectangle {
     function sourceLabel(rawAppId, senderName) {
         const raw = String(rawAppId || "");
         const desktop = raw.replace(/\.desktop$/, "");
-        const candidates = [desktop, desktop.replace(/^waydroid\./, "deckard."), "deckard." + desktop];
+        // An id can itself end in .desktop (org.telegram.desktop).
+        const candidates = [raw, desktop, desktop.replace(/^waydroid\./, "deckard."), "deckard." + desktop];
         if (AppModel.count > 0) {
             for (const id of candidates) {
                 const name = AppModel.findById(id).name;

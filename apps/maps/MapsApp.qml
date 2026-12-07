@@ -77,10 +77,17 @@ ApplicationWindow {
     readonly property bool arrived: routingMode === "active" && currentManeuverIndex === maneuvers.length - 1
 
     property var location: typeof Location !== "undefined" ? Location : null
+    property var sensors: typeof Sensors !== "undefined" ? Sensors : null
     property var permissions: typeof Permissions !== "undefined" ? Permissions : null
     property var lifecycle: typeof Lifecycle !== "undefined" ? Lifecycle : null
     property bool hasLocationPermission: permissions !== null && permissions.hasPermission(appId, "location")
     property var _pendingLocation: null
+    // Exact fixes run GNSS: hold them only while Maps is in front or navigating.
+    property bool _locating: false
+    readonly property bool _holdsLocation: _locating && (Qt.application.state === Qt.ApplicationActive || routingMode === "active")
+    // The heading shows only on a map in front.
+    readonly property bool _wantsCompass: _holdsLocation && Qt.application.state === Qt.ApplicationActive && sensors !== null && sensors.compassAvailable
+    readonly property bool compassNeedsCalibration: _wantsCompass && !sensors.compassCalibrated
     property int _navTask: 0
     // How long a finished route stays up before navigation ends itself.
     property int arrivalLinger: 60000
@@ -201,6 +208,12 @@ ApplicationWindow {
         permissions.requestPermission(appId, "location");
     }
 
+    function startLocating() {
+        if (_holdsLocation && location)
+            location.start();
+        _locating = true;
+    }
+
     function locateMe() {
         requireLocation(() => {
             if (fixValid) {
@@ -208,8 +221,7 @@ ApplicationWindow {
                 return;
             }
             Notices.show(qsTr("Finding your location. If it doesn't appear, check that location is turned on."));
-            if (location)
-                location.start();
+            root.startLocating();
         });
     }
 
@@ -240,8 +252,7 @@ ApplicationWindow {
                 routeFrom(fix.lat, fix.lon);
                 return;
             }
-            if (location)
-                location.start();
+            root.startLocating();
             _askForStart();
         });
     }
@@ -406,6 +417,18 @@ ApplicationWindow {
     }
 
     appId: "maps"
+    on_WantsCompassChanged: {
+        if (sensors)
+            sensors.compassWanted = _wantsCompass;
+    }
+    on_HoldsLocationChanged: {
+        if (!location)
+            return;
+        if (_holdsLocation)
+            location.start();
+        else
+            location.stop();
+    }
     onRoutingModeChanged: {
         if (!lifecycle)
             return;
@@ -426,8 +449,7 @@ ApplicationWindow {
             if (grantedAppId !== root.appId || permission !== "location")
                 return;
             root.hasLocationPermission = true;
-            if (root.location)
-                root.location.start();
+            root.startLocating();
             const callback = root._pendingLocation;
             root._pendingLocation = null;
             if (callback)
@@ -483,6 +505,14 @@ ApplicationWindow {
             root._searchGeneration++;
             root.searching = false;
             root.searchError = qsTr("The search service didn't answer. Check your internet connection and try again.");
+        }
+    }
+
+    Connections {
+        target: root.sensors
+
+        function onCompassChanged() {
+            root.mapCall("setUserHeading", root.sensors.compassCalibrated ? root.sensors.heading : -1);
         }
     }
 

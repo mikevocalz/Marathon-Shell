@@ -109,7 +109,7 @@ Page {
                 text: Updates.releaseNotes
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
-                color: Theme.highlightColor
+                color: Theme.secondaryColor
             }
             Label {
                 objectName: "hintLabel"
@@ -120,7 +120,7 @@ Page {
                 text: page.hintText()
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
-                color: Theme.secondaryHighlightColor
+                color: Theme.secondaryColor
             }
             ProgressBar {
                 objectName: "downloadProgress"
@@ -173,6 +173,15 @@ Page {
                 checked: Updates.autoUpdate
                 onClicked: Updates.autoUpdate = !checked
             }
+            TextSwitch {
+                objectName: "developerUpdatesSwitch"
+                visible: page.updateState !== "unsupported"
+                text: qsTr("Developer updates")
+                description: qsTr("Gets test builds before everyone else. They are less tested and may have bugs.")
+                automaticCheck: false
+                checked: Updates.developerUpdates
+                onClicked: Updates.developerUpdates = !checked
+            }
             DetailItem {
                 objectName: "osVersion"
                 label: qsTr("Marathon OS")
@@ -202,7 +211,7 @@ Page {
                 text: Updates.currentReleaseNotes
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
-                color: Theme.highlightColor
+                color: Theme.secondaryColor
             }
             Label {
                 x: Theme.horizontalPageMargin
@@ -211,7 +220,7 @@ Page {
                 visible: page.updateState !== "unsupported"
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
-                color: Theme.secondaryHighlightColor
+                color: Theme.secondaryColor
                 text: qsTr("Updates are signed and checked every 6 hours. They download only on Wi-Fi, with the battery at 30% or more or on charge.")
             }
         }

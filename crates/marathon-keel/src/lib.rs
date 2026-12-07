@@ -35,6 +35,8 @@ struct State {
     active: bool,
     cover_status: i32,
     content_orientation: i32,
+    /// The cover's action strip: (count, height in cover pixels).
+    cover_action_strip: (i32, i32),
     peers: Vec<zbus::Connection>,
 }
 
@@ -50,10 +52,9 @@ pub struct Host {
 }
 
 impl Host {
-    /// Listens in `runtime_dir` and follows the shell's ambience, read once
-    /// first (up to a second) so the environment carries it. `on_activate`
-    /// runs when the app asks to come forward; `on_ambience` when the
-    /// environment changes.
+    /// Listens in `runtime_dir`. `on_activate` runs when the app asks to
+    /// come forward; `on_ambience` when the environment changes, once
+    /// [`Self::follow_ambience`] has been called.
     pub fn start(
         runtime_dir: &Path,
         dpi: i32,
@@ -70,11 +71,6 @@ impl Host {
             on_activate,
             on_ambience,
         };
-        if let Some(ambience) =
-            async_io::block_on(io::timeout(Duration::from_secs(1), read_ambience())).flatten()
-        {
-            host.lock().ambience = ambience;
-        }
         let accepting = host.clone();
         io::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
@@ -96,13 +92,29 @@ impl Host {
                 });
             }
         });
-        let following = host.clone();
+        Ok(host)
+    }
+
+    /// Reads the shell's ambience, waiting at most `within`, so that the
+    /// environment of an app started next carries it and the app's first
+    /// frame has its colours.
+    pub fn read_ambience_now(&self, within: Duration) {
+        if let Some(Some(ambience)) =
+            futures_lite::future::block_on(io::call_within(within, read_ambience()))
+        {
+            self.set_ambience(ambience);
+        }
+    }
+
+    /// Reads the shell's ambience and follows its changes. A pool spare
+    /// calls it once adopted: until then its bus reaches only dconf.
+    pub fn follow_ambience(&self) {
+        let following = self.clone();
         io::spawn(async move {
-            if let Err(e) = following.follow_ambience().await {
+            if let Err(e) = following.follow().await {
                 log::warn("keel", format_args!("cannot follow the ambience: {e}"));
             }
         });
-        Ok(host)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -175,6 +187,15 @@ impl Host {
         self.emit("CloseRequested", ());
     }
 
+    /// What the app last reported of its cover's action strip.
+    pub fn cover_action_strip(&self) -> (i32, i32) {
+        self.lock().cover_action_strip
+    }
+
+    pub fn request_scroll_to_top(&self) {
+        self.emit("ScrollToTopRequested", ());
+    }
+
     fn change<T: Body + zbus::Type>(
         &self,
         apply: impl FnOnce(&mut State) -> bool,
@@ -198,7 +219,7 @@ impl Host {
     }
 
     /// The shell's changes, and a read whenever the shell (re)appears.
-    async fn follow_ambience(&self) -> zbus::Result<()> {
+    async fn follow(&self) -> zbus::Result<()> {
         let bus = io::session_bus().await?;
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
@@ -211,6 +232,10 @@ impl Host {
             .await?
             .receive_name_owner_changed_with_args(&[(0, SHELL)])
             .await?;
+        // Subscribed first, so a change while reading is not lost.
+        if let Some(ambience) = read_ambience().await {
+            self.set_ambience(ambience);
+        }
         let reread = self.clone();
         io::spawn(async move {
             while let Some(change) = owners.next().await {
@@ -295,6 +320,10 @@ impl Shell1 {
 
     fn activate(&self) {
         (self.0.on_activate)();
+    }
+
+    fn set_cover_action_strip(&self, count: i32, height: i32) {
+        self.0.lock().cover_action_strip = (count.max(0), height.max(0));
     }
 
     async fn set_content_orientation(

@@ -24,7 +24,8 @@ mod ffi {
     #[namespace = "marathon::desktop"]
     extern "Rust" {
         /// The apps in these folders' entries; with `phone_only`, those
-        /// that work on a phone.
+        /// that work on a phone. `missingIcon` names an icon file that
+        /// is not there yet.
         fn scan(paths: &QStringList, phone_only: bool) -> QList_QVariant;
         /// One entry, even one kept off the grid; empty if it is no app.
         fn parse(path: &QString) -> QMap_QString_QVariant;
@@ -32,6 +33,8 @@ mod ffi {
         fn phone_apps_path() -> QString;
         /// The command runs a Keel app under `marathon-keel-host`.
         fn is_keel_hosted(command: &QString) -> bool;
+        /// The app lays out for a desktop: an Electron Flatpak.
+        fn lays_out_for_desktop(app_id: &QString) -> bool;
     }
 }
 
@@ -122,6 +125,7 @@ struct App {
     id: String,
     name: String,
     icon: String,
+    missing_icon: Option<String>,
     exec: String,
     flatpak_ref: Option<String>,
     categories: Vec<String>,
@@ -135,6 +139,12 @@ struct App {
 impl App {
     fn is_flatpak(&self) -> bool {
         self.exec.starts_with("FLATPAK:")
+    }
+
+    /// On the grid: with `phone_only`, an app that fits a phone, or a Flatpak,
+    /// which someone installed (from the Store, phone-ready or not).
+    fn listed(&self, phone_only: bool, phone_apps: &HashSet<String>) -> bool {
+        self.shown && (!phone_only || self.is_flatpak() || self.fits_a_phone(phone_apps))
     }
 
     fn fits_a_phone(&self, phone_apps: &HashSet<String>) -> bool {
@@ -178,6 +188,9 @@ impl App {
         if let Some(r) = &self.flatpak_ref {
             map.insert(QString::from("flatpakRef"), text(r));
         }
+        if let Some(icon) = &self.missing_icon {
+            map.insert(QString::from("missingIcon"), text(icon));
+        }
         map
     }
 }
@@ -190,15 +203,69 @@ fn scan(paths: &QStringList, phone_only: bool) -> QList<QVariant> {
     let phone_apps = read_phone_apps(&cached_phone_apps());
     let mut icons = Icons::new();
     scan_apps(&paths, &mut icons)
-        .filter(|app| app.shown && (!phone_only || app.fits_a_phone(&phone_apps)))
+        .filter(|app| app.listed(phone_only, &phone_apps))
         .map(|app| QVariant::from(&app.to_qt()))
         .collect()
 }
 
 pub(crate) fn parse(path: &QString) -> QMap<QMapPair_QString_QVariant> {
-    read_app(Path::new(&path.to_string()), &mut Icons::new())
-        .map(|app| app.to_qt())
-        .unwrap_or_default()
+    read_app(Path::new(&path.to_string()), &mut Icons::new()).map_or_default(|app| app.to_qt())
+}
+
+/// The desktop file for an app id, even one kept off the grid.
+pub(crate) fn find(app_id: &str) -> Option<PathBuf> {
+    let dirs =
+        std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".to_owned());
+    std::iter::once(marathon_rt::dirs::data())
+        .chain(dirs.split(':').map(PathBuf::from))
+        .map(|d| d.join("applications").join(format!("{app_id}.desktop")))
+        .find(|p| p.is_file())
+}
+
+/// The app whose desktop file names `class` as its `StartupWMClass`: an X11
+/// window (through xwayland-satellite) carries its window class as its app
+/// id, VLC's "VLC" for `org.videolan.VLC`.
+pub(crate) fn by_wm_class(class: &str) -> Option<String> {
+    if class.is_empty() {
+        return None;
+    }
+    let dirs =
+        std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".to_owned());
+    std::iter::once(marathon_rt::dirs::data())
+        .chain(dirs.split(':').map(PathBuf::from))
+        .filter_map(|d| std::fs::read_dir(d.join("applications")).ok())
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "desktop"))
+        .find(|p| {
+            std::fs::read_to_string(p)
+                .ok()
+                .and_then(|text| wm_class_of(&text).map(|c| c.eq_ignore_ascii_case(class)))
+                .unwrap_or(false)
+        })
+        .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+}
+
+/// The `StartupWMClass` of a desktop file's main entry.
+fn wm_class_of(text: &str) -> Option<&str> {
+    let mut in_entry = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+        } else if in_entry {
+            if let Some(class) = line.strip_prefix("StartupWMClass=") {
+                return Some(class.trim());
+            }
+        }
+    }
+    None
+}
+
+/// The name and icon of the app `<id>.desktop` describes.
+pub(crate) fn name_and_icon(id: &str) -> Option<(String, String)> {
+    let app = read_app(&find(id)?, &mut Icons::new())?;
+    Some((app.name, app.icon))
 }
 
 fn phone_apps_path() -> QString {
@@ -209,6 +276,11 @@ const KEEL_HOST: &str = "marathon-keel-host ";
 
 pub(crate) fn is_keel_hosted(command: &QString) -> bool {
     command.to_string().starts_with(KEEL_HOST)
+}
+
+fn lays_out_for_desktop(app_id: &QString) -> bool {
+    let id = app_id.to_string();
+    !id.is_empty() && crate::tasks::launch::is_electron_flatpak(&id)
 }
 
 fn scan_apps<'a>(paths: &'a [PathBuf], icons: &'a mut Icons) -> impl Iterator<Item = App> + 'a {
@@ -232,7 +304,7 @@ fn read_app(path: &Path, icons: &mut Icons) -> Option<App> {
     let entry = Entry::parse(fs::read(path).ok()?).ok()?;
     let desktop = entry.section("Desktop Entry")?;
     let get = |key: &str| desktop.attr(key).last().map(String::as_str);
-    let list = |key: &str| get(key).map(split).unwrap_or_default();
+    let list = |key: &str| get(key).map_or_default(split);
     let yes = |key: &str| get(key).is_some_and(|v| v.eq_ignore_ascii_case("true"));
     if get("Type").is_some_and(|t| t != "Application") {
         return None;
@@ -242,8 +314,7 @@ fn read_app(path: &Path, icons: &mut Icons) -> Option<App> {
     let binary = exec
         .split_whitespace()
         .find(|t| !t.starts_with('-'))
-        .map(file_name)
-        .unwrap_or_default();
+        .map_or_default(file_name);
     if X11_ONLY.contains(&binary) {
         return None;
     }
@@ -268,9 +339,13 @@ fn read_app(path: &Path, icons: &mut Icons) -> Option<App> {
             jail.unwrap_or_default()
         );
     }
+    let icon_name = get("Icon").unwrap_or_default();
+    let icon = icons.resolve(icon_name);
     let mut app = App {
         name: get("Name")?.to_owned(),
-        icon: icons.resolve(get("Icon").unwrap_or_default()),
+        missing_icon: (icon_name.starts_with('/') && icon == FALLBACK_ICON)
+            .then(|| icon_name.to_owned()),
+        icon,
         flatpak_ref: get("X-Flatpak").map(str::to_owned),
         categories: list("Categories"),
         keywords: list("Keywords"),
@@ -346,14 +421,6 @@ fn clean_exec(exec: &str) -> Option<String> {
     }
     if cleaned.starts_with("snap run ") || cleaned.starts_with("/snap/bin/") {
         return Some(format!("SNAP:{cleaned}"));
-    }
-    if cleaned.starts_with('/') {
-        let (binary, args) = cleaned.split_once(' ').unwrap_or((&cleaned, ""));
-        return Some(
-            format!("{} {args}", file_name(binary))
-                .trim_end()
-                .to_owned(),
-        );
     }
     Some(cleaned)
 }
@@ -493,6 +560,16 @@ mod tests {
         path
     }
 
+    #[test]
+    fn the_window_class_is_read_from_the_main_entry() {
+        let vlc = "[Desktop Entry]\nName=VLC\nStartupWMClass=VLC\n\n[Desktop Action Play]\nStartupWMClass=other\n";
+        assert_eq!(super::wm_class_of(vlc), Some("VLC"));
+        assert_eq!(
+            super::wm_class_of("[Desktop Action A]\nStartupWMClass=x\n"),
+            None
+        );
+    }
+
     fn app(text: &str) -> Option<App> {
         let dir = tempfile::tempdir().unwrap();
         read_app(&entry(dir.path(), "app.desktop", text), &mut Icons::new())
@@ -557,9 +634,14 @@ mod tests {
             exec_of("my-new-window-app --some-flag").as_deref(),
             Some("my-new-window-app --some-flag")
         );
+        // A path runs as it is: the program may not be on PATH.
         assert_eq!(
             exec_of("/usr/bin/my-program --arg").as_deref(),
-            Some("my-program --arg")
+            Some("/usr/bin/my-program --arg")
+        );
+        assert_eq!(
+            exec_of("/opt/tool/bin/tool %F").as_deref(),
+            Some("/opt/tool/bin/tool")
         );
         assert_eq!(
             exec_of("gapplication launch org.gnome.Calculator").as_deref(),
@@ -647,6 +729,17 @@ mod tests {
             ]
         );
         assert_eq!(scan_apps(&paths, &mut icons).count(), 7);
+        entry(
+            dir.path(),
+            "org.telegram.desktop.desktop",
+            "[Desktop Entry]\nType=Application\nName=Telegram\nExec=flatpak run org.telegram.desktop\nCategories=Chat;\n",
+        );
+        let listed: Vec<String> = scan_apps(&paths, &mut icons)
+            .filter(|a| a.listed(true, &phone))
+            .map(|a| a.id)
+            .collect();
+        assert!(listed.iter().any(|id| id == "org.telegram.desktop"));
+        assert!(!listed.iter().any(|id| id == "desk"));
         assert_eq!(
             read_phone_apps(&dir.path().join("missing.json")),
             HashSet::new()

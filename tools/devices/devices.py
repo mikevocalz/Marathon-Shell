@@ -4,6 +4,8 @@
   devices.py check              validate the manifests against their schemas,
                                 the overlay aports and the shell
   devices.py profile <package>  print the package's device-profile.conf
+  devices.py carrier <target>   print the target's carrier.conf, nothing when
+                                its root does not boot from a userdata carrier
 
 Exit: 0 ok, 1 invalid, 2 could not run.
 """
@@ -21,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = Path("packaging/packages")
 SHELL_KEYS_SRC = Path("crates/marathon-shell-native/src/device.rs")
 SESSION_SRC = PACKAGES / "marathon-shell/marathon-shell-session"
-TUNED_SRC = PACKAGES / "marathon-base-config/tuned-balanced.conf"
+POWER_SRC = Path("crates/marathon-power-profiles/src/main.rs")
 
 
 class Tree:
@@ -51,6 +53,23 @@ class Tree:
         ]
         lines += [f"{key.upper()}={_conf_value(merged[key])}" for key in self.profile_keys if key in merged]
         return "\n".join(lines) + "\n"
+
+    def render_carrier(self, target: str) -> str:
+        found = [(where, d) for where, d in self.devices.items()
+                 if d["build"]["target"] == target and "carrier" in d["boot"]]
+        if not found:
+            return ""
+        if len(found) > 1:
+            raise KeyError(f"{len(found)} manifests give target {target!r} a carrier")
+        where, device = found[0]
+        carrier = device["boot"]["carrier"]
+        return "\n".join([
+            f"# Generated from devices/{where}/device.toml by tools/devices/devices.py.",
+            f"CARRIER_NAME={carrier['name']}",
+            f"CARRIER_DTB={carrier['dtb']}",
+            f"CARRIER_CMDLINE=/usr/lib/kernel-cmdline.d/50-device-{device['id']}.conf",
+            *(["CARRIER_BOOT_BEHIND_PIN=1"] if carrier.get("boot_behind_pin") else []),
+        ]) + "\n"
 
     def by_package(self, package: str) -> str:
         found = [where for where, d in self.devices.items() if d.get("package") == package]
@@ -156,6 +175,8 @@ class Checker:
             return
 
         build = device["build"]
+        if "carrier" in device["boot"] and build.get("bootloader") != "none":
+            self.error(at, "boot.carrier: the image is the root alone, so build.bootloader must be \"none\"")
         for key in ("wrapper", "flash"):
             if key in build and not (self.root / build[key]).is_file():
                 self.error(at, f"build.{key} {build[key]} does not exist")
@@ -272,13 +293,13 @@ class Checker:
         """The schema's profile keys are exactly the keys the shell and its session read."""
         read = set(re.findall(r'"MARATHON_\w+",\s*"([A-Z0-9_]+)"', (self.root / SHELL_KEYS_SRC).read_text()))
         read |= set(re.findall(r"\^\[\[:space:\]\]\*([A-Z0-9_]+)\[\[:space:\]\]\*=", (self.root / SESSION_SRC).read_text()))
-        read |= set(re.findall(r"\$\{([A-Z0-9_]+)\}", (self.root / TUNED_SRC).read_text()))
+        read |= set(re.findall(r'strip_prefix\("([A-Z0-9_]+)="\)', (self.root / POWER_SRC).read_text()))
         declared = {key.upper() for key in tree.profile_keys} | {"DEVICE_ID"}
         for key in sorted(read - declared):
             self.error("devices/device.schema.json", f"profile has no {key.lower()}, which the shell reads as {key}")
         for key in sorted(declared - read):
             self.error("devices/device.schema.json", f"profile key {key.lower()} is read by neither "
-                                                    f"{SHELL_KEYS_SRC}, {SESSION_SRC} nor {TUNED_SRC}")
+                                                    f"{SHELL_KEYS_SRC}, {SESSION_SRC} nor {POWER_SRC}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -287,8 +308,13 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check")
     sub.add_parser("profile").add_argument("package")
+    sub.add_parser("carrier").add_argument("target")
     args = parser.parse_args(argv)
     root = args.root.resolve()
+
+    if args.command == "carrier":
+        sys.stdout.write(Tree(root).render_carrier(args.target))
+        return 0
 
     if args.command == "profile":
         tree = Tree(root)

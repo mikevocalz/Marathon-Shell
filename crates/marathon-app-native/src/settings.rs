@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, QVariant};
+use lofty::prelude::{Accessor as _, TaggedFileExt as _};
 use zbus::{OwnedVariant as OwnedValue, Variant as Value};
 
 use crate::shell::{allowed, relay, Arg, Field, Service, State};
@@ -31,6 +32,13 @@ pub mod qobject {
     extern "RustQt" {
         #[qobject]
         #[qproperty(f64, user_scale_factor, cxx_name = "userScaleFactor", READ, WRITE = set_user_scale_factor, NOTIFY)]
+        #[qproperty(
+            f64,
+            default_user_scale_factor,
+            cxx_name = "defaultUserScaleFactor",
+            READ,
+            NOTIFY
+        )]
         #[qproperty(QString, wallpaper_path, cxx_name = "wallpaperPath", READ, WRITE = set_wallpaper_path, NOTIFY)]
         #[qproperty(QString, device_name, cxx_name = "deviceName", READ, WRITE = set_device_name, NOTIFY)]
         #[qproperty(bool, auto_lock, cxx_name = "autoLock", READ, WRITE = set_auto_lock, NOTIFY)]
@@ -38,6 +46,7 @@ pub mod qobject {
         #[qproperty(bool, show_notification_previews, cxx_name = "showNotificationPreviews", READ, WRITE = set_show_notification_previews, NOTIFY)]
         #[qproperty(QString, time_format, cxx_name = "timeFormat", READ, WRITE = set_time_format, NOTIFY)]
         #[qproperty(QString, date_format, cxx_name = "dateFormat", READ, WRITE = set_date_format, NOTIFY)]
+        #[qproperty(QString, units, READ, WRITE = set_units, NOTIFY)]
         #[qproperty(QString, ringtone, cxx_name = "ringtone", READ, WRITE = set_ringtone, NOTIFY)]
         #[qproperty(QString, notification_sound, cxx_name = "notificationSound", READ, WRITE = set_notification_sound, NOTIFY)]
         #[qproperty(QString, alarm_sound, cxx_name = "alarmSound", READ, WRITE = set_alarm_sound, NOTIFY)]
@@ -55,15 +64,28 @@ pub mod qobject {
         #[qproperty(QString, audio_profile, cxx_name = "audioProfile", READ, WRITE = set_audio_profile, NOTIFY)]
         #[qproperty(i32, screen_timeout, cxx_name = "screenTimeout", READ, WRITE = set_screen_timeout, NOTIFY)]
         #[qproperty(bool, auto_brightness, cxx_name = "autoBrightness", READ, WRITE = set_auto_brightness, NOTIFY)]
+        #[qproperty(bool, nightshade_enabled, cxx_name = "nightshadeEnabled", READ, WRITE = set_nightshade_enabled, NOTIFY)]
+        #[qproperty(i32, nightshade_from, cxx_name = "nightshadeFrom", READ, WRITE = set_nightshade_from, NOTIFY)]
+        #[qproperty(i32, nightshade_to, cxx_name = "nightshadeTo", READ, WRITE = set_nightshade_to, NOTIFY)]
+        #[qproperty(QStringList, nightshade_items, cxx_name = "nightshadeItems", READ, WRITE = set_nightshade_items, NOTIFY)]
+        #[qproperty(QString, nightshade_tint, cxx_name = "nightshadeTint", READ, WRITE = set_nightshade_tint, NOTIFY)]
         #[qproperty(QString, status_bar_clock_position, cxx_name = "statusBarClockPosition", READ, WRITE = set_status_bar_clock_position, NOTIFY)]
         #[qproperty(bool, show_notifications_on_lock_screen, cxx_name = "showNotificationsOnLockScreen", READ, WRITE = set_show_notifications_on_lock_screen, NOTIFY)]
         #[qproperty(bool, filter_mobile_friendly_apps, cxx_name = "filterMobileFriendlyApps", READ, WRITE = set_filter_mobile_friendly_apps, NOTIFY)]
         #[qproperty(QStringList, hidden_apps, cxx_name = "hiddenApps", READ, WRITE = set_hidden_apps, NOTIFY)]
         #[qproperty(QString, app_sort_order, cxx_name = "appSortOrder", READ, WRITE = set_app_sort_order, NOTIFY)]
+        #[qproperty(QString, assist_key_press, cxx_name = "assistKeyPress", READ, WRITE = set_assist_key_press, NOTIFY)]
+        #[qproperty(QString, assist_key_hold, cxx_name = "assistKeyHold", READ, WRITE = set_assist_key_hold, NOTIFY)]
+        #[qproperty(QString, privacy_switch, cxx_name = "privacySwitch", READ, WRITE = set_privacy_switch, NOTIFY)]
+        #[qproperty(QString, trackpad_mode, cxx_name = "trackpadMode", READ, WRITE = set_trackpad_mode, NOTIFY)]
+        #[qproperty(bool, trackpad_natural_scroll, cxx_name = "trackpadNaturalScroll", READ, WRITE = set_trackpad_natural_scroll, NOTIFY)]
+        #[qproperty(bool, show_navigation_bar, cxx_name = "showNavigationBar", READ, WRITE = set_show_navigation_bar, NOTIFY)]
         #[qproperty(i32, app_grid_columns, cxx_name = "appGridColumns", READ, WRITE = set_app_grid_columns, NOTIFY)]
         #[qproperty(bool, search_native_apps, cxx_name = "searchNativeApps", READ, WRITE = set_search_native_apps, NOTIFY)]
+        #[qproperty(bool, nfc_enabled, cxx_name = "nfcEnabled", READ, WRITE = set_nfc_enabled, NOTIFY)]
         #[qproperty(bool, show_notification_badges, cxx_name = "showNotificationBadges", READ, WRITE = set_show_notification_badges, NOTIFY)]
         #[qproperty(QMap_QString_QVariant, app_notification_settings, cxx_name = "appNotificationSettings", READ, WRITE = set_app_notification_settings, NOTIFY)]
+        #[qproperty(QMap_QString_QVariant, speed_keys, cxx_name = "speedKeys", READ, WRITE = set_speed_keys, NOTIFY)]
         #[qproperty(bool, show_frequent_apps, cxx_name = "showFrequentApps", READ, WRITE = set_show_frequent_apps, NOTIFY)]
         #[qproperty(QMap_QString_QVariant, default_apps, cxx_name = "defaultApps", READ, WRITE = set_default_apps, NOTIFY)]
         #[qproperty(bool, first_run_complete, cxx_name = "firstRunComplete", READ, WRITE = set_first_run_complete, NOTIFY)]
@@ -76,6 +98,10 @@ pub mod qobject {
         #[qproperty(bool, keyboard_auto_capitalize, cxx_name = "keyboardAutoCapitalize", READ, WRITE = set_keyboard_auto_capitalize, NOTIFY)]
         #[qproperty(QString, language, READ, WRITE = set_language, NOTIFY)]
         #[qproperty(QList_QVariant, available_languages, cxx_name = "availableLanguages", READ = available_languages, CONSTANT)]
+        #[qproperty(bool, gtk_theming, cxx_name = "gtkTheming", READ, WRITE = set_gtk_theming, NOTIFY)]
+        #[qproperty(bool, kde_theming, cxx_name = "kdeTheming", READ, WRITE = set_kde_theming, NOTIFY)]
+        #[qproperty(bool, android_theming, cxx_name = "androidTheming", READ, WRITE = set_android_theming, NOTIFY)]
+        #[qproperty(QStringList, unthemed_apps, cxx_name = "unthemedApps", READ, WRITE = set_unthemed_apps, NOTIFY)]
         type Settings = super::SettingsRust;
 
         #[qsignal]
@@ -98,6 +124,8 @@ pub mod qobject {
         fn set_time_format(self: Pin<&mut Settings>, value: &QString);
         #[cxx_name = "setDateFormat"]
         fn set_date_format(self: Pin<&mut Settings>, value: &QString);
+        #[cxx_name = "setUnits"]
+        fn set_units(self: Pin<&mut Settings>, value: &QString);
         #[cxx_name = "setRingtone"]
         fn set_ringtone(self: Pin<&mut Settings>, value: &QString);
         #[cxx_name = "setNotificationSound"]
@@ -132,6 +160,16 @@ pub mod qobject {
         fn set_screen_timeout(self: Pin<&mut Settings>, value: i32);
         #[cxx_name = "setAutoBrightness"]
         fn set_auto_brightness(self: Pin<&mut Settings>, value: bool);
+        #[cxx_name = "setNightshadeEnabled"]
+        fn set_nightshade_enabled(self: Pin<&mut Settings>, value: bool);
+        #[cxx_name = "setNightshadeFrom"]
+        fn set_nightshade_from(self: Pin<&mut Settings>, value: i32);
+        #[cxx_name = "setNightshadeTo"]
+        fn set_nightshade_to(self: Pin<&mut Settings>, value: i32);
+        #[cxx_name = "setNightshadeItems"]
+        fn set_nightshade_items(self: Pin<&mut Settings>, value: &QStringList);
+        #[cxx_name = "setNightshadeTint"]
+        fn set_nightshade_tint(self: Pin<&mut Settings>, value: &QString);
         #[cxx_name = "setStatusBarClockPosition"]
         fn set_status_bar_clock_position(self: Pin<&mut Settings>, value: &QString);
         #[cxx_name = "setShowNotificationsOnLockScreen"]
@@ -142,14 +180,30 @@ pub mod qobject {
         fn set_hidden_apps(self: Pin<&mut Settings>, value: &QStringList);
         #[cxx_name = "setAppSortOrder"]
         fn set_app_sort_order(self: Pin<&mut Settings>, value: &QString);
+        #[cxx_name = "setAssistKeyPress"]
+        fn set_assist_key_press(self: Pin<&mut Settings>, value: &QString);
+        #[cxx_name = "setAssistKeyHold"]
+        fn set_assist_key_hold(self: Pin<&mut Settings>, value: &QString);
+        #[cxx_name = "setPrivacySwitch"]
+        fn set_privacy_switch(self: Pin<&mut Settings>, value: &QString);
+        #[cxx_name = "setTrackpadMode"]
+        fn set_trackpad_mode(self: Pin<&mut Settings>, value: &QString);
+        #[cxx_name = "setTrackpadNaturalScroll"]
+        fn set_trackpad_natural_scroll(self: Pin<&mut Settings>, value: bool);
+        #[cxx_name = "setShowNavigationBar"]
+        fn set_show_navigation_bar(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setAppGridColumns"]
         fn set_app_grid_columns(self: Pin<&mut Settings>, value: i32);
         #[cxx_name = "setSearchNativeApps"]
         fn set_search_native_apps(self: Pin<&mut Settings>, value: bool);
+        #[cxx_name = "setNfcEnabled"]
+        fn set_nfc_enabled(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setShowNotificationBadges"]
         fn set_show_notification_badges(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setAppNotificationSettings"]
         fn set_app_notification_settings(self: Pin<&mut Settings>, value: &QMap_QString_QVariant);
+        #[cxx_name = "setSpeedKeys"]
+        fn set_speed_keys(self: Pin<&mut Settings>, value: &QMap_QString_QVariant);
         #[cxx_name = "setShowFrequentApps"]
         fn set_show_frequent_apps(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setDefaultApps"]
@@ -172,6 +226,14 @@ pub mod qobject {
         fn set_keyboard_auto_capitalize(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setLanguage"]
         fn set_language(self: Pin<&mut Settings>, value: &QString);
+        #[cxx_name = "setGtkTheming"]
+        fn set_gtk_theming(self: Pin<&mut Settings>, value: bool);
+        #[cxx_name = "setKdeTheming"]
+        fn set_kde_theming(self: Pin<&mut Settings>, value: bool);
+        #[cxx_name = "setAndroidTheming"]
+        fn set_android_theming(self: Pin<&mut Settings>, value: bool);
+        #[cxx_name = "setUnthemedApps"]
+        fn set_unthemed_apps(self: Pin<&mut Settings>, value: &QStringList);
         #[cxx_name = "availableLanguages"]
         fn available_languages(self: &Settings) -> QList_QVariant;
 
@@ -217,11 +279,12 @@ use qobject::Settings;
 
 const SETTINGS: Service = Service::shell("Settings");
 
-/// The properties: field, type and any default, the shell's name, and setter.
+/// The properties: field, type and any default, the shell's name, and the
+/// setter (none for one only the shell sets).
 macro_rules! properties {
     (@default $ty:ty) => { <$ty>::default() };
     (@default $ty:ty, $default:expr) => { $default };
-    ($($field:ident: $ty:ty $(= $default:expr)?, $key:literal, $changed:ident, $setter:ident($arg:ty);)*) => {
+    ($($field:ident: $ty:ty $(= $default:expr)?, $key:literal, $changed:ident $(, $setter:ident($arg:ty))?;)*) => {
         pub struct SettingsRust {
             $($field: $ty,)*
         }
@@ -233,9 +296,9 @@ macro_rules! properties {
         }
 
         impl Settings {
-            $(fn $setter(self: Pin<&mut Self>, value: $arg) {
+            $($(fn $setter(self: Pin<&mut Self>, value: $arg) {
                 store($key, value.wire().into());
-            })*
+            })?)*
         }
 
         /// The shell's `name` changed to `value`.
@@ -255,6 +318,7 @@ macro_rules! properties {
 
 properties! {
     user_scale_factor: f64 = 1.0, "userScaleFactor", user_scale_factor_changed, set_user_scale_factor(f64);
+    default_user_scale_factor: f64 = 1.0, "defaultUserScaleFactor", default_user_scale_factor_changed;
     wallpaper_path: QString, "wallpaperPath", wallpaper_path_changed, set_wallpaper_path(&QString);
     device_name: QString, "deviceName", device_name_changed, set_device_name(&QString);
     auto_lock: bool = true, "autoLock", auto_lock_changed, set_auto_lock(bool);
@@ -262,6 +326,7 @@ properties! {
     show_notification_previews: bool = true, "showNotificationPreviews", show_notification_previews_changed, set_show_notification_previews(bool);
     time_format: QString = QString::from(""), "timeFormat", time_format_changed, set_time_format(&QString);
     date_format: QString = QString::from("US"), "dateFormat", date_format_changed, set_date_format(&QString);
+    units: QString = QString::from("auto"), "units", units_changed, set_units(&QString);
     ringtone: QString, "ringtone", ringtone_changed, set_ringtone(&QString);
     notification_sound: QString, "notificationSound", notification_sound_changed, set_notification_sound(&QString);
     alarm_sound: QString, "alarmSound", alarm_sound_changed, set_alarm_sound(&QString);
@@ -279,15 +344,28 @@ properties! {
     audio_profile: QString = QString::from("normal"), "audioProfile", audio_profile_changed, set_audio_profile(&QString);
     screen_timeout: i32, "screenTimeout", screen_timeout_changed, set_screen_timeout(i32);
     auto_brightness: bool, "autoBrightness", auto_brightness_changed, set_auto_brightness(bool);
+    nightshade_enabled: bool, "nightshadeEnabled", nightshade_enabled_changed, set_nightshade_enabled(bool);
+    nightshade_from: i32 = 22 * 60, "nightshadeFrom", nightshade_from_changed, set_nightshade_from(i32);
+    nightshade_to: i32 = 7 * 60, "nightshadeTo", nightshade_to_changed, set_nightshade_to(i32);
+    nightshade_items: QStringList, "nightshadeItems", nightshade_items_changed, set_nightshade_items(&QStringList);
+    nightshade_tint: QString = QString::from("red"), "nightshadeTint", nightshade_tint_changed, set_nightshade_tint(&QString);
     status_bar_clock_position: QString = QString::from("center"), "statusBarClockPosition", status_bar_clock_position_changed, set_status_bar_clock_position(&QString);
     show_notifications_on_lock_screen: bool = true, "showNotificationsOnLockScreen", show_notifications_on_lock_screen_changed, set_show_notifications_on_lock_screen(bool);
     filter_mobile_friendly_apps: bool = true, "filterMobileFriendlyApps", filter_mobile_friendly_apps_changed, set_filter_mobile_friendly_apps(bool);
     hidden_apps: QStringList, "hiddenApps", hidden_apps_changed, set_hidden_apps(&QStringList);
     app_sort_order: QString = QString::from("alphabetical"), "appSortOrder", app_sort_order_changed, set_app_sort_order(&QString);
+    assist_key_press: QString = QString::from("camera"), "assistKeyPress", assist_key_press_changed, set_assist_key_press(&QString);
+    assist_key_hold: QString = QString::from("pilot-voice"), "assistKeyHold", assist_key_hold_changed, set_assist_key_hold(&QString);
+    privacy_switch: QString = QString::from("microphone,camera,location"), "privacySwitch", privacy_switch_changed, set_privacy_switch(&QString);
+    trackpad_mode: QString = QString::from("gesture"), "trackpadMode", trackpad_mode_changed, set_trackpad_mode(&QString);
+    trackpad_natural_scroll: bool = true, "trackpadNaturalScroll", trackpad_natural_scroll_changed, set_trackpad_natural_scroll(bool);
+    show_navigation_bar: bool = true, "showNavigationBar", show_navigation_bar_changed, set_show_navigation_bar(bool);
     app_grid_columns: i32, "appGridColumns", app_grid_columns_changed, set_app_grid_columns(i32);
     search_native_apps: bool = true, "searchNativeApps", search_native_apps_changed, set_search_native_apps(bool);
+    nfc_enabled: bool = true, "nfcEnabled", nfc_enabled_changed, set_nfc_enabled(bool);
     show_notification_badges: bool = true, "showNotificationBadges", show_notification_badges_changed, set_show_notification_badges(bool);
     app_notification_settings: QMap<QMapPair_QString_QVariant>, "appNotificationSettings", app_notification_settings_changed, set_app_notification_settings(&QMap<QMapPair_QString_QVariant>);
+    speed_keys: QMap<QMapPair_QString_QVariant>, "speedKeys", speed_keys_changed, set_speed_keys(&QMap<QMapPair_QString_QVariant>);
     show_frequent_apps: bool, "showFrequentApps", show_frequent_apps_changed, set_show_frequent_apps(bool);
     default_apps: QMap<QMapPair_QString_QVariant>, "defaultApps", default_apps_changed, set_default_apps(&QMap<QMapPair_QString_QVariant>);
     first_run_complete: bool, "firstRunComplete", first_run_complete_changed, set_first_run_complete(bool);
@@ -299,6 +377,10 @@ properties! {
     keyboard_language: QString = QString::from("en_US"), "keyboardLanguage", keyboard_language_changed, set_keyboard_language(&QString);
     keyboard_auto_capitalize: bool = true, "keyboardAutoCapitalize", keyboard_auto_capitalize_changed, set_keyboard_auto_capitalize(bool);
     language: QString, "language", language_changed, set_language(&QString);
+    gtk_theming: bool = true, "gtkTheming", gtk_theming_changed, set_gtk_theming(bool);
+    kde_theming: bool = true, "kdeTheming", kde_theming_changed, set_kde_theming(bool);
+    android_theming: bool = true, "androidTheming", android_theming_changed, set_android_theming(bool);
+    unthemed_apps: QStringList, "unthemedApps", unthemed_apps_changed, set_unthemed_apps(&QStringList);
 }
 
 /// Writes a system setting; the shell answers with `PropertyChanged`.
@@ -418,9 +500,29 @@ impl Settings {
     }
 }
 
-/// `file:///usr/share/sounds/ring_old_phone.ogg` is "Old Phone".
+/// The file's title tag, as Android's ringtone picker shows it.
+fn sound_title(path: &str) -> Option<String> {
+    let tagged = lofty::probe::Probe::open(path)
+        .ok()?
+        .options(lofty::config::ParseOptions::new().read_properties(false))
+        .read()
+        .ok()?;
+    let title = tagged
+        .primary_tag()
+        .or_else(|| tagged.first_tag())?
+        .title()?
+        .trim()
+        .to_owned();
+    (!title.is_empty()).then_some(title)
+}
+
+/// The sound's title tag, or `file:///usr/share/sounds/ring_old_phone.ogg`
+/// as "Old Phone".
 fn sound_name(path: &str) -> String {
     let path = path.strip_prefix("file://").unwrap_or(path);
+    if let Some(title) = sound_title(path) {
+        return title;
+    }
     let file = path.rsplit('/').next().unwrap_or(path);
     let base = file
         .split('.')
@@ -465,5 +567,14 @@ mod tests {
             "Old Phone"
         );
         assert_eq!(super::sound_name("/x/alarm_early-bird.wav"), "Early Bird");
+    }
+
+    #[test]
+    fn sound_names_come_from_the_title_tag() {
+        let ringtone = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../shell/resources/sounds/phone/bbpro1.wav"
+        );
+        assert_eq!(super::sound_name(&format!("file://{ringtone}")), "BB Pro 1");
     }
 }

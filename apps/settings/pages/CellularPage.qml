@@ -10,6 +10,12 @@ Page {
     id: page
 
     readonly property bool ready: Modem.available && Modem.simPresent
+    readonly property bool connected: Modem.dataConnected
+
+    onStatusChanged: if (status === PageStatus.Active && ready)
+        Modem.loadApn()
+    onConnectedChanged: if (ready)
+        Modem.loadApn()
 
     SilicaFlickable {
         anchors.fill: parent
@@ -27,7 +33,7 @@ Page {
                 objectName: "dataSwitch"
                 visible: page.ready
                 text: qsTr("Mobile data")
-                description: qsTr("Use the mobile network for internet")
+                description: Modem.dataFailed ? qsTr("Couldn't connect. Tap to try again.") : qsTr("Use the mobile network for internet")
                 automaticCheck: false
                 checked: Modem.dataEnabled
                 onClicked: Modem.dataEnabled ? Modem.disableData() : Modem.enableData()
@@ -59,6 +65,36 @@ Page {
                             text: Logic.networkModeTitle(modelData)
                             onClicked: Modem.setAllowedModes(modelData)
                         }
+                    }
+                }
+            }
+            ListItem {
+                id: apnEntry
+
+                readonly property string subtitle: Modem.customApn !== "" ? Modem.customApn : Modem.apn !== "" ? qsTr("%1 (automatic)").arg(Modem.apn) : qsTr("Automatic")
+
+                objectName: "apnEntry"
+                visible: page.ready
+                contentHeight: Theme.itemSizeMedium
+                Accessible.name: qsTr("Access point (APN)") + ", " + subtitle
+                onClicked: pageStack.push(Qt.resolvedUrl("ApnPage.qml"))
+
+                Column {
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * Theme.horizontalPageMargin
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Label {
+                        width: parent.width
+                        text: qsTr("Access point (APN)")
+                        color: apnEntry.highlighted ? Theme.highlightColor : Theme.primaryColor
+                    }
+                    Label {
+                        width: parent.width
+                        text: apnEntry.subtitle
+                        truncationMode: TruncationMode.Fade
+                        font.pixelSize: Theme.fontSizeExtraSmall
+                        color: apnEntry.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
                     }
                 }
             }

@@ -64,15 +64,17 @@ Page {
                 bottomPadding: Theme.paddingMedium
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
-                color: Theme.secondaryHighlightColor
+                color: Theme.secondaryColor
                 text: page.info.description
             }
         }
 
-        delegate: TextSwitch {
+        delegate: IconTextSwitch {
             required property var modelData
 
             objectName: "access-" + modelData.pkg
+            icon.source: modelData.icon || "image://theme/icon-m-apps"
+            icon.sourceSize: Qt.size(Theme.iconSizeMedium, Theme.iconSizeMedium)
             text: modelData.label
             automaticCheck: false
             checked: modelData.granted

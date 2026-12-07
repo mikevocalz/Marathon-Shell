@@ -112,8 +112,7 @@ impl Lint {
         let requested: Vec<&str> = manifest
             .get("permissions")
             .and_then(Value::as_array)
-            .map(|list| list.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
+            .map_or_default(|list| list.iter().filter_map(Value::as_str).collect());
         let reasons = manifest.get("permissionReasons").and_then(Value::as_object);
         for (i, name) in requested.iter().enumerate() {
             let Some(permission) = permissions().get(*name) else {
@@ -330,7 +329,12 @@ pub fn lint_dir(dir: &Path, class: AppClass) -> Vec<Finding> {
             .ok()
             .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_default();
-        if name != id {
+        // Apps from Shipwright keep their ids (shipwright-pacific) in a
+        // directory without the prefix (apps/pacific).
+        let shipwright = ["shipwright-", "shoal-"]
+            .iter()
+            .any(|p| id.strip_prefix(p) == Some(name.as_str()));
+        if name != id && !shipwright {
             lint.error(
                 "id-directory",
                 "",
@@ -357,8 +361,7 @@ pub fn lint_package(archive: &Path, class: AppClass) -> Vec<Finding> {
     if let Some(id) = lint_tree(extracted.path(), class.is_system(), &mut lint) {
         let stem = archive
             .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|s| s.to_string_lossy().into_owned());
         if stem != id && !stem.starts_with(&format!("{id}-")) {
             lint.add(
                 false,
@@ -434,6 +437,13 @@ mod tests {
     #[test]
     fn a_complete_manifest_passes() {
         assert_eq!(lint_manifest(&manifest(), THIRD_PARTY), Vec::new());
+        let webkit = with(manifest(), "/webEngine", json!("webkit"));
+        let webkit = with(
+            webkit,
+            "/environment",
+            json!({ "WEBKIT_LAYERS_TILE_SIZE": "1024", "JSC_numberOfGCMarkers": "2" }),
+        );
+        assert_eq!(lint_manifest(&webkit, THIRD_PARTY), Vec::new());
     }
 
     #[test]
@@ -466,6 +476,26 @@ mod tests {
             (
                 with(manifest(), "/chromiumFlags", json!("--enable-webgl")),
                 "",
+            ),
+            (
+                with(manifest(), "/webEngine", json!("chromium")),
+                "/webEngine",
+            ),
+            (
+                with(
+                    manifest(),
+                    "/environment",
+                    json!({ "LD_PRELOAD": "/tmp/x.so" }),
+                ),
+                "/environment",
+            ),
+            (
+                with(
+                    manifest(),
+                    "/environment",
+                    json!({ "QML_IMPORT_PATH": "/tmp" }),
+                ),
+                "/environment",
             ),
         ];
         for (value, path) in cases {
@@ -620,6 +650,19 @@ mod tests {
         fs::write(moved.join("manifest.json"), ours.to_string()).unwrap();
         assert_eq!(lint_dir(&moved, SYSTEM), Vec::new());
         fs::rename(&moved, root.path().join("memo")).unwrap();
+        assert_eq!(
+            rules(&lint_dir(&root.path().join("memo"), SYSTEM)),
+            [("id-directory", "")]
+        );
+        let shipwright = with(manifest(), "/id", json!("shipwright-memo"));
+        fs::write(
+            root.path().join("memo/manifest.json"),
+            shipwright.to_string(),
+        )
+        .unwrap();
+        assert_eq!(lint_dir(&root.path().join("memo"), SYSTEM), Vec::new());
+        let other = with(manifest(), "/id", json!("other-memo"));
+        fs::write(root.path().join("memo/manifest.json"), other.to_string()).unwrap();
         assert_eq!(
             rules(&lint_dir(&root.path().join("memo"), SYSTEM)),
             [("id-directory", "")]

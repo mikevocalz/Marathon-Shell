@@ -71,6 +71,17 @@ TestCase {
         found.clicked();
     }
 
+    function menuText(combo, index) {
+        let n = 0;
+        let text = null;
+        combo.menu._foreachMenuItem(function (item) {
+            if (n++ === index)
+                text = item.text;
+            return text === null;
+        });
+        return text;
+    }
+
     function test_display() {
         const s = open("display");
         const slider = child(s.page, "brightnessSlider");
@@ -82,8 +93,10 @@ TestCase {
 
         child(s.page, "autoBrightnessSwitch").clicked(null);
         verify(Display.autoBrightnessEnabled);
+        verify(child(s.page, "rotationSwitch").checked);
         child(s.page, "rotationSwitch").clicked(null);
         verify(Display.rotationLocked);
+        verify(!child(s.page, "rotationSwitch").checked);
         child(s.page, "reduceMotionSwitch").clicked(null);
         verify(Settings.reduceMotion);
 
@@ -96,12 +109,98 @@ TestCase {
 
         const scale = child(s.page, "scaleCombo");
         compare(scale.currentIndex, 2);
+        compare(menuText(scale, 2), "100% · Default");
+        Settings.defaultUserScaleFactor = 1.25;
+        compare(menuText(scale, 2), "100% · Medium");
+        compare(menuText(scale, 4), "125% · Default");
         pick(scale, 4);
         compare(Settings.userScaleFactor, 1.25);
 
         compare(findChild(s.page, "clockCombo"), null);
 
         compare(findChild(s.page, "wallpaperButton"), null);
+    }
+
+    function test_nightLight() {
+        const s = open("display");
+        child(s.page, "nightLightSwitch").clicked(null);
+        verify(Display.nightLightEnabled);
+
+        const warmth = child(s.page, "nightLightWarmth");
+        compare(warmth.value, 61);
+        Display.nightLightTemperature = 2700;
+        compare(warmth.value, 100);
+
+        const from = child(s.page, "nightLightFrom");
+        verify(!from.visible);
+        const schedule = child(s.page, "nightLightSchedule");
+        pick(schedule, 2);
+        compare(Display.nightLightSchedule, "custom");
+        verify(from.visible);
+        verify(child(s.page, "nightLightTo").visible);
+
+        Display.setNightLightTimes(21 * 60 + 30, 6 * 60);
+        child(s.page, "nightLightTo").clicked(null);
+        const dialog = pushed(s.app, s.page);
+        compare(dialog.hour, 6);
+        compare(dialog.minute, 0);
+        Display.nightLightFrom = 0;
+        dialog.accept();
+        tryCompare(Display, "nightLightTo", 6 * 60);
+        compare(Display.nightLightFrom, 0);
+        tryCompare(s.page, "status", PageStatus.Active);
+
+        pick(schedule, 1);
+        compare(Display.nightLightSchedule, "sunset");
+        verify(!from.visible);
+    }
+
+    // A warm front light: the same warmth, as a share of the warm LEDs.
+    function test_nightLightWarmLight() {
+        const s = open("display");
+        const warmth = child(s.page, "nightLightWarmth");
+        compare(warmth.valueText, "3400 K");
+        Display.warmLightAvailable = true;
+        compare(warmth.valueText, "61%");
+        verify(child(s.page, "nightLightSwitch").description.indexOf("front light") >= 0);
+    }
+
+    function test_nightshade() {
+        const s = open("display");
+        const from = child(s.page, "nightshadeFrom");
+        const tint = child(s.page, "nightshadeTint");
+        verify(!from.visible);
+        verify(!tint.visible);
+        compare(findChild(s.page, "nightshade-clock"), null);
+
+        child(s.page, "nightshadeSwitch").clicked(null);
+        verify(Settings.nightshadeEnabled);
+        verify(from.visible);
+        verify(child(s.page, "nightshadeTo").visible);
+
+        from.clicked(null);
+        const dialog = pushed(s.app, s.page);
+        compare(dialog.hour, 22);
+        compare(dialog.minute, 0);
+        Settings.nightshadeFrom = 0;
+        dialog.accept();
+        tryCompare(Settings, "nightshadeFrom", 22 * 60);
+        compare(Settings.nightshadeTo, 7 * 60);
+        tryCompare(s.page, "status", PageStatus.Active);
+
+        compare(tint.currentIndex, 0);
+        pick(tint, 1);
+        compare(Settings.nightshadeTint, "amber");
+        Settings.nightshadeTint = "green";
+        compare(tint.currentIndex, 2);
+
+        const weather = child(s.page, "nightshade-weather");
+        verify(weather.checked);
+        weather.clicked(null);
+        compare(Settings.nightshadeItems, ["clock", "battery", "notifications"]);
+        verify(!weather.checked);
+        weather.clicked(null);
+        compare(Settings.nightshadeItems, ["clock", "battery", "weather", "notifications"]);
     }
 
     function test_displayHidesAbsentSensors() {
@@ -111,6 +210,33 @@ TestCase {
         verify(!child(s.page, "autoBrightnessSwitch").visible);
         verify(!child(s.page, "rotationSwitch").visible);
         verify(child(s.page, "reduceMotionSwitch").visible);
+        verify(!child(s.page, "restingRefreshCombo").visible);
+        verify(!child(s.page, "autoClearSwitch").visible);
+        verify(!child(s.page, "fullRefreshButton").visible);
+    }
+
+    // An e-paper panel's refresh: where it rests, automatic clears and a
+    // clear now. Reduce motion has nothing to reduce there.
+    function test_displayEpaper() {
+        Display.refreshControls = true;
+        const s = open("display");
+        verify(!child(s.page, "reduceMotionSwitch").visible);
+        const resting = child(s.page, "restingRefreshCombo");
+        verify(resting.visible);
+        compare(resting.currentIndex, 0);
+        pick(resting, 1);
+        compare(Display.restingRefreshMode, "text");
+        Display.restingRefreshMode = "quality";
+        compare(resting.currentIndex, 0);
+
+        const autoClear = child(s.page, "autoClearSwitch");
+        verify(autoClear.checked);
+        autoClear.clicked(null);
+        verify(!Display.autoClear);
+        verify(!autoClear.checked);
+
+        child(s.page, "fullRefreshButton").clicked(null);
+        compare(Display.fullRefreshes, 1);
     }
 
     function test_noModemNoRingtone() {
@@ -124,6 +250,14 @@ TestCase {
         Haptics.available = false;
         verify(!child(open("sound").page, "vibrationSwitch").visible);
         verify(!child(open("keyboard").page, "hapticSwitch").visible);
+    }
+
+    function test_swipeTypingCanBeTurnedOff() {
+        const swipe = child(open("keyboard").page, "swipeTypingSwitch");
+        verify(swipe.checked);
+        swipe.clicked(null);
+        verify(!KeyboardSettingsStore.swipeTypingEnabled);
+        verify(!swipe.checked);
     }
 
     function test_ambience() {
@@ -224,6 +358,11 @@ TestCase {
         verify(clock.checked);
         clock.clicked(null);
         compare(Settings.timeFormat, "12h");
+        const units = child(s.page, "unitsCombo");
+        compare(units.currentIndex, 0);
+        pick(units, 1);
+        compare(Settings.units, "metric");
+        compare(units.description, "°C, km/h and mm");
         compare(child(s.page, "zoneButton").value, "London (UTC+00:00)");
         child(s.page, "zoneButton").clicked(null);
         const zones = pushed(s.app, s.page);
@@ -317,11 +456,11 @@ TestCase {
         verify(!profile.visible);
     }
 
-    function test_noBattery() {
+    function test_unknownBatteryLevel() {
         Power.batteryLevel = -1;
         const s = open("battery");
-        compare(child(s.page, "levelLabel").text, "No battery");
-        verify(!child(s.page, "statusLabel").visible);
+        compare(child(s.page, "levelLabel").text, "Battery level unavailable");
+        compare(child(s.page, "statusLabel").visible, Power.isCharging || Power.isPluggedIn);
     }
 
     function test_storage() {
@@ -346,5 +485,48 @@ TestCase {
         Settings.vibrationEnabled = false;
         verify(!child(s.page, "hapticSwitch").enabled);
         compare(child(s.page, "hapticSwitch").description, "Turn on Vibration in Sounds first");
+    }
+
+    function test_trackpadScrollDirection() {
+        Settings.trackpadMode = "gesture";
+        Settings.trackpadNaturalScroll = true;
+        const s = open("trackpad");
+        const natural = child(s.page, "trackpadNaturalScroll");
+        verify(natural.visible);
+        verify(natural.checked);
+        natural.clicked(null);
+        verify(!Settings.trackpadNaturalScroll);
+        verify(!natural.checked);
+        Settings.trackpadMode = "mouse";
+        verify(!natural.visible);
+        Settings.trackpadMode = "gesture";
+        Settings.trackpadNaturalScroll = true;
+    }
+
+    function test_navigationBarSwitch() {
+        const s = open("display");
+        const bar = child(s.page, "navigationBarSwitch");
+        verify(bar.visible);
+        verify(bar.checked);
+        bar.clicked(null);
+        verify(!Settings.showNavigationBar);
+        verify(!bar.checked);
+        Power.hasNavigationKeys = false;
+        verify(!bar.visible);
+    }
+
+    function test_speedKeysAssignByPressingAKey() {
+        Settings.speedKeys = {
+            "c": "camera"
+        };
+        const s = open("speedkeys");
+        verify(child(s.page, "speedKey-c") !== null);
+        child(s.page, "assignSpeedKey").clicked(null);
+        const capture = pushed(s.app, s.page);
+        compare(capture.objectName, "speedKeyCapture");
+        keyClick(Qt.Key_F);
+        const apps = pushed(s.app, capture);
+        compare(apps.objectName, "speedKeyApps");
+        compare(apps.letter, "f");
     }
 }

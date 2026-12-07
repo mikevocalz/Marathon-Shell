@@ -208,6 +208,7 @@ add_subdirectory(marathon-icon-theme)
 add_subdirectory(marathon-fonts)
 add_subdirectory(shell)
 add_subdirectory(tools/marathon-app-runner)
+add_subdirectory(tools/marathon-touch-hints)
 add_subdirectory(tools/sailfish-qml)
 add_subdirectory(tools/sailfish-install)
 
@@ -241,9 +242,37 @@ install(FILES systemd/marathon-activate@.service
 install(PROGRAMS systemd/marathon-activate
     DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
 )
+install(PROGRAMS tools/marathon-xdg-open/marathon-xdg-open
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
+)
 install(PROGRAMS tools/marathon-data-key/marathon-data-key
     DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
 )
+install(PROGRAMS tools/marathon-remote-connection/marathon-remote-connection
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
+)
+install(PROGRAMS tools/marathon-privacy/marathon-privacy
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
+)
+install(PROGRAMS tools/marathon-usb-mode/marathon-usb-mode
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
+)
+install(PROGRAMS tools/marathon-update-channel/marathon-update-channel
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
+)
+install(PROGRAMS tools/marathon-bug-report/marathon-bug-report
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
+)
+install(PROGRAMS tools/marathon-fingerprint/marathon-fingerprint
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
+)
+install(FILES tools/marathon-update-channel/marathon-update-channel.service
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system
+)
+install(CODE "set(_wants \"\$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib/systemd/system/sysinit.target.wants\")
+    file(MAKE_DIRECTORY \"\${_wants}\")
+    file(CREATE_LINK ../marathon-update-channel.service
+         \"\${_wants}/marathon-update-channel.service\" SYMBOLIC)")
 
 # Install polkit policy
 install(FILES polkit/org.marathonos.shell.policy
@@ -267,6 +296,7 @@ install(DIRECTORY shell/resources/sounds/
 
 # Install udev rules
 install(FILES udev/70-marathon-shell.rules udev/71-marathon-touch.rules udev/90-backlight.rules
+    udev/99-marathon-privacy.rules
     DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/udev/rules.d
 )
 

@@ -38,9 +38,19 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "showSheetFor"]
         fn show_sheet_for(self: &PilotClient, pid: u32);
+        /// As `showSheetFor`, with Pilot listening; an older pilotd without
+        /// ListenFor gets ShowSheetFor.
+        #[qinvokable]
+        #[cxx_name = "listenFor"]
+        fn listen_for(self: &PilotClient, pid: u32);
         /// Starts Pilot and its models on this machine ahead of a question.
         #[qinvokable]
         fn warm(self: &PilotClient);
+        /// The overlay closed: the app it was over is no longer the
+        /// context of questions.
+        #[qinvokable]
+        #[cxx_name = "clearOnScreen"]
+        fn clear_on_screen(self: &PilotClient);
         /// Asks Pilot `question`; `answered` follows.
         #[qinvokable]
         fn ask(self: &PilotClient, question: &QString);
@@ -63,10 +73,12 @@ const NAME: &str = "org.shipwright.Pilot";
     default_path = "/org/shipwright/Pilot"
 )]
 trait Pilot {
-    fn show_sheet_for(&self, pid: u32) -> zbus::Result<()>;
+    fn show_sheet_for(&self, pid: u32) -> zbus::Result<String>;
     fn show_sheet(&self) -> zbus::Result<()>;
+    fn listen_for(&self, pid: u32) -> zbus::Result<String>;
     fn ask(&self, question: &str, spoken: bool) -> zbus::Result<String>;
     fn now(&self) -> zbus::Result<String>;
+    fn clear_on_screen(&self) -> zbus::Result<()>;
 }
 
 #[derive(Default)]
@@ -80,39 +92,42 @@ impl cxx_qt::Initialize for PilotClient {
     fn initialize(mut self: Pin<&mut Self>) {
         let (tx, watching) = async_channel::unbounded();
         let qt = self.qt_thread();
-        io::spawn(async move {
-            let dbus = match async { DBusProxy::new(&io::session_bus().await?).await }.await {
-                Ok(dbus) => dbus,
-                Err(e) => return log::warn("pilot", e),
-            };
-            let mut owners = dbus
-                .receive_name_owner_changed_with_args(&[(0, NAME)])
-                .await
-                .ok();
-            let mut watch = false;
-            loop {
-                publish(&qt, available(&dbus).await);
-                let poll = async {
-                    if watch {
-                        Timer::after(Duration::from_secs(30)).await;
-                    } else {
-                        future::pending::<()>().await;
-                    }
-                    Some(watch)
+        io::each_session_bus(move |bus| {
+            let (qt, watching) = (qt.clone(), watching.clone());
+            async move {
+                let dbus = match DBusProxy::new(&bus).await {
+                    Ok(dbus) => dbus,
+                    Err(e) => return log::warn("pilot", e),
                 };
-                let owner = async {
-                    match &mut owners {
-                        Some(owners) => owners.next().await.map(|_| watch),
-                        None => future::pending().await,
+                let mut owners = dbus
+                    .receive_name_owner_changed_with_args(&[(0, NAME)])
+                    .await
+                    .ok();
+                let mut watch = false;
+                loop {
+                    publish(&qt, available(&dbus).await);
+                    let poll = async {
+                        if watch {
+                            Timer::after(Duration::from_secs(30)).await;
+                        } else {
+                            future::pending::<()>().await;
+                        }
+                        Some(watch)
+                    };
+                    let owner = async {
+                        match &mut owners {
+                            Some(owners) => owners.next().await.map(|_| watch),
+                            None => future::pending().await,
+                        }
+                    };
+                    match future::or(future::or(poll, owner), async {
+                        watching.recv().await.ok()
+                    })
+                    .await
+                    {
+                        Some(now) => watch = now,
+                        None => return,
                     }
-                };
-                match future::or(future::or(poll, owner), async {
-                    watching.recv().await.ok()
-                })
-                .await
-                {
-                    Some(now) => watch = now,
-                    None => return,
                 }
             }
         });
@@ -161,11 +176,31 @@ impl PilotClient {
                     {
                         pilot.show_sheet().await
                     }
-                    shown => shown,
+                    shown => shown.map(drop),
                 }
             };
             if let Err(e) = shown.await {
                 log::warn("pilot", format_args!("ShowSheetFor: {e}"));
+            }
+        });
+    }
+
+    #[allow(clippy::unused_self, reason = "an invokable")]
+    fn listen_for(&self, pid: u32) {
+        io::spawn(async move {
+            let shown = async {
+                let pilot = PilotProxy::new(&io::session_bus().await?).await?;
+                match pilot.listen_for(pid).await {
+                    Err(zbus::Error::FDO(error))
+                        if matches!(*error, zbus::fdo::Error::UnknownMethod(_)) =>
+                    {
+                        pilot.show_sheet_for(pid).await.map(drop)
+                    }
+                    shown => shown.map(drop),
+                }
+            };
+            if let Err(e) = shown.await {
+                log::warn("pilot", format_args!("ListenFor: {e}"));
             }
         });
     }
@@ -179,6 +214,19 @@ impl PilotClient {
             };
             if let Err(e) = warmed.await {
                 log::warn("pilot", format_args!("Now: {e}"));
+            }
+        });
+    }
+
+    #[allow(clippy::unused_self, reason = "an invokable")]
+    fn clear_on_screen(&self) {
+        io::spawn(async {
+            let cleared = async {
+                let pilot = PilotProxy::new(&io::session_bus().await?).await?;
+                pilot.clear_on_screen().await
+            };
+            if let Err(e) = cleared.await {
+                log::warn("pilot", format_args!("ClearOnScreen: {e}"));
             }
         });
     }

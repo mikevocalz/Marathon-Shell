@@ -90,12 +90,26 @@ TestCase {
         compare(valueOf(entry(app, "cellular")), "Mobile network, No SIM card");
     }
 
+    function test_noWifiAdapterNoWifiState() {
+        Network.wifiAvailable = false;
+        const app = makeApp();
+        compare(valueOf(entry(app, "wifi")), "Wi-Fi");
+    }
+
     function test_noModemNoMobileNetwork() {
         Modem.available = false;
         const app = makeApp();
         entry(app, "wifi");
         compare(findChild(app.pageStack.currentPage, "entry-cellular"), null);
         compare(findChild(app.pageStack.currentPage, "airplaneSwitch").description, "Turns off Wi-Fi and Bluetooth");
+    }
+
+    function test_developerToolsOnlyWithSsh() {
+        const app = makeApp();
+        entry(app, "about");
+        compare(findChild(app.pageStack.currentPage, "entry-developer"), null);
+        Security.remoteConnection = "on";
+        compare(valueOf(entry(app, "developer")), "Developer tools, Remote connection on");
     }
 
     function test_eraseOnlyWhereTheImageCanErase() {
@@ -160,6 +174,7 @@ TestCase {
     // Every category on the main page opens its own page.
     function test_everyEntryOpensItsPage() {
         Security.canEraseAllContent = true;
+        Security.remoteConnection = "off";
         const app = makeApp();
         const main = app.pageStack.currentPage;
         Logic.sections.forEach(section => section.entries.filter(e => e.page).forEach(e => {

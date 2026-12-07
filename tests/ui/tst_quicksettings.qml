@@ -134,6 +134,56 @@ TestCase {
         verify(!UIStore.quickSettingsOpen);
     }
 
+    SignalSpy {
+        id: heightSpy
+
+        target: UIStore
+        signalName: "quickSettingsHeightChanged"
+    }
+
+    // E-paper: the shade never follows the finger. A short swipe up at its
+    // end leaves it as drawn; past a tenth of it, it closes in one cut.
+    function test_epaperShadeClosesInOneCut_data() {
+        return [
+            {
+                tag: "short",
+                dy: -25,
+                closes: false
+            },
+            {
+                tag: "past a tenth",
+                dy: -120,
+                closes: true
+            },
+            {
+                tag: "past a tenth in one update",
+                dy: -120,
+                closes: true,
+                oneUpdate: true
+            }
+        ];
+    }
+
+    function test_epaperShadeClosesInOneCut(data) {
+        MMotion.instant = true;
+        const f = scroll();
+        f.contentY = f.contentHeight - f.height;
+        heightSpy.clear();
+        if (data.oneUpdate) {
+            // Nothing redraws during the swipe: one update at release.
+            const touch = touchEvent(qs);
+            touch.press(0, qs, 360, 300).commit();
+            wait(400);
+            touch.move(0, qs, 360, 300 + data.dy).commit();
+            touch.release(0, qs, 360, 300 + data.dy).commit();
+        } else {
+            touchDrag(300, data.dy, 360);
+        }
+        compare(heightSpy.count, data.closes ? 1 : 0);
+        compare(UIStore.quickSettingsOpen, !data.closes);
+        MMotion.instant = false;
+    }
+
     function test_swipeDownAtTheEndScrollsBack_data() {
         return test_swipeUpScrollsOverflowingContent_data();
     }
@@ -187,6 +237,8 @@ TestCase {
         const seen = [];
         const seq = touch ? touchEvent(qs) : null;
         touch ? seq.press(0, qs, p0.x, p0.y).commit() : mousePress(qs, p0.x, p0.y);
+        // A finger's first move comes a frame after it lands.
+        wait(20);
         for (let i = 1; i <= steps; ++i) {
             const x = p0.x + dx * i / steps;
             const y = p0.y + (i % 2 ? wobble : -wobble) * Math.min(1, i / 4);
@@ -203,12 +255,16 @@ TestCase {
         return seen;
     }
 
-    // At the overflowing height the sliders start below the fold; leave
-    // room above them so a scroll is observable.
+    // At the overflowing height the sliders start below the fold: bring them
+    // to the middle of the view, leaving room to scroll either way, or scroll
+    // to the end.
     function revealSliders(toEnd) {
         const f = scroll();
-        if (f.interactive)
-            f.contentY = (f.contentHeight - f.height) / (toEnd ? 1 : 2);
+        if (!f.interactive)
+            return;
+        const end = f.contentHeight - f.height;
+        const y = brightnessSlider().mapToItem(f.contentItem, 0, 0).y;
+        f.contentY = toEnd ? end : Math.max(0, Math.min(end - 1, y - f.height / 2));
     }
 
     function test_sliderDrags_data() {
@@ -229,8 +285,13 @@ TestCase {
 
     function test_sliderDrags(data) {
         if (data.fits === "fits") {
-            fit.height = 5000;
+            // An upright phone's shade: tall enough for the two-across
+            // layout, which fills the shade, and inside the window.
+            fit.height = 1300;
             UIStore.quickSettingsHeight = qs.maxHeight;
+            // The taller shade lays its tiles out larger on the next frame,
+            // moving the sliders down: aim at where they end up.
+            waitForRendering(qs);
         }
         revealSliders(data.fits === "end");
         const y = scroll().contentY;
@@ -245,6 +306,16 @@ TestCase {
         verify(seen[seen.length / 2] > 30 && seen[seen.length / 2] < 70, "continuous: " + seen);
     }
 
+    // Live statuses rebuild the tiles every few seconds; the page stays put.
+    function test_tilePageSurvivesStatusUpdates() {
+        const pager = findChild(qs, "tilePager");
+        verify(pager.count > 1, "more than one page");
+        pager.currentIndex = 1;
+        SystemControlStore.brightness = 10;
+        SystemControlStore.brightness = 60;
+        compare(pager.currentIndex, 1);
+    }
+
     // The value shown, the value set and the OSD's percentage agree.
     function test_sliderSetsWholeValues() {
         fit.height = 5000;
@@ -255,6 +326,30 @@ TestCase {
         mouseClick(track, track.width * 0.137, track.height / 2);
         verify(Number.isInteger(SystemControlStore.volume), "volume " + SystemControlStore.volume);
         compare(slider.value, SystemControlStore.volume);
+    }
+
+    // The night light warms a front light by the warmth under brightness,
+    // shown only on a device with one and while the night light is on.
+    function test_warmthSliderWithAWarmLightAtNight() {
+        fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        const slider = findChild(qs, "warmthSlider");
+        verify(!slider.visible);
+        SystemControlStore.isNightLightOn = true;
+        verify(!slider.visible, "no warm light");
+        SystemControlStore.hasWarmLight = true;
+        verify(slider.visible);
+        compare(slider.value, 61);
+        // The column places it on the next polish.
+        wait(50);
+        const track = findChild(slider, "sliderTrack");
+        mouseClick(track, track.width * 0.25, track.height / 2);
+        compare(SystemControlStore.nightLightWarmth, 25);
+        compare(slider.value, 25);
+        SystemControlStore.isNightLightOn = false;
+        verify(!slider.visible);
+        SystemControlStore.hasWarmLight = false;
+        SystemControlStore.nightLightWarmth = 61;
     }
 
     function test_verticalSwipeOnSliderScrolls_data() {

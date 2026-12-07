@@ -13,8 +13,8 @@ Item {
     property int pageIndex: 0
     // The window's size, which is the screen's on a phone; LauncherGrid's
     // pager uses the same.
-    property int columns: LauncherGrid.columns(Window.width > 0 ? Window.width : Constants.screenWidth, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns)
-    property int rows: LauncherGrid.rows(Window.height > 0 ? Window.height : Constants.screenHeight, Silica.Theme.iconSizeLauncher)
+    property int columns: LauncherGrid.columns(Window.contentItem && Window.contentItem.width > 0 ? Window.contentItem.width : Constants.screenWidth, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns)
+    property int rows: LauncherGrid.rows(Window.contentItem && Window.contentItem.height > 0 ? Window.contentItem.height : Constants.screenHeight, Silica.Theme.iconSizeLauncher)
     property int itemsPerPage: columns * rows
     property real searchPullProgress: 0
     property bool searchGestureActive: false
@@ -120,14 +120,14 @@ Item {
             id: settle
 
             PauseAnimation {
-                duration: MMotion.reduceMotion || !appGrid.editing ? 0 : iconCell.index * MMotion.staggerMicro
+                duration: appGrid.editing ? MMotion.stagger(iconCell.index, MMotion.staggerMicro) : 0
             }
             NumberAnimation {
                 target: iconCell
                 property: "edit"
                 to: appGrid.editing ? 1 : 0
                 duration: MMotion.reduceMotion ? 0 : MMotion.durationFor("modal")
-                easing.type: appGrid.editing ? Easing.OutBack : Easing.OutCubic
+                easing.type: Easing.OutCubic
             }
         }
 
@@ -174,7 +174,7 @@ Item {
                 value: 0
             }
             PauseAnimation {
-                duration: MMotion.reduceMotion ? 0 : iconCell.index * MMotion.staggerHome
+                duration: MMotion.stagger(iconCell.index, MMotion.staggerHome)
             }
             NumberAnimation {
                 target: iconCell
@@ -220,7 +220,7 @@ Item {
 
                 NumberAnimation {
                     duration: MMotion.durationFor("nav")
-                    easing.type: Easing.InCubic
+                    easing.type: Easing.OutCubic
                 }
             }
 
@@ -297,7 +297,8 @@ Item {
         MouseArea {
             id: iconMouseArea
 
-            readonly property bool pressShown: pressed && !tapTimeout.running
+            // A tap shorter than the tap timeout still shows the press.
+            readonly property bool pressShown: (pressed && !tapTimeout.running) || tapFlash.running
 
             Timer {
                 id: tapTimeout
@@ -305,12 +306,20 @@ Item {
                 interval: MMotion.tapTimeout
                 running: iconMouseArea.pressed
             }
+            Timer {
+                id: tapFlash
+
+                interval: Silica.Theme.minimumPressHighlightTime
+            }
 
             property real pressX: 0
             property real pressY: 0
             property real pressTime: 0
             property bool isSearchGesture: false
             property bool held: false
+            // Past the drag slop: a MouseArea still reports a hold after
+            // the finger has moved, so a slow pull would start editing.
+            property bool moved: false
             property real dragDistance: 0
             readonly property real pullThreshold: 100
             readonly property real commitThreshold: 0.35
@@ -324,6 +333,7 @@ Item {
                 pressTime = Date.now();
                 isSearchGesture = false;
                 held = false;
+                moved = false;
                 dragDistance = 0;
                 appGrid.searchGestureActive = false;
             }
@@ -331,7 +341,9 @@ Item {
                 var deltaX = Math.abs(mouse.x - pressX);
                 var deltaY = mouse.y - pressY;
                 dragDistance = deltaY;
-                if (!isSearchGesture && deltaY > 10) {
+                if (Math.max(deltaX, Math.abs(deltaY)) > Qt.styleHints.startDragDistance)
+                    moved = true;
+                if (!isSearchGesture && deltaY > Qt.styleHints.startDragDistance) {
                     if (Math.abs(deltaY) > Math.abs(deltaX) * 3 && deltaY > 0)
                         isSearchGesture = true;
                 }
@@ -351,7 +363,8 @@ Item {
                     return;
                 }
                 // A tap: a swipe the pager did not take still moved the finger.
-                if (!isSearchGesture && !held && Math.abs(dragDistance) < 15 && Math.abs(mouse.x - pressX) < 15) {
+                if (!isSearchGesture && !held && !moved) {
+                    tapFlash.restart();
                     if (iconCell.appData && appGrid.editing) {
                         iconCell.showInfo();
                         HapticManager.light();
@@ -362,7 +375,14 @@ Item {
                 }
                 isSearchGesture = false;
             }
+            // The pager took the touch: a part-pulled search goes back.
+            onCanceled: {
+                appGrid.searchGestureActive = false;
+                isSearchGesture = false;
+            }
             onPressAndHold: {
+                if (moved)
+                    return;
                 held = true;
                 if (iconCell.appData && !appGrid.editing) {
                     appGrid.editRequested();
@@ -597,12 +617,13 @@ Item {
             Behavior on opacity {
                 NumberAnimation {
                     duration: MMotion.reduceMotion ? 0 : MMotion.durationFor("modal")
+                    easing.type: Easing.OutCubic
                 }
             }
             Behavior on scale {
                 NumberAnimation {
                     duration: MMotion.reduceMotion ? 0 : MMotion.durationFor("modal")
-                    easing.type: Easing.OutBack
+                    easing.type: Easing.OutCubic
                 }
             }
 
@@ -733,6 +754,7 @@ Item {
             Behavior on opacity {
                 NumberAnimation {
                     duration: MMotion.reduceMotion ? 0 : MMotion.durationFor("modal")
+                    easing.type: Easing.OutCubic
                 }
             }
         }
@@ -786,13 +808,17 @@ Item {
             }
             isDownwardSwipe = false;
         }
+        onCanceled: {
+            appGrid.searchGestureActive = false;
+            isDownwardSwipe = false;
+        }
     }
 
     Behavior on searchPullProgress {
         enabled: !appGrid.searchGestureActive && appGrid.searchPullProgress > 0.01 && !UIStore.searchOpen
 
         NumberAnimation {
-            duration: 200
+            duration: MMotion.ms(200)
             easing.type: Easing.OutCubic
             onRunningChanged: {
                 if (!running && appGrid.searchPullProgress < 0.02)

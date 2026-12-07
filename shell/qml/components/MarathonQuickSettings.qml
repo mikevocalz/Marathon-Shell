@@ -19,8 +19,17 @@ Item {
     // at every scale.
     property real maxHeight: 0
 
-    // The wallpaper, frosted behind the shade.
-    property Item homeBackdrop: null
+    // What the shade frosts, bottom to top: the open app, or the wallpaper
+    // and the home screen.
+    property var backdrops: []
+
+    // A tall screen (a phone upright) has the height for two switches across,
+    // all on one page, and larger discs; a square or wide one keeps three
+    // across in pages of nine.
+    readonly property bool roomy: width > 0 && maxHeight >= 1.5 * width
+    // The switches', the shortcuts' and the media row's disc, and its glyph.
+    readonly property real discSize: roomy ? Silica.Theme.itemSizeSmall : Silica.Theme.itemSizeExtraSmall * 0.75
+    readonly property real glyphSize: roomy ? Math.round(discSize * 0.44) : Silica.Theme.iconSizeSmall
 
     signal closed
     signal launchApp(var app)
@@ -37,34 +46,42 @@ Item {
     // follows the finger.
     readonly property real openProgress: Math.min(1, height / Math.max(1, maxHeight))
 
-    // Backdrop: the ambience's wallpaper, lightly frosted, over any app or
-    // the home screen alike. It keeps the open shade's size while the shade
-    // animates and the shade clips it: resizing it every frame re-ran the
-    // blur at 25-33 ms of GPU per frame on the PinePhone. A solid floor keeps
-    // the shade opaque if the wallpaper is missing.
-    Rectangle {
+    // What is behind the shade, frosted live, over the open shade's region,
+    // so a drag does not redraw it. Where the GPU is too weak, the ambience
+    // at the open shade's size, so a drag doesn't reload it; the shade clips it.
+    FrostedBackdrop {
+        id: frost
+
         anchors.fill: parent
-        color: MColors.elev0
+        visible: supported && quickSettings.backdrops.length > 0
+        sources: quickSettings.backdrops
+        region: Qt.rect(quickSettings.x, quickSettings.y, quickSettings.width, quickSettings.maxHeight)
+        light: AmbienceService.light
+        tone: ambience.tone
     }
-    AppBackdropBlur {
+    KeelAmbienceBackground {
+        id: ambience
+
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         height: quickSettings.maxHeight
-        source: quickSettings.homeBackdrop
-        sourceRect: Qt.rect(0, 0, width, height)
-        blurAmount: 1.0
-        blurMax: MBlur.lg
-        blurMultiplier: 2.2
-        saturation: 0.8
-        brightness: -0.05
-        tint: Qt.rgba(0, 0, 0, 0.5)
-        live: false
+        visible: !frost.visible
+        wallpaper: AmbienceService.wallpaperUrl
+        light: AmbienceService.light
+        brightest: AmbienceService.brightest
+        darkest: AmbienceService.darkest
     }
 
     // The drawn height: follows UIStore while a finger drags the shade and
     // springs to each new height from the release velocity.
     readonly property alias drawnHeight: shadeDrag.value
+    property bool captureWhenClosed: false
+
+    onDrawnHeightChanged: if (captureWhenClosed && drawnHeight <= 0) {
+        captureWhenClosed = false;
+        Qt.callLater(SystemControlStore.captureScreenshot);
+    }
     readonly property alias tracker: shadeDrag
 
     // A drag always comes to rest shut or fully open.
@@ -112,25 +129,42 @@ Item {
     // Drag inside the shade for "follow-finger then snap" close. Grabs
     // the shade chrome (NOT tiles/sliders) and shrinks quickSettingsHeight
     // per-frame as the finger moves up; snaps open/closed on release.
-    DragHandler {
+    MAxisDrag {
         id: dismissDrag
-        target: null
         // Overflowing content scrolls first; the shade closes from its end.
         // Held while active: shrinking the shade moves atYEnd.
-        enabled: active || !shadeScroll.interactive || shadeScroll.atYEnd
-        yAxis.enabled: true
-        xAxis.enabled: false
+        // E-paper pages the content (einkScroll), which closes past its end.
+        enabled: active || !shadeScroll.overflows || (!MMotion.instant && shadeScroll.atYEnd)
+        horizontal: false
         property real startY: 0
         property real startHeight: 0
+        // E-paper: the shade stays put, and closes in one cut once the swipe
+        // up passes a share of it.
+        function closeOnPaper() {
+            if (UIStore.quickSettingsOpen && startY - along(centroid.scenePosition) > startHeight * MMotion.swipeShare) {
+                UIStore.quickSettingsDragging = false;
+                UIStore.closeQuickSettings();
+            }
+        }
         onActiveChanged: {
             if (active) {
-                startY = centroid.position.y;
-                startHeight = UIStore.quickSettingsHeight;
+                startY = along(MMotion.instant ? centroid.scenePressPosition : centroid.scenePosition);
+                // From where the shade is drawn: a settle in flight is caught, not skipped.
+                startHeight = quickSettings.drawnHeight;
                 UIStore.quickSettingsDragging = true;
+                // E-paper: the whole swipe may arrive in this one update.
+                if (MMotion.instant)
+                    closeOnPaper();
             } else {
                 UIStore.quickSettingsDragging = false;
-                const dy = centroid.position.y - startY;
-                const vy = centroid.velocity.y;
+                const dy = along(centroid.scenePosition) - startY;
+                const vy = speed();
+                // E-paper: a swipe up closed it already, or a flick does now.
+                if (MMotion.instant) {
+                    if (vy < -800)
+                        UIStore.closeQuickSettings();
+                    return;
+                }
                 // Fling up OR more than a third of the shade swept up → close.
                 if (vy < -800 || -dy > startHeight * 0.33)
                     UIStore.closeQuickSettings();
@@ -141,7 +175,11 @@ Item {
         onCentroidChanged: {
             if (!active)
                 return;
-            const dy = centroid.position.y - startY;
+            const dy = along(centroid.scenePosition) - startY;
+            if (MMotion.instant) {
+                closeOnPaper();
+                return;
+            }
             if (dy >= 0) {
                 // pull-down past open → iOS rubber-band resistance
                 const c = 0.55;
@@ -162,38 +200,61 @@ Item {
         return list.filter(tile => enabled.indexOf(tile.id) >= 0);
     }
 
+    function onOff(on) {
+        return on ? qsTr("On") : qsTr("Off");
+    }
+    function signalWord(percent) {
+        return percent >= 75 ? qsTr("strong") : percent >= 50 ? qsTr("good") : percent >= 25 ? qsTr("fair") : qsTr("weak");
+    }
+    readonly property var bluetoothDevice: BluetoothManagerCpp.pairedDevices.find(d => d.connected) || null
+
     // Hardware tiles only when the hardware exists: without it they control nothing.
+    // `route` is the Settings page holding a tile opens. The order is the pages'.
     readonly property var tiles: {
-        var t = [
-            {
+        const wifiOn = SystemControlStore.shown("wifi", SystemControlStore.isWifiOn);
+        const wifiJoined = wifiOn && SystemStatusStore.wifiConnected && SystemStatusStore.wifiNetwork !== "";
+        var t = [];
+        if (Network.wifiAvailable)
+            t.push({
                 id: "wifi",
                 icon: "wifi-high",
-                label: qsTr("Wi-Fi"),
-                on: SystemControlStore.isWifiOn
-            }
-        ];
-        if (Modem.modemAvailable)
+                route: "wifi",
+                label: wifiJoined ? SystemStatusStore.wifiNetwork : qsTr("Wi-Fi"),
+                //: Quick settings Wi-Fi tile status, e.g. "Wi-Fi · strong"
+                status: wifiJoined ? qsTr("Wi-Fi · %1").arg(signalWord(SystemStatusStore.wifiStrength)) : wifiOn ? qsTr("Not connected") : qsTr("Off"),
+                on: wifiOn
+            });
+        if (Modem.modemAvailable) {
+            const dataOn = SystemControlStore.shown("cellular", SystemControlStore.isCellularDataOn);
             t.push({
                 id: "cellular",
                 icon: "cell-signal-high",
-                label: qsTr("Mobile"),
-                on: SystemControlStore.isCellularDataOn
+                route: "cellular",
+                label: SystemStatusStore.carrier || qsTr("Mobile"),
+                //: Quick settings mobile tile status: network type and signal, e.g. "LTE · good"
+                status: dataOn ? (SystemStatusStore.dataType ? qsTr("%1 · %2").arg(SystemStatusStore.dataType).arg(signalWord(SystemStatusStore.cellularStrength)) : signalWord(SystemStatusStore.cellularStrength)) : Modem.dataFailed ? qsTr("Can't connect") : Modem.modemEnabled && !Modem.simPresent ? qsTr("No SIM") : Modem.modemEnabled && !Modem.registered ? qsTr("No service") : qsTr("Data off"),
+                on: dataOn
             });
+        }
+        const btOn = SystemControlStore.shown("bluetooth", SystemControlStore.isBluetoothOn);
         t.push({
             id: "bluetooth",
             icon: "bluetooth",
-            label: qsTr("Bluetooth"),
-            on: SystemControlStore.isBluetoothOn
+            route: "bluetooth",
+            label: btOn && bluetoothDevice ? (bluetoothDevice.alias || bluetoothDevice.name) : qsTr("Bluetooth"),
+            status: !btOn ? qsTr("Off") : bluetoothDevice ? qsTr("Connected") : qsTr("On · no device"),
+            on: btOn
         }, {
             id: "airplane",
             icon: "airplane-tilt",
             label: qsTr("Flight"),
-            on: SystemControlStore.isAirplaneModeOn
+            on: SystemControlStore.shown("airplane", SystemControlStore.isAirplaneModeOn)
         }, {
-            id: "dnd",
+            id: "silent",
+            route: "sound",
             icon: "bell-slash",
             label: qsTr("Silent"),
-            on: SystemControlStore.isDndMode
+            on: SystemControlStore.isSilent
         });
         if (FlashlightManagerCpp.available)
             t.push({
@@ -202,18 +263,21 @@ Item {
                 label: qsTr("Torch"),
                 on: SystemControlStore.isFlashlightOn
             });
+        if (Network.hotspotSupported)
+            t.push({
+                id: "hotspot",
+                icon: "broadcast",
+                label: qsTr("Hotspot"),
+                on: SystemControlStore.shown("hotspot", SystemControlStore.isHotspotOn)
+            });
         t.push({
             id: "location",
             icon: "map-pin",
             label: qsTr("Location"),
             on: SystemControlStore.isLocationOn
         }, {
-            id: "hotspot",
-            icon: "broadcast",
-            label: qsTr("Hotspot"),
-            on: SystemControlStore.isHotspotOn
-        }, {
             id: "nightlight",
+            route: "display",
             icon: "moon",
             label: qsTr("Night"),
             on: SystemControlStore.isNightLightOn
@@ -221,19 +285,25 @@ Item {
         if (Display.rotationAvailable)
             t.push({
                 id: "rotation",
+                route: "display",
                 icon: "device-rotate",
-                label: qsTr("Rotation"),
-                on: SystemControlStore.isRotationLocked
+                label: qsTr("Rotate"),
+                status: SystemControlStore.isRotationLocked ? qsTr("Locked") : qsTr("Auto"),
+                on: !SystemControlStore.isRotationLocked
             });
         if (Display.lightAvailable)
             t.push({
                 id: "autobrightness",
+                route: "display",
                 icon: "sun",
-                label: qsTr("Auto"),
+                label: qsTr("Brightness"),
+                //: Quick settings brightness tile status, e.g. "Auto · 24%"
+                status: (SystemControlStore.isAutoBrightnessOn ? qsTr("Auto · %1%") : qsTr("Manual · %1%")).arg(Math.round(SystemControlStore.brightness)),
                 on: SystemControlStore.isAutoBrightnessOn
             });
         t.push({
             id: "lowpower",
+            route: "battery",
             icon: "battery-low",
             label: qsTr("Saver"),
             on: SystemControlStore.isLowPowerMode
@@ -241,11 +311,54 @@ Item {
         if (HapticManager.available)
             t.push({
                 id: "vibration",
+                route: "sound",
                 icon: "vibrate",
                 label: qsTr("Vibrate"),
                 on: SystemControlStore.isVibrationOn
             });
-        return enabledOnly(t);
+        if (typeof TrackpadInput !== "undefined" && TrackpadInput.available)
+            t.push({
+                id: "trackpad",
+                route: "trackpad",
+                icon: "cursor",
+                label: qsTr("Pointer"),
+                on: SettingsManagerCpp.trackpadMode === "mouse"
+            });
+        // E-paper's own control, first and always there: the flashing
+        // clear that takes the ghosts away (docs/design/EINK_MODE.md).
+        const refresh = Display.refreshControls ? [
+            {
+                id: "refresh",
+                route: "display",
+                icon: "arrows-clockwise",
+                label: qsTr("Refresh"),
+                status: qsTr("Clear ghosting"),
+                on: false
+            }
+        ] : [];
+        return refresh.concat(enabledOnly(t));
+    }
+    // Switches in pages of three across by three, or two across by seven on a
+    // tall screen. Paged by id: statuses change every few seconds, and a page
+    // made of the tiles themselves would rebuild every tile on it each time.
+    readonly property int tileColumns: roomy ? 2 : 3
+    readonly property int tilesPerPage: (roomy ? 7 : 3) * tileColumns
+    readonly property var tileIds: tiles.map(t => t.id)
+    property var tilePages: []
+    onTileIdsChanged: repage()
+    // Turned, the shade can change between three and two across.
+    onTilesPerPageChanged: repage()
+    Component.onCompleted: repage()
+    function repage() {
+        const ids = tileIds;
+        const pages = [];
+        for (let i = 0; i < ids.length; i += tilesPerPage)
+            pages.push(ids.slice(i, i + tilesPerPage));
+        if (JSON.stringify(pages) !== JSON.stringify(tilePages))
+            tilePages = pages;
+    }
+    function tileById(id) {
+        return tiles.find(x => x.id === id) || null;
     }
     readonly property bool powerShown: SettingsManagerCpp.enabledQuickSettingsTiles.indexOf("power") >= 0
 
@@ -273,6 +386,7 @@ Item {
         }
     ]
 
+    // A one-shot action: a flat disc with its glyph, the name under it.
     component QSShortcut: Item {
         id: shortcut
 
@@ -280,7 +394,6 @@ Item {
         property string label
         signal activated
 
-        width: Silica.Theme.itemSizeExtraLarge
         height: shortcutColumn.height
         Accessible.role: Accessible.Button
         Accessible.name: label
@@ -292,11 +405,19 @@ Item {
             width: parent.width
             spacing: Silica.Theme.paddingSmall
 
-            GlyphIcon {
+            Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
-                name: shortcut.iconName
-                size: Silica.Theme.iconSizeSmall
-                color: shortcutMouse.pressed ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
+                width: quickSettings.discSize
+                height: width
+                radius: width / 2
+                color: shortcutMouse.pressed ? MColors.whiteOverlay16 : MColors.controlFill
+
+                GlyphIcon {
+                    anchors.centerIn: parent
+                    name: shortcut.iconName
+                    size: quickSettings.glyphSize
+                    color: Silica.Theme.primaryColor
+                }
             }
             Text {
                 width: parent.width
@@ -370,7 +491,7 @@ Item {
         anchors.fill: parent
         // Clipping forces a scissor and breaks batching across the whole
         // shade, and `content` animates its opacity while the shade opens.
-        clip: interactive
+        clip: overflows
         contentHeight: content.y + content.height + Silica.Theme.paddingLarge
         boundsBehavior: Flickable.StopAtBounds
         flickDeceleration: MMotion.flickDecelerationFast
@@ -378,11 +499,22 @@ Item {
 
         // Gated on the open height, not the animating one, so it does not
         // flip while the shade opens.
-        interactive: quickSettings.maxHeight > 0 && contentHeight > quickSettings.maxHeight
+        readonly property bool overflows: quickSettings.maxHeight > 0 && contentHeight > quickSettings.maxHeight
+        interactive: overflows && !MMotion.instant
+
+        MEinkScroll {
+            flickable: shadeScroll
+            onBeyond: step => {
+                if (step > 0)
+                    UIStore.closeQuickSettings();
+            }
+        }
 
         // The shade is hidden, not destroyed: reopen at the top.
-        onVisibleChanged: if (!visible)
-            contentY = 0
+        onVisibleChanged: if (!visible) {
+            contentY = 0;
+            tilePager.positionViewAtBeginning();
+        }
 
         // A tap off the controls dismisses. An item beneath them, not a
         // handler over them: a control that takes the press keeps the tap.
@@ -399,9 +531,11 @@ Item {
             x: Silica.Theme.horizontalPageMargin
             y: Silica.Theme.paddingMedium
             width: shadeScroll.width - Silica.Theme.horizontalPageMargin * 2
-            spacing: quickSettings.compactLayout ? Silica.Theme.paddingLarge : Silica.Theme.paddingLarge * 2
+            spacing: quickSettings.roomy ? Silica.Theme.paddingLarge : Silica.Theme.paddingMedium
 
-            layer.enabled: true
+            // Flattened only while it fades, so it fades as one piece; open,
+            // a slider drag doesn't re-render an offscreen copy every frame.
+            layer.enabled: opacity < 1
 
             // Gesture-coupled reveal: fade + a small settle-up as the shade
             // opens; both collapse to a no-op under reduceMotion.
@@ -413,7 +547,7 @@ Item {
             // ── Date, Settings and Power ─────────────────────────
             Item {
                 width: parent.width
-                height: Silica.Theme.itemSizeExtraSmall
+                height: quickSettings.roomy ? Silica.Theme.itemSizeSmall : Silica.Theme.itemSizeExtraSmall
 
                 Silica.Label {
                     anchors.left: parent.left
@@ -425,6 +559,17 @@ Item {
                     truncationMode: Silica.TruncationMode.Fade
                     color: Silica.Theme.secondaryHighlightColor
                     font.pixelSize: Silica.Theme.fontSizeSmall
+
+                    Silica.Label {
+                        objectName: "batteryLine"
+                        anchors.left: parent.left
+                        anchors.leftMargin: parent.contentWidth + Silica.Theme.paddingSmall
+                        anchors.baseline: parent.baseline
+                        //: Quick settings date line battery, e.g. "· 98% charging"
+                        text: (SystemStatusStore.isCharging ? qsTr("· %1% charging") : qsTr("· %1%")).arg(SystemStatusStore.batteryLevel)
+                        color: Silica.Theme.secondaryColor
+                        font.pixelSize: Silica.Theme.fontSizeExtraSmall
+                    }
                 }
                 Row {
                     id: headerButtons
@@ -449,34 +594,89 @@ Item {
                 }
             }
 
-            // ── Switches, four across ────────────────────────────
-            Grid {
-                id: tileGrid
+            // ── Switches: pages swiped sideways, as on BB10 ──
+            ListView {
+                id: tilePager
 
-                objectName: "tileGrid"
+                objectName: "tilePager"
                 width: parent.width
-                columns: 4
-                rowSpacing: quickSettings.compactLayout ? Silica.Theme.paddingMedium : Silica.Theme.paddingLarge
-                readonly property real cellWidth: width / columns
+                height: contentItem.childrenRect.height
+                orientation: ListView.Horizontal
+                snapMode: ListView.SnapOneItem
+                highlightRangeMode: ListView.StrictlyEnforceRange
+                boundsBehavior: Flickable.StopAtBounds
+                // Every page stays built: few, and switches off-screen keep their state.
+                cacheBuffer: Math.max(1, width) * quickSettings.tilePages.length
+                // The neighbouring pages would show in the page margins.
+                clip: true
+                // The page count, not the pages: live statuses rebuild the
+                // tiles every few seconds, and a new model would reset the page.
+                model: quickSettings.tilePages.length
+
+                delegate: Grid {
+                    id: page
+
+                    required property int index
+                    width: tilePager.width
+                    columns: quickSettings.tileColumns
+                    rowSpacing: quickSettings.roomy ? Silica.Theme.paddingMedium : Silica.Theme.paddingSmall
+                    columnSpacing: quickSettings.roomy ? Silica.Theme.paddingLarge : Silica.Theme.paddingSmall
+
+                    Repeater {
+                        model: quickSettings.tilePages[page.index] || []
+                        delegate: MQSTile {
+                            required property var modelData
+                            // Its live state, rebound in place as it changes.
+                            readonly property var t: quickSettings.tileById(modelData) || ({})
+                            width: (page.width - (page.columns - 1) * page.columnSpacing) / page.columns
+                            height: quickSettings.roomy ? Silica.Theme.itemSizeLarge : implicitHeight
+                            discSize: quickSettings.discSize
+                            glyphSize: quickSettings.glyphSize
+                            iconName: t.icon || ""
+                            label: t.label || ""
+                            status: t.status !== undefined ? t.status : t.id === "hotspot" && t.on ? SystemControlStore.hotspotSsid : quickSettings.onOff(t.on)
+                            hasPage: t.route !== undefined
+                            on: t.on === true
+                            busy: SystemControlStore.pendingSwitches.indexOf(modelData) >= 0
+                            onToggled: quickSettings.toggle(modelData)
+                            onHeld: quickSettings.hold(modelData)
+                            onOpened: quickSettings.openSettings(t.route)
+                        }
+                    }
+                }
+            }
+
+            // Which page: a dot for each, the current one lit; a tap goes there.
+            Row {
+                objectName: "tilePageDots"
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: Silica.Theme.paddingMedium
+                visible: quickSettings.tilePages.length > 1
 
                 Repeater {
-                    model: quickSettings.tiles
-                    delegate: MQSTile {
-                        required property var modelData
-                        width: tileGrid.cellWidth
-                        iconName: modelData.icon
-                        label: modelData.label
-                        on: modelData.on === true
-                        busy: SystemControlStore.pendingSwitches.indexOf(modelData.id) >= 0
-                        onToggled: quickSettings.toggle(modelData.id)
-                        onHeld: quickSettings.hold(modelData.id)
+                    model: quickSettings.tilePages.length
+                    delegate: MouseArea {
+                        id: dot
+
+                        required property int index
+                        width: Silica.Theme.paddingLarge
+                        height: width
+                        onClicked: tilePager.currentIndex = index
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: Math.round(Silica.Theme.paddingSmall * 1.2)
+                            height: width
+                            radius: width / 2
+                            color: dot.index === tilePager.currentIndex ? Silica.Theme.highlightColor : Silica.Theme.rgba(Silica.Theme.primaryColor, 0.3)
+                        }
                     }
                 }
             }
 
             Column {
                 width: parent.width
-                visible: quickSettings.hotspotDetailsShown
+                visible: quickSettings.hotspotDetailsShown && !SessionStore.isLocked
 
                 Silica.DetailItem {
                     leftMargin: 0
@@ -495,9 +695,11 @@ Item {
             // ── Brightness and volume ────────────────────────────
             Column {
                 width: parent.width
+                spacing: Silica.Theme.paddingSmall
 
                 MQSSlider {
                     objectName: "brightnessSlider"
+                    height: quickSettings.roomy ? Silica.Theme.itemSizeSmall + Silica.Theme.paddingSmall : implicitHeight
                     width: parent.width
                     iconName: "sun"
                     a11yName: qsTr("Brightness")
@@ -505,7 +707,18 @@ Item {
                     onMoved: v => SystemControlStore.setBrightnessFromUser(v)
                 }
                 MQSSlider {
+                    objectName: "warmthSlider"
+                    height: quickSettings.roomy ? Silica.Theme.itemSizeSmall + Silica.Theme.paddingSmall : implicitHeight
+                    visible: SystemControlStore.hasWarmLight && SystemControlStore.isNightLightOn
+                    width: parent.width
+                    iconName: "moon"
+                    a11yName: qsTr("Warmth")
+                    value: SystemControlStore.nightLightWarmth
+                    onMoved: v => SystemControlStore.setNightLightWarmth(v)
+                }
+                MQSSlider {
                     objectName: "volumeSlider"
+                    height: quickSettings.roomy ? Silica.Theme.itemSizeSmall + Silica.Theme.paddingSmall : implicitHeight
                     width: parent.width
                     iconName: "speaker-high"
                     a11yName: qsTr("Volume")
@@ -518,7 +731,9 @@ Item {
                 objectName: "nowPlaying"
                 readonly property bool active: MPRIS2Controller.hasActivePlayer
                 width: parent.width
-                height: Math.max(implicitHeight, Silica.Theme.itemSizeSmall)
+                height: Math.max(implicitHeight, quickSettings.roomy ? Silica.Theme.itemSizeLarge : Silica.Theme.itemSizeSmall)
+                badgeSize: quickSettings.roomy ? quickSettings.discSize : Silica.Theme.iconSizeMedium
+                badgeGlyphSize: quickSettings.roomy ? Silica.Theme.iconSizeSmall : Silica.Theme.iconSizeExtraSmall
                 variant: "music"
                 iconName: "music-note"
                 // A radio stream may have no title; its station is the artist.
@@ -537,25 +752,35 @@ Item {
                 }
                 onPreviousClicked: {
                     MHaptics.light();
+                    if (MPRIS2Controller.desktopEntry)
+                        Tasks.wakeApp(MPRIS2Controller.desktopEntry);
                     MPRIS2Controller.previous();
                 }
                 onPlayPauseClicked: {
                     MHaptics.light();
+                    if (MPRIS2Controller.desktopEntry)
+                        Tasks.wakeApp(MPRIS2Controller.desktopEntry);
                     MPRIS2Controller.playPause();
                 }
                 onNextClicked: {
                     MHaptics.light();
+                    if (MPRIS2Controller.desktopEntry)
+                        Tasks.wakeApp(MPRIS2Controller.desktopEntry);
                     MPRIS2Controller.next();
                 }
             }
 
             // ── Shortcuts, on the switch columns ─────────────────
             Row {
+                objectName: "shortcutsRow"
+                width: parent.width
+                topPadding: Silica.Theme.paddingLarge
+
                 Repeater {
                     model: quickSettings.shortcuts
                     delegate: QSShortcut {
                         required property var modelData
-                        width: tileGrid.cellWidth
+                        width: parent.width / quickSettings.shortcuts.length
                         iconName: modelData.icon
                         label: modelData.label
                         onActivated: quickSettings.doAction(modelData.id)
@@ -580,8 +805,8 @@ Item {
         case "airplane":
             SystemControlStore.toggleAirplaneMode();
             break;
-        case "dnd":
-            SystemControlStore.toggleDndMode();
+        case "silent":
+            SystemControlStore.toggleSilent();
             break;
         case "torch":
             SystemControlStore.toggleFlashlight();
@@ -607,6 +832,14 @@ Item {
         case "vibration":
             SystemControlStore.toggleVibration();
             break;
+        case "trackpad":
+            SettingsManagerCpp.trackpadMode = SettingsManagerCpp.trackpadMode === "mouse" ? "gesture" : "mouse";
+            break;
+        case "refresh":
+            // The clear waits for a still screen, so the shade is gone from it.
+            quickSettings.closed();
+            Display.fullRefresh();
+            break;
         case "settings":
             quickSettings.closed();
             quickSettings.launchApp({
@@ -617,8 +850,19 @@ Item {
         }
     }
 
+    // Holding a tile opens its page in Settings.
+    function openSettings(route) {
+        quickSettings.closed();
+        quickSettings.launchApp({
+            "id": "settings",
+            "name": "Settings",
+            "route": route
+        });
+    }
+
     function hold(id) {
-        if (id !== "hotspot")
+        // The hotspot's details show its password: not over the lock screen.
+        if (id !== "hotspot" || SessionStore.isLocked)
             return;
         MHaptics.light();
         SystemControlStore.ensureHotspotCredentials();
@@ -635,9 +879,9 @@ Item {
         }
         switch (id) {
         case "screenshot":
-            // Dismiss first so the shade isn't in the capture.
+            // Captured once the shade has closed, so it isn't in the picture.
+            quickSettings.captureWhenClosed = true;
             quickSettings.closed();
-            SystemControlStore.captureScreenshot();
             break;
         case "power":
             quickSettings.closed();

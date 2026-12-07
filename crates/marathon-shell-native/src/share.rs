@@ -3,7 +3,8 @@
 //! sheet with the apps whose manifest's shareMethods take its type, and the
 //! clipboard for text; the chosen app is brought to the front and handed the
 //! request on its org.marathonos.<id> name at /share/<method>. Android's
-//! activities join the sheet through deckardd.
+//! activities join the sheet through deckardd. Files can go over Bluetooth:
+//! the sheet picks the device, and obexd sends them (`crate::obex`).
 
 use crate::i18n::fl;
 use std::collections::HashMap;
@@ -85,6 +86,7 @@ struct Item {
 #[derive(Clone)]
 enum Target {
     Clipboard,
+    Bluetooth,
     App { app_id: String, method: String },
     Android { activity: String },
 }
@@ -298,8 +300,7 @@ impl ShareIface {
                 items.push(Item {
                     name: host_path
                         .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
+                        .map_or_default(|n| n.to_string_lossy().into_owned()),
                     mime: mime_of(&host_path),
                     text: String::new(),
                     host_path: host,
@@ -332,8 +333,7 @@ impl ShareIface {
                 let name = capped(
                     Path::new(&text_of(field("name")))
                         .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default()
+                        .map_or_default(|n| n.to_string_lossy().into_owned())
                         .as_str(),
                     256,
                 );
@@ -381,14 +381,21 @@ impl ShareIface {
             items
                 .iter()
                 .find(|i| i.file.is_some())
-                .map(|i| i.mime.clone())
-                .unwrap_or_default()
+                .map_or_default(|i| i.mime.clone())
         };
         let mut targets = Vec::new();
         let mut shown: Vec<Value<'_>> = Vec::new();
         for (id, target, entry) in app_targets(&mime, &[from, source.clone()]) {
             targets.push((id, target));
             shown.push(Value::from(entry));
+        }
+        if !text_only && has_bluetooth() {
+            targets.push(("bluetooth".into(), Target::Bluetooth));
+            shown.push(Value::from(HashMap::from([
+                ("id", "bluetooth"),
+                ("name", "Bluetooth"),
+                ("glyph", "bluetooth"),
+            ])));
         }
         if text_only {
             targets.push(("clipboard".into(), Target::Clipboard));
@@ -446,6 +453,10 @@ impl ShareIface {
         );
         Ok(())
     }
+}
+
+fn has_bluetooth() -> bool {
+    std::fs::read_dir("/sys/class/bluetooth").is_ok_and(|mut d| d.next().is_some())
 }
 
 /// deckardd lists the Android activities that take the type; they join the
@@ -524,6 +535,13 @@ fn ask_android(serial: u64, mime: String, source: String, files: usize) {
     });
 }
 
+/// `AA:BB:CC:DD:EE:FF`.
+fn is_address(a: &str) -> bool {
+    a.len() == 17
+        && a.split(':')
+            .all(|b| b.len() == 2 && b.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
 /// The resources as the chosen app takes them: text, or a descriptor.
 fn configuration(r: &Request) -> HashMap<&'static str, Value<'static>> {
     let resources: Vec<Value<'static>> = r
@@ -554,11 +572,28 @@ impl Share {
     #[allow(clippy::unused_self, reason = "a QML invokable")]
     fn choose(&self, target_id: &QString) {
         let id = target_id.to_string();
+        // The sheet's device picker answers "bluetooth:<address>".
+        let (id, device) = match id.split_once(':') {
+            Some(("bluetooth", address)) => ("bluetooth".to_owned(), Some(address.to_owned())),
+            _ => (id, None),
+        };
         let Some(r) = request().take() else { return };
         let Some(target) = r.targets.iter().find(|t| t.0 == id).map(|t| t.1.clone()) else {
             return;
         };
         match target {
+            Target::Bluetooth => {
+                let Some(address) = device.filter(|a| is_address(a)) else {
+                    return;
+                };
+                let files = r
+                    .items
+                    .into_iter()
+                    .filter_map(|i| Some((i.name, i.file?)))
+                    .collect();
+                crate::obex::send(address, files);
+                emit(move |obj| obj.delivered(&QString::from(&id)));
+            }
             Target::Clipboard => {
                 let text = r
                     .items
@@ -683,9 +718,8 @@ pub struct ShareRust;
 impl cxx_qt::Initialize for Share {
     fn initialize(self: Pin<&mut Self>) {
         QT.set(self.qt_thread()).ok();
-        io::spawn(async {
+        io::each_session_bus(|bus| async move {
             let served = async {
-                let bus = io::session_bus().await?;
                 bus.object_server().at("/", ShareIface).await?;
                 bus.request_name("org.sailfishos.share").await
             };

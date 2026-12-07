@@ -19,8 +19,6 @@ Item {
     property real searchPullProgress: 0
     property bool searchGestureActive: false
     property var compositor: null
-    // Re-read when the date string turns over at midnight.
-    readonly property date today: SystemStatusStore.dateString ? new Date() : new Date()
 
     signal closed
 
@@ -38,7 +36,7 @@ Item {
         for (var i = 0; i < taskGrid.count; ++i) {
             var card = taskGrid.itemAtIndex(i) as TaskCard;
             if (card && card.appId === appId) {
-                taskGrid.showPage(Math.floor(i / 4));
+                taskGrid.showPage(Math.floor(i / (2 * taskGrid.pageRows)));
                 return;
             }
         }
@@ -103,9 +101,9 @@ Item {
                 if (taskSwitcher.searchPullProgress > commitThreshold || velocity > 0.25) {
                     Logger.info("TaskSwitcher", "Pull down threshold met - opening search (" + deltaY + "px)");
                     UIStore.openSearch();
-                    taskSwitcher.searchPullProgress = 0;
                 }
             }
+            taskSwitcher.searchPullProgress = 0;
             isDragging = false;
             isVertical = false;
             taskSwitcher.searchGestureActive = false;
@@ -114,75 +112,18 @@ Item {
             isDragging = false;
             isVertical = false;
             taskSwitcher.searchGestureActive = false;
+            taskSwitcher.searchPullProgress = 0;
         }
-    }
-
-    // The time and the date take the tone of their own backdrops, as on the lock screen.
-    WallpaperTone {
-        id: clockTone
-
-        objectName: "emptyClockTone"
-        x: emptyClock.x
-        y: emptyClock.y - emptyClock.spacing
-        width: emptyClock.width
-        height: emptyTime.height + Math.round(1.5 * emptyClock.spacing)
-        visible: emptyClock.visible
-    }
-
-    WallpaperTone {
-        id: dateTone
-
-        objectName: "emptyDateTone"
-        x: emptyClock.x
-        y: emptyClock.y + emptyTime.height + Math.round(emptyClock.spacing / 2)
-        width: emptyClock.width
-        height: emptyClock.height - emptyTime.height + Math.round(emptyClock.spacing / 2)
-        visible: emptyClock.visible
     }
 
     // No open apps: the lock screen's clock, in the same place.
-    Column {
-        id: emptyClock
-
+    LockClock {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        // Matches MarathonLockScreen's clockColumn, compact rule included.
-        anchors.topMargin: (Constants.isSquareScreen || Constants.screenHeight < 800 ? Math.round(Constants.screenHeight * 0.14) : Math.round(190 * Constants.scaleFactor)) - Constants.statusBarHeight
+        anchors.topMargin: screenY - Constants.statusBarHeight
         width: parent.width * 0.9
-        spacing: Constants.spacingSmall
         visible: Tasks.taskCount === 0
         z: 1
-
-        Silica.Label {
-            id: emptyTime
-
-            width: parent.width
-            text: SystemStatusStore.timeString
-            horizontalAlignment: Text.AlignHCenter
-            fontSizeMode: Text.HorizontalFit
-            font.pixelSize: Math.round(Silica.Theme.fontSizeHuge * 1.9)
-            font.weight: Font.ExtraLight
-            color: clockTone.glyph
-            style: Text.Outline
-            styleColor: clockTone.halo
-        }
-        Silica.Label {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: Qt.formatDate(taskSwitcher.today, "dddd")
-            font.pixelSize: Silica.Theme.fontSizeLarge
-            color: dateTone.glyph
-            style: Text.Outline
-            styleColor: dateTone.halo
-        }
-        Silica.Label {
-            anchors.horizontalCenter: parent.horizontalCenter
-            //: Qt date format pattern: keep the letters d, M, y; reorder or add separators only. Day and month for the task switcher date, e.g. 26 October
-            text: Qt.formatDate(taskSwitcher.today, qsTr("d MMMM"))
-            font.pixelSize: Silica.Theme.fontSizeLarge
-            color: dateTone.glyph
-            style: Text.Outline
-            styleColor: dateTone.halo
-        }
     }
 
     Connections {
@@ -196,14 +137,16 @@ Item {
     GridView {
         id: taskGrid
 
-        // Two by two cards a page, as BB10's active frames, filling their
-        // cells whatever the screen's shape; pages scroll vertically. The
-        // gap between cards and at the edges is paddingMedium.
+        // Two cards a row, as BB10's active frames, filling their cells;
+        // pages scroll vertically. Two rows a page, three where two would
+        // make the cards taller than 1.4 times their width. The gap between
+        // cards and at the edges is paddingMedium.
         readonly property real gap: Silica.Theme.paddingMedium
         readonly property real bannerHeight: Silica.Theme.iconSizeSmall + 2 * Silica.Theme.paddingSmall
+        readonly property int pageRows: height > 1.4 * width ? 3 : 2
         readonly property int rows: Math.ceil(count / 2)
-        readonly property int pages: Math.max(1, Math.ceil(rows / 2))
-        readonly property real pageHeight: 2 * cellHeight
+        readonly property int pages: Math.max(1, Math.ceil(rows / pageRows))
+        readonly property real pageHeight: pageRows * cellHeight
         // Every card's cover area; Keel covers are laid out at this size.
         readonly property size coverSize: Qt.size(Math.max(0, cellWidth - gap), Math.max(0, cellHeight - gap - bannerHeight))
         property int dragStartPage: 0
@@ -229,11 +172,11 @@ Item {
         anchors.margins: gap / 2
         anchors.bottomMargin: Constants.bottomBarHeight + gap / 2
         cellWidth: Math.floor(width / 2)
-        cellHeight: Math.floor(height / 2)
+        cellHeight: Math.floor(height / pageRows)
         // Pads a part-filled last page so it can be paged to.
         footer: Item {
             width: 1
-            height: (taskGrid.pages * 2 - taskGrid.rows) * taskGrid.cellHeight
+            height: (taskGrid.pages * taskGrid.pageRows - taskGrid.rows) * taskGrid.cellHeight
         }
         clip: true
         Component.onCompleted: {
@@ -242,8 +185,10 @@ Item {
         }
         flickableDirection: Flickable.VerticalFlick
         pressDelay: 0
-        interactive: pages > 1
-        boundsBehavior: Flickable.StopAtBounds
+        // On e-paper the cards never follow the finger: einkPages turns them.
+        interactive: pages > 1 && !MMotion.instant
+        // Past the first or last page the cards give, then spring back.
+        boundsBehavior: Flickable.DragAndOvershootBounds
         model: Tasks
         cacheBuffer: Math.max(0, height * 2)
         reuseItems: true
@@ -256,6 +201,15 @@ Item {
             dragStartPage = Math.round((contentY - originY) / pageHeight);
         }
         onDragEnded: settle()
+
+        MEinkSwipe {
+            id: einkPages
+
+            extent: taskGrid.pageHeight
+            horizontal: false
+            enabled: MMotion.instant && taskGrid.pages > 1
+            onTurn: step => taskGrid.showPage(Math.round((taskGrid.contentY - taskGrid.originY) / taskGrid.pageHeight) + step)
+        }
         onFlickStarted: cancelFlick()
 
         NumberAnimation {
@@ -263,7 +217,7 @@ Item {
 
             target: taskGrid
             property: "contentY"
-            duration: MMotion.moderate
+            duration: MMotion.ms(MMotion.moderate)
             easing.type: Easing.OutCubic
         }
 
@@ -277,7 +231,6 @@ Item {
             taskSwitcherVisible: taskSwitcher.visible && taskSwitcher.pageActive
             gridMoving: taskGrid.moving
             gridDragging: taskGrid.dragging
-            swipeClaimsDrag: !taskGrid.interactive || taskGrid.atYEnd
             onClosed: taskSwitcher.closed()
         }
 
@@ -302,13 +255,13 @@ Item {
             NumberAnimation {
                 property: "opacity"
                 to: 0
-                duration: MMotion.quick
+                duration: MMotion.ms(MMotion.quick)
                 easing.type: Easing.OutCubic
             }
             NumberAnimation {
                 property: "scale"
                 to: 0.9
-                duration: MMotion.quick
+                duration: MMotion.ms(MMotion.quick)
                 easing.type: Easing.OutCubic
             }
         }
@@ -317,13 +270,13 @@ Item {
         displaced: Transition {
             NumberAnimation {
                 properties: "x,y"
-                duration: MMotion.moderate
+                duration: MMotion.ms(MMotion.moderate)
                 easing.type: Easing.OutCubic
             }
             NumberAnimation {
                 properties: "opacity,scale"
                 to: 1
-                duration: MMotion.moderate
+                duration: MMotion.ms(MMotion.moderate)
                 easing.type: Easing.OutCubic
             }
         }
@@ -365,7 +318,7 @@ Item {
 
     Behavior on opacity {
         NumberAnimation {
-            duration: Constants.animationSlow
+            duration: MMotion.ms(Constants.animationSlow)
             easing.type: Easing.OutCubic
         }
     }

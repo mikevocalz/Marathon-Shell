@@ -16,12 +16,22 @@ Page {
     property var messages: []
     readonly property string recipientNumber: conversation.contactNumber
     property string contactName: conversation.contactName || ""
+    readonly property string shownNumber: conversation.displayNumber || Sms.formatNumber(recipientNumber)
     readonly property bool hasModem: Telephony.hasModem
     readonly property bool canSend: hasModem && pendingText === "" && (input.text.trim() !== "" || attachments.length > 0)
     property string pendingText: ""
     property string sendError: ""
     // Pictures to send with the text, as MMS: [{contentType, filePath, name}].
     property var attachments: []
+    // Texts are read while the thread is on screen, not while it waits
+    // behind another app.
+    readonly property bool reading: status === PageStatus.Active && Application.state === Qt.ApplicationActive
+
+    function markRead() {
+        const current = app.conversations.find(c => c.id === conversation.id);
+        if (reading && current && current.unreadCount > 0)
+            Sms.markAsRead(conversation.id);
+    }
 
     function load() {
         messages = Logic.messageRows(Sms.getMessages(conversation.id));
@@ -73,16 +83,33 @@ Page {
         pageStack.push(pickerComponent);
     }
 
+    // telephonyd's SendFailed codes.
     function failureText(reason) {
-        if (/modem/i.test(reason))
-            return qsTr("Not sent. No mobile network is available; check the SIM card and signal.");
-        return qsTr("Not sent. Check your mobile signal and try again.");
+        switch (reason) {
+        case "no-modem":
+            return qsTr("Not sent. The phone's modem isn't ready yet; try again in a moment.");
+        case "no-smsc":
+            return qsTr("Not sent. This SIM has no message centre number; your carrier can set one.");
+        case "network":
+            return qsTr("Not sent. No mobile network is available; check the signal and try again.");
+        case "sim":
+            return qsTr("Not sent. Check the SIM card.");
+        case "refused":
+            return qsTr("Not sent. The network refused the message.");
+        case "attachment":
+            return qsTr("Not sent. An attachment couldn't be read.");
+        case "too-large":
+            return qsTr("Not sent. It's too large to send as a picture message.");
+        case "mms-unavailable":
+            return qsTr("Not sent. Picture messages aren't set up for this SIM.");
+        default:
+            return qsTr("Not sent. Try again.");
+        }
     }
 
+    onReadingChanged: markRead()
     Component.onCompleted: {
         load();
-        if (conversation.unreadCount > 0)
-            Sms.markAsRead(conversation.id);
         input.text = app.drafts[conversation.id] || "";
     }
 
@@ -122,10 +149,16 @@ Page {
         }
 
         function onMessageReceived(sender, text, timestamp) {
-            if (Logic.sameNumber(sender, root.recipientNumber)) {
+            if (Logic.sameNumber(sender, root.recipientNumber))
                 root.load();
-                Sms.markAsRead(root.conversation.id);
-            }
+        }
+    }
+
+    Connections {
+        target: root.app
+
+        function onConversationsChanged() {
+            root.markRead();
         }
     }
 
@@ -142,8 +175,8 @@ Page {
         model: root.messages
 
         header: PageHeader {
-            title: root.contactName || Logic.formatNumber(root.recipientNumber)
-            description: root.contactName ? Logic.formatNumber(root.recipientNumber) : ""
+            title: root.contactName || root.shownNumber
+            description: root.contactName ? root.shownNumber : ""
         }
 
         PullDownMenu {
@@ -294,6 +327,8 @@ Page {
                 }
                 height: Math.min(implicitHeight, root.height / 3)
                 placeholderText: qsTr("Type message")
+                // Send (or a tap anywhere) leaves the keyboard up for the next message.
+                focusOutBehavior: FocusBehavior.KeepFocus
                 label: root.attachments.length > 0 ? qsTr("MMS") : text === "" ? qsTr("SMS") : sms.parts > 1 ? qsTr("SMS (%1) · %2/%3").arg(sms.parts).arg(sms.used).arg(sms.limit) : qsTr("SMS · %1/%2").arg(sms.used).arg(sms.limit)
                 EnterKey.enabled: root.canSend
                 EnterKey.iconSource: "image://theme/icon-m-send"

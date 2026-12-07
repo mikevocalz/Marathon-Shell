@@ -9,6 +9,7 @@ the updater writes, and they hold no personal data.
 | Image | Encrypted partition | Holds | Created |
 |---|---|---|---|
 | Raspberry Pi 5 / HackberryPi CM5, A/B layout | `marathon_data` | `/var`, `/home` (as `/var/home`), the `/etc` overlay's upper layer | by the initramfs on first boot ([below](#first-boot-pi)) |
+| Zinwa Q25 | `home.luks`, a file beside the root images on the userdata carrier | `/home`; `/var/lib/marathon-data-key` is bound from `/home/.marathon-data-key` | by `q25-home-crypt.service` on first boot ([below](#first-boot-q25)) |
 | QEMU dev-sim, A/B layout | `pmOS_root` | the whole root, `/var` and `/home` included | by duranium's systemd-repart on first boot |
 | Single-root images (Librem 5, PinePhone, OnePlus 6, QEMU single) | none | | |
 
@@ -51,6 +52,31 @@ reads only keyboards; it has no touch input, so a Plymouth digit pad for
 touch-only phones is not possible. unl0kr, which pmOS already puts in the
 initramfs, has an on-screen keyboard (full layout, not a digit pad) and is the
 prompt a touch-only phone would use.
+
+**Q25 (systemd, before `local-fs.target`).** The Q25's root is itself an
+ext4 file on the carrier, so the container is another file there, opened from
+the real root by `q25-home-crypt.service` (`device-zinwa-q25-marathon`) and
+mounted on `/home`. It tries the empty passphrase, then asks with the shell's
+PIN pad, as the other carrier phones below do, drawn in software (linuxfb on
+DRM dumb buffers) because the GPU is set up later. The pad takes taps and the
+QWERTY keyboard: the letters that carry 1-9 on the Alt layer (W E R S D F Z X
+C) type their digit without Alt, and each key is labelled with its letter.
+If the pad cannot start, `plymouth ask-for-password` asks with the Marathon
+splash, its answer passed through the same letter-to-digit map
+(`/etc/vconsole.conf` gives Plymouth the Q25 layout); unl0kr without a
+keyboard. It writes the same boot-unlocked note. If the container cannot be
+opened or made, `/home` stays the root's own, unencrypted.
+
+**Other carrier phones (`marathon-carrier-home-crypt`).** As on the Q25, but a
+phone without a keyboard gets the shell's own PIN pad,
+`marathon-shell-bin --home-unlock -- <command>`: the lock screen's keypad
+under the Marathon mark, on eglfs on the card driving the panel, at the
+device profile's scale, with the session's touch reader. It runs the
+cryptsetup command with each PIN on stdin, shows "Wrong PIN. Try again" when
+it fails, and quits once one opens `/home`. If the pad cannot start, unl0kr
+asks; `71-marathon-touch.rules` hides touchscreens from libinput, which unl0kr
+reads them through, so it is masked under `/run/udev/rules.d` while unl0kr
+runs.
 
 **QEMU (systemd in the initrd).** duranium's crypttab, `root
 PARTLABEL=pmOS_root /dev/null luks,keyfile-timeout=0`, tries the empty
@@ -122,6 +148,17 @@ but `lost+found`, then runs `luksFormat` (empty passphrase), makes a fresh
 ext4 inside and seeds it from the slot's `/var` and `/home`. If encryption
 fails it formats the partition plain and boots unencrypted. A partition that
 holds anything is never reformatted.
+
+## First boot (Q25)
+
+With no `home.luks` beside the root image, `q25-home-crypt` makes one (sparse,
+the carrier's free space less 72 GiB for two root images, at least 8 GiB),
+formats it with the empty passphrase, makes ext4 inside and copies the root's
+`/home` in, marked by `.marathon-seeded`. A new root image from an update
+finds the same container. The root's own `/home` stays under the mount, so
+anything written there before the first boot is still on the plain root.
+Factory reset on the Q25 is deleting `home.luks`: the next boot makes a new
+one.
 
 ## Factory reset contract
 

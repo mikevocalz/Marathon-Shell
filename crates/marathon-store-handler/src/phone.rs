@@ -5,7 +5,9 @@
 //! shortest side, and it either declares `Purism::form_factor` mobile or has
 //! a `display_length` admitting 360 px together with a touch `<control>`, in
 //! `requires`, `recommends` or `supports`. Anything else, including an app
-//! that says nothing, is left out.
+//! that says nothing, is left out. A fitting app is phone-first when it
+//! declares the mobile form factor, or expects touch (`requires` or
+//! `recommends`) and recommends no screen bigger than a phone.
 //!
 //! The fitting apps' details go to Reef as `flathub.json`, in the language
 //! the catalogue is written in.
@@ -32,8 +34,10 @@ const PHONE_MAX: u32 = 768;
 struct Component {
     app: bool,
     required_too_big: bool,
+    recommended_too_big: bool,
     fits: bool,
     touch: bool,
+    touch_expected: bool,
     mobile: bool,
     details: App,
 }
@@ -57,14 +61,30 @@ pub struct App {
     /// The newest release's version and Unix time (0: unknown).
     pub version: String,
     pub released: u64,
+    /// Made for a phone first; the Store's banner prefers these.
+    pub phone_first: bool,
+    /// Says nothing that fits a phone, nor rules one out (Telegram Desktop):
+    /// the Store finds it in search, marked, and lists it nowhere else.
+    pub desktop_only: bool,
 }
 
 const MAX_SCREENSHOTS: usize = 5;
+/// Changes when `flathub.json` does, so a cache from before is read again.
+const ROWS_FORMAT: u64 = 4;
 const MAX_DESCRIPTION: usize = 4000;
 
 impl Component {
+    /// An application that does not require a bigger screen than a phone's.
+    fn listable(&self) -> bool {
+        self.app && !self.required_too_big
+    }
+
     fn phone_ready(&self) -> bool {
         self.app && !self.required_too_big && (self.mobile || (self.fits && self.touch))
+    }
+
+    fn phone_first(&self) -> bool {
+        self.mobile || (self.touch_expected && !self.recommended_too_big)
     }
 }
 
@@ -98,8 +118,7 @@ fn attribute(e: &BytesStart, name: &str) -> String {
     e.try_get_attribute(name)
         .ok()
         .flatten()
-        .map(|a| a.value.into_owned())
-        .unwrap_or_default()
+        .map_or_default(|a| a.value.into_owned())
 }
 
 /// The ids of the apps in an `AppStream` catalogue that fit a phone, sorted.
@@ -109,11 +128,22 @@ fn phone_apps(source: impl BufRead) -> io::Result<Vec<String>> {
 }
 
 /// The apps in an `AppStream` catalogue that fit a phone, by id.
+#[cfg(test)]
+fn fitting(source: impl BufRead) -> io::Result<Vec<App>> {
+    Ok(applications(source)?
+        .into_iter()
+        .filter(|a| !a.desktop_only)
+        .collect())
+}
+
+/// The applications in an `AppStream` catalogue that do not require a bigger
+/// screen than a phone's, by id; those that don't say they fit one are
+/// `desktop_only`.
 #[allow(
     clippy::too_many_lines,
     reason = "one pass over the catalogue's events"
 )]
-pub fn fitting(source: impl BufRead) -> io::Result<Vec<App>> {
+pub fn applications(source: impl BufRead) -> io::Result<Vec<App>> {
     // Untrimmed: "&amp;" splits text, and trimming each piece lost the
     // spaces around it. Every value is trimmed where it is read.
     let mut reader = Reader::from_reader(source);
@@ -186,10 +216,12 @@ pub fn fitting(source: impl BufRead) -> io::Result<Vec<App>> {
             Event::End(_) => {
                 let name = path.pop().unwrap_or_default();
                 let foreign = translated.pop().unwrap_or(false);
-                let parent = path.last().map(String::as_str).unwrap_or_default();
+                let parent = path.last().map_or_default(String::as_str);
                 let in_component = path.len() >= 2 && path[1] == "component";
                 if !in_component && name == "component" && path.len() == 1 {
-                    if component.phone_ready() && !component.details.id.is_empty() {
+                    if component.listable() && !component.details.id.is_empty() {
+                        component.details.phone_first = component.phone_first();
+                        component.details.desktop_only = !component.phone_ready();
                         out.push(std::mem::take(&mut component.details));
                     }
                 } else if in_component && !foreign {
@@ -215,10 +247,14 @@ pub fn fitting(source: impl BufRead) -> io::Result<Vec<App>> {
                             Some(false) if parent == "requires" => {
                                 component.required_too_big = true;
                             }
+                            Some(false) if parent == "recommends" => {
+                                component.recommended_too_big = true;
+                            }
                             _ => {}
                         }
                     } else if relation && name == "control" && text.trim() == "touch" {
                         component.touch = true;
+                        component.touch_expected |= parent != "supports";
                     } else if parent == "custom"
                         && name == "value"
                         && custom_key == "Purism::form_factor"
@@ -278,6 +314,9 @@ fn details(
 }
 
 fn paragraph(description: &mut String, text: &str) {
+    // AppStream collapses a paragraph's whitespace: its line breaks and
+    // indentation are the XML's, and kept they broke lines mid-sentence.
+    let text = &text.split_whitespace().collect::<Vec<_>>().join(" ");
     if description.len() + text.len() > MAX_DESCRIPTION {
         return;
     }
@@ -316,13 +355,13 @@ fn modified(path: &Path) -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// The phone apps of a catalogue file, gzip or plain.
+/// The applications of a catalogue file, gzip or plain (see [`applications`]).
 pub fn read_catalogue(path: &Path) -> io::Result<Vec<App>> {
     let file = BufReader::new(File::open(path)?);
     if path.extension().is_some_and(|e| e == "gz") {
-        fitting(BufReader::new(flate2::bufread::GzDecoder::new(file)))
+        applications(BufReader::new(flate2::bufread::GzDecoder::new(file)))
     } else {
-        fitting(file)
+        applications(file)
     }
 }
 
@@ -339,13 +378,21 @@ pub fn publish(state: &StateDir) -> io::Result<()> {
     let cached: Option<Value> = fs::read(&cache)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .filter(|v: &Value| v["source"].as_u64() == Some(stamp) && rows.is_file());
+        .filter(|v: &Value| {
+            v["source"].as_u64() == Some(stamp)
+                && v["format"].as_u64() == Some(ROWS_FORMAT)
+                && rows.is_file()
+        });
     let record = if let Some(record) = cached {
         record
     } else {
         let apps = read_catalogue(&source)?;
-        let ids: Vec<&str> = apps.iter().map(|a| a.id.as_str()).collect();
-        let record = json!({ "source": stamp, "apps": ids, "ts": now() });
+        let ids: Vec<&str> = apps
+            .iter()
+            .filter(|a| !a.desktop_only)
+            .map(|a| a.id.as_str())
+            .collect();
+        let record = json!({ "source": stamp, "format": ROWS_FORMAT, "apps": ids, "ts": now() });
         // Reef's Flathub rows, icons from the catalogue's own cache.
         let icons = source.with_file_name("icons").join("128x128");
         let listing = json!({ "source": stamp, "icons": icons, "apps": apps });
@@ -405,6 +452,52 @@ mod tests {
         // Left out: Freelens requires 768 px; Legcord requires 420 px although
         // it would take up to 1200; Karlender requires more than 360 px;
         // Black Box fits but has no touch; GIMP says nothing.
+        let first: Vec<String> = fitting(FIXTURE.as_bytes())
+            .unwrap()
+            .into_iter()
+            .filter(|a| a.phone_first)
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(
+            first,
+            [
+                "app.drey.Dialect",
+                "de.schmidhuberj.DieBahn",
+                "dev.tchx84.Portfolio"
+            ]
+        );
+    }
+
+    #[test]
+    fn apps_that_say_nothing_are_kept_for_search() {
+        let apps = applications(FIXTURE.as_bytes()).unwrap();
+        let desktop: Vec<&str> = apps
+            .iter()
+            .filter(|a| a.desktop_only)
+            .map(|a| a.id.as_str())
+            .collect();
+        // Black Box has no touch and GIMP says nothing: found in search only.
+        assert_eq!(desktop, ["com.raggesilver.BlackBox", "org.gimp.GIMP"]);
+        // An app that requires a bigger screen is never offered.
+        for id in [
+            "app.freelens.Freelens",
+            "app.legcord.Legcord",
+            "codes.loers.Karlender",
+        ] {
+            assert!(!apps.iter().any(|a| a.id == id), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_bigger_recommended_screen_is_not_phone_first() {
+        // RustConn's: fits and expects touch, but recommends 768 px.
+        let xml = r#"<components><component type="desktop-application"><id>io.github.totoshko88.RustConn</id>
+            <requires><display_length>360</display_length></requires>
+            <recommends><display_length>768</display_length><control>touch</control></recommends>
+            </component></components>"#;
+        let apps = fitting(xml.as_bytes()).unwrap();
+        assert_eq!(apps.len(), 1);
+        assert!(!apps[0].phone_first);
     }
 
     #[test]
@@ -450,8 +543,13 @@ mod tests {
         let path = PathBuf::from(std::env::var_os("MARATHON_APPSTREAM").unwrap());
         let start = std::time::Instant::now();
         let apps = read_catalogue(&path).unwrap();
-        eprintln!("{} phone apps in {:?}", apps.len(), start.elapsed());
-        assert!(apps.len() > 100);
+        let fit = apps.iter().filter(|a| !a.desktop_only).count();
+        eprintln!(
+            "{fit} phone apps of {} in {:?}",
+            apps.len(),
+            start.elapsed()
+        );
+        assert!(fit > 100);
     }
 
     #[test]
@@ -463,7 +561,8 @@ mod tests {
             <name xml:lang="de">Notizen</name>
             <summary>Write things down</summary>
             <description>
-              <p>Plain &amp; quick.</p>
+              <p>Plain &amp; quick,
+                 and short.</p>
               <p xml:lang="de">Schlicht.</p>
               <ul><li>Markdown</li><li>Sync</li></ul>
             </description>
@@ -487,7 +586,7 @@ mod tests {
                 id: "org.example.Notes".into(),
                 name: "Notes".into(),
                 summary: "Write things down".into(),
-                description: "Plain & quick.\n\n• Markdown\n• Sync".into(),
+                description: "Plain & quick, and short.\n\n• Markdown\n• Sync".into(),
                 categories: vec!["Office".into()],
                 developer: "Example".into(),
                 license: "GPL-3.0-or-later".into(),
@@ -496,6 +595,8 @@ mod tests {
                 screenshots: vec!["https://s.png".into()],
                 version: "2.1".into(),
                 released: 1_700_000_000,
+                phone_first: true,
+                desktop_only: false,
             }]
         );
     }
@@ -511,6 +612,9 @@ mod tests {
         );
         gz.write_all(FIXTURE.as_bytes()).unwrap();
         gz.finish().unwrap();
-        assert_eq!(read_catalogue(&path).unwrap().len(), 5);
+        let apps = read_catalogue(&path).unwrap();
+        // Five that fit a phone, two desktop-only for search.
+        assert_eq!(apps.iter().filter(|a| !a.desktop_only).count(), 5);
+        assert_eq!(apps.len(), 7);
     }
 }

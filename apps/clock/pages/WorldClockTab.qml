@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
+import "../ClockLogic.js" as Logic
 
 TabItem {
     id: root
@@ -56,6 +57,14 @@ TabItem {
                 text: Format.formatDate(root.now, Formatter.DateLong)
                 color: Theme.secondaryHighlightColor
             }
+            Label {
+                objectName: "localCity"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: root.app.localZone !== ""
+                text: Logic.zoneCity(root.app.localZone)
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.secondaryHighlightColor
+            }
         }
 
         ViewPlaceholder {
@@ -74,23 +83,25 @@ TabItem {
             objectName: "cityItem"
             contentHeight: Theme.itemSizeMedium
             Accessible.name: modelData.name + ", " + info.time
-            menu: ContextMenu {
-                MenuItem {
-                    visible: item.index > 0
-                    text: qsTr("Move up")
-                    onClicked: root.app.moveCity(item.index, item.index - 1)
-                }
-                MenuItem {
-                    visible: item.index < list.count - 1
-                    text: qsTr("Move down")
-                    onClicked: root.app.moveCity(item.index, item.index + 1)
-                }
-                MenuItem {
-                    text: qsTr("Remove")
-                    onClicked: {
-                        const app = root.app;
-                        const name = item.modelData.name;
-                        item.remorseDelete(() => app.removeCity(name));
+            menu: Component {
+                ContextMenu {
+                    MenuItem {
+                        visible: item.index > 0
+                        text: qsTr("Move up")
+                        onClicked: root.app.moveCity(item.index, item.index - 1)
+                    }
+                    MenuItem {
+                        visible: item.index < list.count - 1
+                        text: qsTr("Move down")
+                        onClicked: root.app.moveCity(item.index, item.index + 1)
+                    }
+                    MenuItem {
+                        text: qsTr("Remove")
+                        onClicked: {
+                            const app = root.app;
+                            const name = item.modelData.name;
+                            item.remorseDelete(() => app.removeCity(name));
+                        }
                     }
                 }
             }

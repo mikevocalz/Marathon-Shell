@@ -44,7 +44,10 @@ Page {
 
     // The row carries the store handler's progress on this app, and knows
     // a finished install before installed.json does.
-    readonly property var row: (Reef.revision, Reef.appRow(packageName))
+    readonly property var row: {
+        void Reef.revision;
+        return Reef.appRow(packageName);
+    }
     readonly property string installState: row.installState || pkg.installState || ""
     readonly property bool installed: installState !== "" && installState !== "not_installed"
     readonly property bool updatable: installState === "update_available"
@@ -431,6 +434,20 @@ Page {
                 bottomPadding: Theme.paddingMedium
             }
 
+            // A desktop app found by search: it says nothing of fitting a phone.
+            Label {
+                objectName: "desktopOnly"
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                visible: page.row.desktopOnly === true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                color: Theme.secondaryHighlightColor
+                font.pixelSize: Theme.fontSizeExtraSmall
+                text: qsTr("A desktop app: it may not fit this screen or work well by touch.")
+                bottomPadding: Theme.paddingMedium
+            }
+
             // An app Marathon has no way to install (a Sailfish package).
             Label {
                 objectName: "notInstallable"
@@ -470,7 +487,7 @@ Page {
                 visible: page.buying && page.canBuy
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                color: Theme.secondaryHighlightColor
+                color: Theme.secondaryColor
                 font.pixelSize: Theme.fontSizeSmall
                 text: qsTr("Finish the purchase in the browser. Reef adds the licence when you come back.")
                 bottomPadding: Theme.paddingMedium
@@ -556,7 +573,10 @@ Page {
                             Image {
                                 anchors.fill: parent
                                 source: Texts.imageUrl(shot.modelData)
+                                // Both sides: decoded to cover the tile, not
+                                // to its width and then scaled up.
                                 sourceSize.width: width
+                                sourceSize.height: height
                                 fillMode: Image.PreserveAspectCrop
                                 verticalAlignment: Image.AlignTop
                                 asynchronous: true

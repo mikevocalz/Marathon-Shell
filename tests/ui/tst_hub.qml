@@ -48,7 +48,7 @@ TestCase {
 
     // Every role the delegate reads, since a ListView sees only the roles
     // its first row had.
-    function addNotification(id, appId, icon) {
+    function addNotification(id, appId, icon, daysAgo) {
         NotificationService.append({
             id: id,
             appId: appId,
@@ -59,7 +59,7 @@ TestCase {
             isRead: false,
             ongoing: false,
             progress: -1,
-            day: isoDay(0)
+            day: isoDay(daysAgo || 0)
         });
         hub.refreshSources();
     }
@@ -92,6 +92,17 @@ TestCase {
         compare(hub.sources[0].unread, 2);
     }
 
+    function test_aChipStaysWhenItsCountChanges() {
+        addNotification(1, "mail");
+        addNotification(2, "messages");
+        const chips = findChild(hub, "hubChips");
+        const mail = chips.itemAt(0);
+        addNotification(3, "mail");
+        tryVerify(() => hub.sources[0].unread === 2);
+        verify(chips.itemAt(0) === mail);
+        verify(mail.text.endsWith(" 2"));
+    }
+
     function test_filterNarrowsToOneApp() {
         addNotification(1, "mail");
         addNotification(2, "messages");
@@ -115,6 +126,7 @@ TestCase {
 
     readonly property string redPixels: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGP4z8DwHxkzkC4AADxAH+HggXe0AAAAAElFTkSuQmCC"
 
+    // Newest first: the last one added is row 0.
     function row(i) {
         const list = findChild(hub, "hubList");
         list.forceLayout();
@@ -176,16 +188,16 @@ TestCase {
         addNotification(1, "email");
         addNotification(2, "signal");
         tryVerify(() => row(1));
-        compare(row(0).account, "Mail");
-        compare(row(1).account, "Signal");
+        compare(row(0).account, "Signal");
+        compare(row(1).account, "Mail");
     }
 
     function test_historyUsesReadableNamesWithoutInstalledApps() {
         addNotification(1, "deckard.com.nononsenseapps.feeder");
         addNotification(2, "org.kde.itinerary");
         tryVerify(() => row(1));
-        compare(row(0).account, "Feeder");
-        compare(row(1).account, "Itinerary");
+        compare(row(0).account, "Itinerary");
+        compare(row(1).account, "Feeder");
         compare(hub.sources.map(s => s.label), ["Feeder", "Itinerary"]);
     }
 
@@ -246,8 +258,8 @@ TestCase {
         addNotification(1, "messages", redPixels);
         addNotification(2, "messages", "bell");
         tryVerify(() => row(1));
-        tryVerify(() => findChild(row(0), "hubRowImage").hasImage);
-        verify(!findChild(row(1), "hubRowImage").hasImage);
+        tryVerify(() => findChild(row(1), "hubRowImage").hasImage);
+        verify(!findChild(row(0), "hubRowImage").hasImage);
     }
 
     // A system notice names no sender, so its glyph stands in, as on the
@@ -264,10 +276,10 @@ TestCase {
         });
         addNotification(4, "messages", "message-circle");
         tryVerify(() => row(1));
-        verify(findChild(row(0), "hubRowImage").visible);
-        verify(!findChild(row(0), "hubRowMonogram").visible);
-        verify(!findChild(row(1), "hubRowImage").visible);
-        verify(findChild(row(1), "hubRowMonogram").visible);
+        verify(findChild(row(1), "hubRowImage").visible);
+        verify(!findChild(row(1), "hubRowMonogram").visible);
+        verify(!findChild(row(0), "hubRowImage").visible);
+        verify(findChild(row(0), "hubRowMonogram").visible);
     }
 
     // ListModel can't hold the actions list, so the row gets it directly.
@@ -501,5 +513,25 @@ TestCase {
         verify(item);
         item.clicked();
         verify(NotificationService.dismissedAll);
+    }
+
+    function visibleSeparators(item) {
+        let n = 0;
+        for (const child of item.children) {
+            if (child.objectName === "hubRowSeparator" && child.visible)
+                n++;
+            n += visibleSeparators(child);
+        }
+        return n;
+    }
+
+    // A line between the rows of a day, none after a day's last row.
+    function test_separatorsOnlyBetweenRowsOfADay() {
+        addNotification(1, "mail");
+        addNotification(2, "mail");
+        addNotification(3, "mail", "", 1);
+        const list = findChild(hub, "hubList");
+        tryCompare(list, "count", 3);
+        tryVerify(() => visibleSeparators(list.contentItem) === 1, 2000, "one line, between today's two rows");
     }
 }
