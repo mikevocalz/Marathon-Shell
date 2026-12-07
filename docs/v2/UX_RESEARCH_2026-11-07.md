@@ -2,6 +2,14 @@
 
 _Date: 2026-11-07. Target: v2 branch. Status: V2-005 prototype slice, subject to V2-002/V2-003/V2-004 integration._
 
+## Historical intake note — November 9, 2026
+
+Preserved from [PR #2 at `58c35d6d`](https://github.com/mikevocalz/Marathon-Shell/blob/58c35d6d3f67779dbce4bae0a76e4e4481372258/docs/v2/UX_RESEARCH_2026-11-07.md). The dated status, source descriptions and “first code slice” below describe the original research/prototype. The external references and Mobbin candidates were **not reverified during this intake**.
+
+The adaptive overview and Hub triage have since received bounded native implementation and validation work. Use the [native validation record](NATIVE_VALIDATION.md) and [remediation tracker](REMEDIATION_QUEUE.md) for current implementation status and test limits. Broader provider integration, paired covers, hinge-aware display behavior and complete accessibility/device journeys remain separately qualified capabilities; this historical acceptance matrix does not establish their completion.
+
+The [approved scope](README.md#approved-20-scope) governs delivery: all Work/Personal Spaces, including organizational views, remain in **2.1**. The research below supplies design context for the native 2.0 programme; its proposed interactions and candidate references are not additional implementation or device evidence.
+
 ## Product direction
 
 Create a modern native successor that carries BlackBerry 10's productivity-first Flow, Hub and Live Frames into Sailfish's responsive, gesture-led world. These are **interaction inspirations**, not permission to copy interface art or code. Preserve Marathon's Qt 6/Wayland compositor, QML surfaces, Keel/Silica app model, and real processes.

@@ -177,6 +177,39 @@ class InventoryTests(unittest.TestCase):
             ["/usr/sbin/ioreg", "-a", "-l", "-r", "-c", "IOUSBHostDevice"],
             capture_output=True, check=True, timeout=20)
 
+    @patch("passport.platform.system", return_value="Darwin")
+    @patch("passport.subprocess.run")
+    def test_invalid_inventory_plist_has_redacted_structured_error(self, run, _):
+        for data in (b"not a plist", b'<?xml version="1.0"?><plist><array>',
+                     b'<?xml version="1.0"?><plist><integer>PRIVATE</integer></plist>'):
+            with self.subTest(data=data):
+                run.return_value.stdout = data
+                with contextlib.redirect_stdout(io.StringIO()) as output, \
+                        contextlib.redirect_stderr(io.StringIO()) as error:
+                    self.assertEqual(passport.main(["inventory"]), 2)
+                self.assertEqual(output.getvalue(), "")
+                self.assertEqual(json.loads(error.getvalue()),
+                                 {"error": "invalid IORegistry property-list response"})
+
+    @patch("passport.platform.system", return_value="Darwin")
+    @patch("passport.subprocess.run")
+    def test_invalid_inventory_tree_has_redacted_structured_error(self, run, _):
+        shapes = ("PRIVATE", {"private": "PRIVATE"}, [True],
+                  [{"IORegistryEntryChildren": "PRIVATE"}],
+                  [{"IORegistryEntryChildren": ["PRIVATE"]}])
+        shapes += tuple([{"IOObjectClass": "IOUSBHostDevice", "idVendor": 4042,
+                          "IORegistryEntryID": identity}]
+                        for identity in (["PRIVATE"], True, -1))
+        for shape in shapes:
+            with self.subTest(shape=shape):
+                run.return_value.stdout = plistlib.dumps(shape)
+                with contextlib.redirect_stdout(io.StringIO()) as output, \
+                        contextlib.redirect_stderr(io.StringIO()) as error:
+                    self.assertEqual(passport.main(["inventory"]), 2)
+                self.assertEqual(output.getvalue(), "")
+                self.assertEqual(json.loads(error.getvalue()),
+                                 {"error": "invalid IORegistry property-list response"})
+
     @patch("passport.platform.system", return_value="Linux")
     @patch("passport.subprocess.run")
     def test_remote_vm_cannot_claim_local_inventory(self, run, _):

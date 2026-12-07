@@ -71,9 +71,10 @@ python3 -m compileall -q tools/passport
 `Passport_Inspection` registers the same suite with CTest when Marathon is
 configured with `BUILD_TESTING=ON`. It covers redaction, duplicate registry
 entries, interface attribution, exact passive command selection, non-macOS
-refusal, QNX/Linux/Android interpreter distinctions, ARM32/AArch64 and endian
-gates, malformed tables/segments, truncated files, NOBITS, pipes, device nodes,
-symlinks, oversized files, and seeded malformed-input mutations. No phone is
+refusal, redacted malformed-plist/tree errors, QNX/Linux/Android interpreter
+distinctions, ARM32/AArch64 and endian gates, malformed tables/segments,
+truncated files, NOBITS, pipes, device nodes, symlinks, oversized files, and
+seeded malformed-input mutations. No phone is
 needed or contacted by the tests.
 
 ## Research safety boundary

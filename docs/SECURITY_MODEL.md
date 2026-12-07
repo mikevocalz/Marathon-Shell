@@ -51,7 +51,7 @@ wrapped:
 
 ## Layer 1: bwrap around Marathon apps
 
-`sandbox::argv` (`crates/marathon-shell-native/src/sandbox.rs`) builds the
+`sandbox::command` (`crates/marathon-shell-native/src/sandbox.rs`) builds the
 sandbox for each launch and for the warm runner pool (`tasks/pool.rs`):
 
 - New user, PID, UTS, IPC and cgroup namespaces, and a network namespace
@@ -75,8 +75,41 @@ sandbox for each launch and for the warm runner pool (`tasks/pool.rs`):
   host socket stays in its own tmpfs.
 - `--die-with-parent`, `--new-session`.
 
-`MARATHON_DISABLE_SANDBOX=1` (or a missing `bwrap`) runs apps without any
-of this, and the shell logs a warning for every such launch.
+The shell resolves the launch policy once, before choosing a cold runner
+or adopting a warm spare (`sandbox/policy.rs`):
+
+| `MARATHON_DISABLE_SANDBOX` | Marathon app launch policy |
+|---------------------------|----------------------------|
+| Unset or exactly `0` | Require an executable `bwrap`; refuse the launch if it is unavailable. |
+| Exactly `1` | Deliberately run without confinement and log a warning for this launch. The runner pool is not used. |
+| Any other value, including empty or non-UTF-8 | Refuse the launch and report the configuration error through `appLaunchFailed`. |
+
+The selected `bwrap` has an absolute, UTF-8 executable path. That path and
+policy are reused for environment and command construction, with no second
+PATH or override decision. A warm spare records its original policy and
+can be adopted only under the same confined policy. An unavailable
+security-context socket or a failed `bwrap` start never falls back to a
+direct runner. The environment marker `MARATHON_SANDBOXED` is `1` for a
+confined launch and `0` for the deliberate override; it describes the
+selected launch mode, not proof that every kernel filter succeeded.
+
+These rules apply to Marathon QML/WebEngine runners. The native, Flatpak
+and Sailfish launch mechanisms retain the trust model described above.
+
+Every tracked cold launch has a unique request ID. QProcess start/failure
+events use that ID, so a delayed failure cannot consume a retry with an
+identical command. A failed start releases that attempt's Wayland socket
+and reports `appLaunchFailed`; it clears the app's pending/card state only
+when no other pending process, running process, window or launcher handoff
+owns that state. A process that never started does not receive a synthetic
+process-close event.
+
+Runner launches carry the executable and a literal argument list through
+`spawnRunnerRequested` to QProcess. App IDs, paths, environment values and
+routes are never reparsed as shell commands. Warm spares use the same
+structured command with Rust's process API. Command descriptions are only
+diagnostic text. The compositor's desktop `Exec` compatibility path remains
+separate and still supports the existing native shell commands.
 
 Gaps:
 

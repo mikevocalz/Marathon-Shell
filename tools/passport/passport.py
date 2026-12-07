@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 MAX_FILE = 256 * 1024 * 1024
 MAX_HEADERS = 4096
@@ -23,6 +24,22 @@ INTERFACE_FIELDS = ("bInterfaceNumber", "bInterfaceClass",
 
 
 def usb_inventory(roots: list) -> list[dict]:
+    def validate(node):
+        if not isinstance(node, dict):
+            raise ValueError("invalid IORegistry property-list response")
+        children = node.get("IORegistryEntryChildren", [])
+        identity = node.get("IORegistryEntryID")
+        if not isinstance(children, list) or (
+                "IORegistryEntryID" in node and (type(identity) is not int or identity < 0)):
+            raise ValueError("invalid IORegistry property-list response")
+        for child in children:
+            validate(child)
+
+    if not isinstance(roots, list):
+        raise ValueError("invalid IORegistry property-list response")
+    for root in roots:
+        validate(root)
+
     devices = []
     seen = set()
 
@@ -67,9 +84,14 @@ def inventory() -> dict:
         ["/usr/sbin/ioreg", "-a", "-l", "-r", "-c", "IOUSBHostDevice"],
         capture_output=True, check=True, timeout=20,
     )
+    try:
+        roots = plistlib.loads(result.stdout)
+    except (ValueError, ExpatError):
+        # Parser messages can include unredacted property values.
+        raise ValueError("invalid IORegistry property-list response") from None
     return {"schema": 1, "status": "Observed on the USB host",
             "host_os": "macOS", "host_architecture": platform.machine(),
-            "devices": usb_inventory(plistlib.loads(result.stdout)),
+            "devices": usb_inventory(roots),
             "limitations": [
                 "Only cached IORegistry descriptors are queried; no USB device is opened.",
                 "Absent devices may be asleep, disconnected or not enumerated; no reset is attempted.",

@@ -290,7 +290,7 @@ foreach(singleton_file ${SINGLETON_FILES})
     )
 endforeach()
 # Imported by path; a qmldir entry makes the module ambiguous.
-set_source_files_properties(qml/ui/PhosphorGlyphs.js qml/core/Agenda.js qml/core/LauncherGrid.js
+set_source_files_properties(qml/ui/PhosphorGlyphs.js qml/core/Agenda.js qml/core/LauncherGrid.js qml/core/OverviewGrid.js
     qml/core/BatteryWarning.js qml/core/Weather.js qml/core/Clock.js qml/core/Scales.js PROPERTIES
     QT_QML_SKIP_QMLDIR_ENTRY TRUE
 )
@@ -434,7 +434,7 @@ set_property(TARGET marathon-shell PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 # Link the big resources (sounds-only qrc) to the target
 target_sources(marathon-shell PRIVATE ${SHELL_SOUNDS})
 
-# Add qmllint validation target - runs BEFORE building
+# Explicit strict QML validation target; depends on generated type metadata.
 if(QMLLINT_AVAILABLE)
     add_qmllint_target(marathon-shell ${QML_FILES})
 endif()
