@@ -26,7 +26,7 @@ jobs:
           fetch-depth: 0
       - name: Check whitespace in the committed change
         # New branches use their default-branch ancestor; without one the helper
-        # reports an unavailable range. PRs and existing pushes use exact SHAs.
+        # reports an unavailable range. PRs use the checked-out merge base parent.
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}

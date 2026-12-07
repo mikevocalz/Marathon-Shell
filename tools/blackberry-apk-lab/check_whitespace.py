@@ -17,14 +17,21 @@ def main(argv=None):
     parser.add_argument("base", help="pull-request base SHA or push event's before SHA")
     parser.add_argument("head", help="checked-out GitHub commit SHA")
     parser.add_argument("--default-branch", help="repository default branch, fetched by checkout")
-    parser.add_argument("--head-ref", help="GitHub ref for the push, such as refs/heads/v2")
+    parser.add_argument("--head-ref", help="checked-out GitHub ref, such as refs/heads/v2 or refs/pull/18/merge")
     args = parser.parse_args(argv)
     if not all(re.fullmatch(r"[0-9a-fA-F]{40}", value) for value in (args.base, args.head)):
         parser.error("base and head must be full commit SHAs")
     try:
         subprocess.run(["git", "cat-file", "-e", f"{args.head}^{{commit}}"], check=True)
         base = args.base
-        if base == "0" * 40:
+        if re.fullmatch(r"refs/pull/[0-9]+/merge", args.head_ref or ""):
+            # The event can name an older base when the target advances in a stack.
+            # The checkout is GitHub's test merge; its first parent is the base tested.
+            subprocess.run(["git", "rev-parse", "--verify", f"{args.head}^2"],
+                           stdout=subprocess.DEVNULL, check=True)
+            base = subprocess.check_output(["git", "rev-parse", "--verify", f"{args.head}^1"],
+                                           text=True).strip()
+        elif base == "0" * 40:
             # An existing repository's inherited files are not new changes.
             if not args.default_branch:
                 return unavailable("no default branch was provided")

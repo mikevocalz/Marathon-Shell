@@ -103,8 +103,8 @@ class ApkLabTests(unittest.TestCase):
         self.assertEqual(git("diff", "--check", cwd=checkout).returncode, 0)
         checker = Path(__file__).with_name("check_whitespace.py")
 
-        def check_range(before, after, cwd=checkout):
-            return subprocess.run([sys.executable, str(checker), before, after], cwd=cwd,
+        def check_range(before, after, *extra, cwd=checkout):
+            return subprocess.run([sys.executable, str(checker), before, after, *extra], cwd=cwd,
                                   capture_output=True, text=True, check=False)
 
         result = check_range(base, head)
@@ -116,6 +116,29 @@ class ApkLabTests(unittest.TestCase):
         (repository / "fixture.py").write_text("value = 1\nadded = 2\n")
         corrected = commit("fixture: correct whitespace")
         self.assertEqual(check_range(base, corrected, cwd=repository).returncode, 0)
+
+        # The first merge parent already contains the whitespace from the base branch.
+        # Only whitespace introduced by the proposed change should fail.
+        git("checkout", "-qb", "feature", base)
+        (repository / "feature.py").write_text("feature = True\n")
+        commit("fixture: clean feature")
+        git("checkout", "--detach", head)
+        git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "merge", "--no-ff", "--no-edit", "feature")
+        merged = git("rev-parse", "HEAD").stdout.strip()
+        pr_ref = ("--head-ref", "refs/pull/18/merge")
+        self.assertEqual(check_range(base, merged, *pr_ref, cwd=repository).returncode, 0)
+        git("checkout", "feature")
+        (repository / "feature.py").write_text("feature = False \n")
+        commit("fixture: feature adds whitespace")
+        git("checkout", "--detach", head)
+        git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "merge", "--no-ff", "--no-edit", "feature")
+        merged = git("rev-parse", "HEAD").stdout.strip()
+        result = check_range(base, merged, *pr_ref, cwd=repository)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("feature.py:1: trailing whitespace", result.stdout)
+        self.assertNotIn("fixture.py", result.stdout)
 
     def test_workflow_branch_creation_checks_changes_from_default_ancestor(self):
         repository = self.root / "default repository"
