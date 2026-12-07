@@ -65,6 +65,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "generateConversationId"]
         fn generate_conversation_id(self: &Sms, number: &QString) -> QString;
+        /// `number` as people read it, grouped by the daemon.
+        #[qinvokable]
+        #[cxx_name = "formatNumber"]
+        fn format_number(self: &Sms, number: &QString) -> QString;
         #[qinvokable]
         #[cxx_name = "simulateIncomingSMS"]
         fn simulate_incoming_sms(self: &Sms, sender: &QString, message: &QString);
@@ -192,6 +196,11 @@ impl Sms {
         generate_conversation_id(number: &QString) -> QString => "GenerateConversationId";
     }
 
+    fn format_number(&self, number: &QString) -> QString {
+        SMS.ask_now::<_, String>("FormatNumber", &(number.to_string(),))
+            .map_or_else(|| number.clone(), |shown| QString::from(&shown))
+    }
+
     fn refresh(&self) {
         let qt = self.qt_thread();
         io::spawn(async move { read(&qt, &mut false).await });
@@ -223,8 +232,7 @@ impl Sms {
             let name = field("name").filter(|n| !n.is_empty()).unwrap_or_else(|| {
                 Path::new(&path)
                     .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default()
+                    .map_or_default(|n| n.to_string_lossy().into_owned())
             });
             kinds.push((field("contentType").unwrap_or_default(), name));
             files.push(file);

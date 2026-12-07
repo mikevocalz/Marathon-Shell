@@ -54,8 +54,7 @@ fn ensure_remote(flatpak: &str) -> Vec<u8> {
     Command::new(flatpak)
         .args(["--user", "remote-add", "--if-not-exists", REMOTE, repo])
         .output()
-        .map(|out| [out.stdout, out.stderr].concat())
-        .unwrap_or_default()
+        .map_or_default(|out| [out.stdout, out.stderr].concat())
 }
 
 /// Runs flatpak on a pty, since it only draws progress ("Installing 2/3…
@@ -197,15 +196,16 @@ pub fn update_all(state: &StateDir, flatpak: &str, handler: &Path) -> io::Result
         "--app",
         "--columns=application",
     ]))?;
-    let android: Vec<String> = crate::fdroid::lists()
+    let others: Vec<String> = crate::fdroid::lists()
         .1
         .iter()
+        .chain(crate::marathon::lists().1.iter())
         .filter_map(|u| u["app_id"].as_str().map(str::to_owned))
         .collect();
     let apps: Vec<&str> = listing
         .split_whitespace()
         .filter(|app| is_app_ref(app) && REF_RE.is_match(app))
-        .chain(android.iter().map(String::as_str))
+        .chain(others.iter().map(String::as_str))
         .collect();
     for app in &apps {
         state.write_progress(&Progress {
@@ -282,8 +282,7 @@ fn icon_for(icons: &Path, app_id: &str) -> String {
     .iter()
     .map(|candidate| icons.join(candidate))
     .find(|path| path.is_file())
-    .map(|path| format!("file://{}", path.display()))
-    .unwrap_or_default()
+    .map_or_default(|path| format!("file://{}", path.display()))
 }
 
 /// `flatpak list --columns=application,version,name` rows.
@@ -329,9 +328,18 @@ pub fn refresh(state: &StateDir, flatpak: &str) -> io::Result<()> {
     // Publish local Flatpaks before asking Deckard for Android packages. The
     // latter may be booting Android and must not hide already-known apps.
     state.write_json("installed.json", &listed)?;
+    for app in listed["installed"].as_array_mut().into_iter().flatten() {
+        let id = app["app_id"].as_str().unwrap_or_default().to_owned();
+        let size = stdout_of(Command::new(flatpak).args(["--user", "info", "--show-size", &id]));
+        if let Some(bytes) = size.ok().and_then(|s| s.trim().parse::<u64>().ok()) {
+            app["size"] = bytes.into();
+        }
+    }
     let (android_installed, android_updates) = crate::fdroid::lists();
+    let (marathon_installed, marathon_updates) = crate::marathon::lists();
     if let Some(apps) = listed["installed"].as_array_mut() {
         apps.extend(android_installed);
+        apps.extend(marathon_installed);
     }
     state.write_json("installed.json", &listed)?;
     crate::fdroid::device_profile(state);
@@ -348,6 +356,7 @@ pub fn refresh(state: &StateDir, flatpak: &str) -> io::Result<()> {
     let mut pending = updates(&listing);
     if let Some(apps) = pending["updates"].as_array_mut() {
         apps.extend(android_updates);
+        apps.extend(marathon_updates);
     }
     state.write_json("updates.json", &pending)?;
     crate::settings::publish(state, crate::settings::load())?;

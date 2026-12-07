@@ -668,8 +668,7 @@ impl Tasks {
         let caller = self.as_mut().rust_mut().callers.remove(&app_id.to_string());
         caller
             .filter(|c| self.task(c).is_some())
-            .map(|c| QString::from(&c))
-            .unwrap_or_default()
+            .map_or_default(|c| QString::from(&c))
     }
 
     fn move_to_front(mut self: Pin<&mut Self>, app_id: &str) {
@@ -739,8 +738,7 @@ impl Tasks {
             device
                 .get(&QString::from(k))
                 .and_then(|v| v.value::<QString>())
-                .map(|s| s.to_string())
-                .unwrap_or_default()
+                .map_or_default(|s| s.to_string())
         };
         let int = |k: &str| {
             device
@@ -760,7 +758,7 @@ impl Tasks {
         let viewport = (self.device.viewport_width, self.device.viewport_height);
         self.as_mut().rust_mut().device = Device {
             render_node: profile.render_node(),
-            gpu_webgl: profile.gpu_stack() == "mesa-v3d",
+            gpu_webgl: matches!(profile.gpu_stack().as_str(), "mesa-v3d" | "mesa-panfrost"),
             runner_pool: profile.runner_pool(),
             runner_width,
             runner_height,
