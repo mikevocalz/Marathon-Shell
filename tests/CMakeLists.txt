@@ -80,6 +80,8 @@ if(_SILICA_QMLDIR)
     endif()
     if(TARGET marathon-shell)
         add_test(NAME Shell_Loads COMMAND sh ${CMAKE_SOURCE_DIR}/tests/shell/loads.sh $<TARGET_FILE:marathon-shell> "${_SILICA_QMLDIR}:${CMAKE_SOURCE_DIR}/marathon-silica")
+        add_test(NAME Shell_Loads_RabbitR1 COMMAND sh ${CMAKE_SOURCE_DIR}/tests/shell/loads.sh $<TARGET_FILE:marathon-shell> "${_SILICA_QMLDIR}:${CMAKE_SOURCE_DIR}/marathon-silica")
+        set_tests_properties(Shell_Loads_RabbitR1 PROPERTIES ENVIRONMENT "MARATHON_DEVICE_ID=rabbit-r1;MARATHON_FORCE_DPI=180")
     endif()
 endif()
 

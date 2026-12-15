@@ -16,7 +16,7 @@ Window {
 
     // On the phone the window is the screen: sized so from the start, the
     // shell isn't laid out (and its wallpaper decoded) at 390×844 first.
-    readonly property bool fullScreen: Qt.platform.pluginName === "eglfs" || Qt.platform.pluginName === "linuxfb"
+    readonly property bool fullScreen: Qt.platform.pluginName === "eglfs" || Qt.platform.pluginName === "linuxfb" || (rabbit && Qt.platform.pluginName === "hwcomposer")
 
     readonly property bool simulating: typeof DuoSimulator !== "undefined" && DuoSimulator
     property string posture: "book"
@@ -25,7 +25,10 @@ Window {
     readonly property bool rabbit: !simulating && typeof DeviceProfile !== "undefined" && !!DeviceProfile.rabbitR1
     width: fullScreen ? Screen.width : rabbit ? 640 : simulating ? 812 : 390
     height: fullScreen ? Screen.height : rabbit ? 480 : 844
+    readonly property bool nestedRabbit: rabbit && Qt.platform.pluginName === "wayland" && Qt.application.arguments.indexOf("--rabbit-nested") !== -1
     visible: true
+    Component.onCompleted: if (nestedRabbit)
+        showFullScreen()
     title: "Marathon OS - Bandit"  // i18n: not user-facing
     color: MColors.eink ? MColors.background : "#000000"
 

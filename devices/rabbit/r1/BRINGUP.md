@@ -4,19 +4,22 @@ This is a Qt host fixture and an opt-in Marathon Linux QEMU profile.
 There is no R1 boot image, Android APK or QNX BSP here. Keep the factory
 bootloader locked. The emulator disk belongs to QEMU only.
 
-![Qt input fixture](preview.png)
+![Landscape input fixture](preview.png)
+
+![Portrait input fixture](portrait.png)
 
 ## Try it without a phone
 
 From the repository root with Qt 6 Quick and SVG support installed, run
 `qml devices/rabbit/r1/Preview.qml` (or `pyside6-qml devices/rabbit/r1/Preview.qml`).
-Up and Down simulate wheel detents. Return selects an app. Tap an icon
+Up and Down simulate wheel detents. Return selects an app. Press R to rotate and retain selection. Tap an icon
 to select it directly. Esc or a tap returns from the sample screen.
 The fixture uses Marathon icons and the same wheel logic as the shell.
 It shows names instead of executing apps.
 
 For the real shell on a configured [Linux builder](../../../docs/BUILDING.md),
 run `scripts/qemu/rabbit-r1.sh --boot` with a single-root QEMU build.
+Pass `--portrait` before `--boot` for the 480 × 640 panel mode.
 Use `--boot-only` only after rebuilding with these changes. This shares
 the normal QEMU disk. With a locally built shell, use
 `MARATHON_DEVICE_ID=rabbit-r1 MARATHON_FORCE_DPI=180 ./run.sh`.
@@ -25,6 +28,24 @@ including the last partial page. Return activates the highlighted tile.
 Use normal touch navigation for Back, Hub, Frames and system prompts.
 Check that locking, editing and opening search disable wheel shortcuts.
 Confirm that the normal QEMU launcher still uses its phone layout.
+
+## Existing Linux session
+
+[UBports](https://devices.ubuntu-touch.io/device/r1/) lists an R1 Halium 12 port.
+For a lab system **already running Linux with Wayland**, install a compatible
+Marathon build with its services and the Qt 6 Wayland plugin. From the
+graphical user session run
+`platforms/rabbit-r1/config/marathon-shell-session`. This starts the actual
+shell as a full-screen client and uses a separate socket for its apps.
+The host compositor retains hardware control. The wrapper checks socket
+paths only. It does not establish that the HAL, graphics, D-Bus services
+or input routing work. Do not run concurrent Marathon sessions on one user bus.
+
+[Rabbit's Linux panel driver](https://github.com/rabbit-hmi-oss/android_kernel_rabbit_mt6765/blob/8167c8c1087f057d2ef302fc93b47554291687ec/drivers/misc/mediatek/lcm/ili9883_boe_mipi_hd/ili9883_boe_mipi_hd.c)
+sets FRAME_WIDTH to 480 and FRAME_HEIGHT to 640. The
+[r1metal kernel work](https://github.com/nesdeq/r1metal-rabbit-r1/tree/main/kernel)
+is another Linux reference. Its single-process userspace cannot host the
+Marathon service stack as shipped.
 
 ## What needs device evidence
 

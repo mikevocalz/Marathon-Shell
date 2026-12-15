@@ -36,6 +36,10 @@ TestCase {
     function test_geometry() {
         compare(Grid.rows(480, 69, true), 2);
         compare(Grid.rows(480, 69), 3);
+        compare(Grid.rows(640, 69, true), 3);
+        compare(Grid.columns(480, 0.8, 0, true), 4);
+        compare(Grid.columns(480, 1.2, 0, true), 3);
+        compare(Grid.columns(480, 0.8, 0), 5);
         compare(Grid.columns(640, 0.8, 0), 5);
         compare(Grid.rows(480, 110, true), 1);
     }

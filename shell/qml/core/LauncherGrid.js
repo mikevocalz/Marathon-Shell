@@ -4,10 +4,12 @@
 // phones, one per 135 units on wide screens, fewer where a large interface
 // size leaves a column too narrow for "Calculator" at Theme.fontSizeTiny.
 // The pager and the grid pages share it.
-function columns(screenWidth, pixelRatio, forcedColumns) {
+function columns(screenWidth, pixelRatio, forcedColumns, compact) {
     if (forcedColumns > 0)
         return forcedColumns;
     const width = screenWidth / pixelRatio;
+    if (compact && screenWidth <= 480)
+        return width < 420 ? 3 : 4;
     if (width < 420)
         return 3;
     if (width < 510)
@@ -17,7 +19,7 @@ function columns(screenWidth, pixelRatio, forcedColumns) {
 
 function rows(screenHeight, iconSize, compact) {
     if (compact)
-        return Math.max(1, Math.min(2, Math.floor((screenHeight - 160) / (iconSize * 1.55))));
+        return Math.max(1, Math.min(screenHeight >= 600 ? 3 : 2, Math.floor((screenHeight - 160) / (iconSize * 1.55))));
     return Math.max(3, Math.round(screenHeight * 0.75 / (iconSize * 1.5 * 1.4)));
 }
 

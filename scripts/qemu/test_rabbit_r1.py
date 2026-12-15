@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import runpy
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -23,6 +24,28 @@ class RabbitPreview(unittest.TestCase):
             result = subprocess.check_output(["bash", wrapper, "--boot-only"], text=True,
                                              env=dict(os.environ, MARATHON_QEMU_DUO="1"))
             self.assertEqual(result.strip(), "640 480 1 0 --boot-only")
+
+            portrait = subprocess.check_output(["bash", wrapper, "--portrait", "--boot-only"], text=True)
+            self.assertEqual(portrait.strip(), "480 640 1 0 --boot-only")
+
+    def test_nested_session(self):
+        session = ROOT / "platforms/rabbit-r1/config/marathon-shell-session"
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "marathon-shell-bin"
+            binary.write_text('#!/bin/sh\necho "$MARATHON_DEVICE_ID $MARATHON_FORCE_DPI '
+                              '$QT_QPA_PLATFORM $WAYLAND_DISPLAY $MARATHON_WL_SOCKET_NAME $1"\n')
+            binary.chmod(0o755)
+            env = dict(PATH=tmp + os.pathsep + os.defpath, XDG_RUNTIME_DIR=tmp, WAYLAND_DISPLAY="wayland-2")
+            def start():
+                return subprocess.run([str(session)], env=env, text=True, capture_output=True)
+            self.assertNotEqual(start().returncode, 0)
+            os.mknod(tmp + "/wayland-2", stat.S_IFSOCK | 0o600)
+            result = start()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(),
+                             "rabbit-r1 180 wayland wayland-2 marathon-r1-0 --rabbit-nested")
+            (Path(tmp) / "marathon-r1-0").touch()
+            self.assertNotEqual(start().returncode, 0)
 
     def test_identity_guard(self):
         calls = []

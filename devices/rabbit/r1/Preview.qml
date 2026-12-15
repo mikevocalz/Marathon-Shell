@@ -7,13 +7,14 @@ import "../../../shell/qml/core/LauncherGrid.js" as Grid
 Window {
     id: root
     visible: true
-    width: 640
-    height: 480
+    property bool portrait: false
+    width: portrait ? 480 : 640
+    height: portrait ? 640 : 480
     title: "Marathon • R1 input preview"
     color: "#10151e"
 
     readonly property var names: ["Phone", "Messages", "Email", "Calendar", "Camera", "Gallery", "Music", "Clock", "Notes", "Files", "Calculator", "Settings", "Terminal"]
-    readonly property int columns: Grid.columns(width, 0.8, 0)
+    readonly property int columns: Grid.columns(width, 0.8, 0, true)
     readonly property int capacity: columns * Grid.rows(height, 69, true)
     property int selected: -1
     property int page: 0
@@ -38,13 +39,22 @@ Window {
         }
     }
     Shortcut {
+        sequence: "R"
+        onActivated: {
+            const first = root.page * root.capacity + Math.max(0, root.selected);
+            root.portrait = !root.portrait;
+            root.page = Math.floor(first / root.capacity);
+            root.selected = first % root.capacity;
+        }
+    }
+    Shortcut {
         sequence: "Esc"
         onActivated: root.opened = ""
     }
     Text {
         x: 24
         y: 24
-        text: "MARATHON   /   R1                                     INPUT PREVIEW"
+        text: "MARATHON   /   R1       •       INPUT PREVIEW"
         font.letterSpacing: 2
         font.pixelSize: 14
         color: "#a3bbd5"
@@ -97,7 +107,7 @@ Window {
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.height - 60
-        text: root.opened ? "Sample selection   •   Tap or Esc to return" : "↑  ↓   Browse      Return   Select                 " + (root.page + 1) + " / " + Grid.pageCount(root.names.length, root.capacity)
+        text: root.opened ? "Sample selection   •   Tap or Esc to return" : "↑ ↓ Browse    Return Select    R Rotate    " + (root.page + 1) + " / " + Grid.pageCount(root.names.length, root.capacity)
         font.pixelSize: 17
         color: "#b9cce4"
     }

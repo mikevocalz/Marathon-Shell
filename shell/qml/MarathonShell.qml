@@ -4047,10 +4047,13 @@ Item {
     }
 
     WheelNavigation {
-        enabled: typeof DeviceProfile !== "undefined" && !!DeviceProfile.rabbitR1 && shell.state === "home" && SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !shell.showPinScreen && !shell.promptActive && !UIStore.appWindowOpen && !UIStore.searchOpen && !UIStore.quickSettingsOpen && !UIStore.clipboardManagerOpen && !virtualKeyboard.active && !confirmDialog.shown && !powerMenu.showing && !shareSheet.shown && !appChooser.shown && !filePicker.shown && !keelDialogs.count && !peekFlow.peekProgress && pageView.homeReady && pageView.currentIndex >= 2 && pageView.trackpadNavigates && !pageView.isGestureActive
+        readonly property bool homeActive: shell.state === "home" && SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !shell.showPinScreen && !UIStore.appWindowOpen
+        readonly property bool overlayActive: shell.promptActive || UIStore.searchOpen || UIStore.quickSettingsOpen || UIStore.clipboardManagerOpen || virtualKeyboard.active || confirmDialog.shown || powerMenu.showing || shareSheet.shown || appChooser.shown || filePicker.shown || keelDialogs.count > 0 || peekFlow.peekProgress > 0
+
+        enabled: pageView.compactLauncher && homeActive && !overlayActive && pageView.homeReady && pageView.currentIndex >= 2 && pageView.trackpadNavigates && !pageView.isGestureActive
         onStepped: direction => pageView.wheelStep(direction)
         onActivated: pageView.trackpadActivate()
-        onEnabledChanged: if (!enabled && typeof DeviceProfile !== "undefined" && DeviceProfile.rabbitR1)
+        onEnabledChanged: if (!enabled && pageView && pageView.compactLauncher)
             pageView.selected = -1
     }
 
