@@ -2,12 +2,14 @@ pragma ComponentBehavior: Bound
 
 import MarathonOS.Shell
 import QtQuick
+import "../core/FoldLayout.js" as FoldLayout
 import Sailfish.Silica 1.0 as Silica
 import Marathon.Silica 1.0 as Silica
 import "../core/LauncherGrid.js" as LauncherGrid
 
 Item {
     id: pageViewContainer
+    readonly property var launcherViewport: FoldLayout.viewport(Window.window, Qt.size(Constants.screenWidth, Constants.screenHeight))
 
     property alias currentIndex: pageView.currentIndex
     property alias currentPage: pageView.currentPage
@@ -343,7 +345,7 @@ Item {
         // App-grid pages start at index 2 → currentPage 0, 1, 2…
         property int currentPage: currentIndex - 2
         property bool isGestureActive: false
-        property int _itemsPerPage: LauncherGrid.columns(Window.contentItem && Window.contentItem.width > 0 ? Window.contentItem.width : Constants.screenWidth, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns) * LauncherGrid.rows(Window.contentItem && Window.contentItem.height > 0 ? Window.contentItem.height : Constants.screenHeight, Silica.Theme.iconSizeLauncher)
+        property int _itemsPerPage: LauncherGrid.columns(pageViewContainer.launcherViewport.width, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns) * LauncherGrid.rows(pageViewContainer.launcherViewport.height, Silica.Theme.iconSizeLauncher)
         property int pageCount: LauncherGrid.pageCount(sharedAppModel.count, _itemsPerPage)
 
         anchors.fill: parent

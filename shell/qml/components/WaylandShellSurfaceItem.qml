@@ -1,5 +1,6 @@
 import MarathonOS.Shell 1.0
 import QtQuick
+import "../core/FoldLayout.js" as FoldLayout
 
 NativeSurfaceItem {
     id: surfaceItem
@@ -145,7 +146,7 @@ NativeSurfaceItem {
         }
         // The scene's width now: Constants lags a rotation by a debounce, and
         // the landscape width it still holds would skip the turn back.
-        var sceneWidth = surfaceItem.Window.contentItem ? surfaceItem.Window.contentItem.width : 0;
+        var sceneWidth = surfaceItem.Window.window ? FoldLayout.viewport(surfaceItem.Window.window, surfaceItem).width : 0;
         var expectedWidth = sceneWidth > 0 ? sceneWidth : (Constants && Constants.screenWidth > 0) ? Constants.screenWidth : areaWidth;
         var minWidth = Math.max(1, expectedWidth * 0.6);
         if (areaWidth < minWidth) {

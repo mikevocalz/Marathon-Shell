@@ -2,19 +2,21 @@ pragma ComponentBehavior: Bound
 
 import MarathonOS.Shell 1.0
 import QtQuick
+import "../core/FoldLayout.js" as FoldLayout
 import Sailfish.Silica 1.0 as Silica
 import Marathon.Silica 1.0 as Silica
 import "../core/LauncherGrid.js" as LauncherGrid
 
 Item {
     id: appGrid
+    readonly property var launcherViewport: FoldLayout.viewport(Window.window, Qt.size(Constants.screenWidth, Constants.screenHeight))
 
     property var appModel: null
     property int pageIndex: 0
     // The window's size, which is the screen's on a phone; LauncherGrid's
     // pager uses the same.
-    property int columns: LauncherGrid.columns(Window.contentItem && Window.contentItem.width > 0 ? Window.contentItem.width : Constants.screenWidth, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns)
-    property int rows: LauncherGrid.rows(Window.contentItem && Window.contentItem.height > 0 ? Window.contentItem.height : Constants.screenHeight, Silica.Theme.iconSizeLauncher)
+    property int columns: LauncherGrid.columns(launcherViewport.width, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns)
+    property int rows: LauncherGrid.rows(launcherViewport.height, Silica.Theme.iconSizeLauncher)
     property int itemsPerPage: columns * rows
     property real searchPullProgress: 0
     property bool searchGestureActive: false
