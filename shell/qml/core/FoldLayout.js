@@ -42,3 +42,22 @@ function viewport(win, fallback) {
         return win.primaryPane;
     return win && win.width > 0 && win.height > 0 ? win : fallback;
 }
+
+// Feed simulated posture back through the native feature validator.
+function simulate(width, height, posture, gap) {
+    if (posture === "single")
+        return resolve(width, height, "");
+    const vertical = posture !== "tabletop";
+    const extent = vertical ? width : height;
+    const size = posture === "crease" ? 0 : Math.min(gap, Math.floor(extent / 4));
+    const start = Math.floor((extent - size) / 2);
+    const end = start + size;
+    return resolve(width, height, JSON.stringify({
+        windowWidth: width, windowHeight: height,
+        orientation: vertical ? "VERTICAL" : "HORIZONTAL",
+        state: posture === "book" && size ? "FLAT" : "HALF_OPENED",
+        isSeparating: true, occlusionType: size ? "FULL" : "NONE",
+        bounds: vertical ? {left:start, right:end, top:0, bottom:height}
+                         : {left:0, right:width, top:start, bottom:end}
+    }));
+}

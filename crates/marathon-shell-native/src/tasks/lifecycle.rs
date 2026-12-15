@@ -14,6 +14,10 @@ use futures_lite::future;
 use super::{dbus, later, launch::serves_keel_actions, q, Map, Tasks};
 use crate::{app_ids, cgroup, io, log, systemd};
 
+// The companion stays visible without taking over the primary task's
+// system actions. Keep this in sync with CompanionWindow.qml.
+pub(super) const COMPANION: &str = "companion-window";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 pub(super) enum State {
@@ -591,6 +595,9 @@ impl Tasks {
         }
         let (state, empty) = (app.state, app.capabilities.is_empty());
         self.as_mut().capabilities_changed(&q(app_id));
+        if capability == COMPANION && state == State::BackgroundActive {
+            self.set_app_active(app_id, false);
+        }
         if state == State::BackgroundActive && empty {
             self.as_mut().transition(app_id, State::BackgroundIdle);
             self.start_freeze_debounce(app_id, false);
@@ -714,7 +721,12 @@ impl Tasks {
         if old == State::Frozen && serves_keel_actions(app_id) {
             dbus::runner(app_id, "Thawed", ());
         }
-        if (old == State::Foreground) != (new == State::Foreground) {
+        let companion = self
+            .lifecycle
+            .apps
+            .get(app_id)
+            .is_some_and(|app| app.capabilities.contains(COMPANION));
+        if !companion && (old == State::Foreground) != (new == State::Foreground) {
             self.set_app_active(app_id, new == State::Foreground);
         }
         self.state_changed(&q(app_id), old as i32, new as i32);
