@@ -38,10 +38,11 @@
 // Modified by Shipwright for Qt 6: directory imports ("private", "..") import the module by name.
 // Modified by Shipwright for Qt 6: `Screen.` qualified as `KeelSilica.Screen.` (1 places; Qt Quick's attached Screen shadows Silica's in Qt 6).
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id, `pragma ComponentBehavior: Bound` (its inner components are made only in this file), functions typed `var` (unchanged behaviour).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 pragma ComponentBehavior: Bound // Modified by Shipwright for Qt 6: ids of outer objects used in inner components
 import QtQuick 2.0
-import Sailfish.Silica 1.0
+import Sailfish.Silica // Modified by Shipwright for Qt 6: versionless
 import Sailfish.Silica.private 1.0 as SilicaPrivate
 import Sailfish.Silica.private 1.0 // Modified by Shipwright for Qt 6: was import "private"
 import "private/Util.js" as Util
@@ -66,6 +67,18 @@ PulleyMenuBase {
     default property alias _content: contentColumn.children
 
     spacing: 0
+
+    on_PageActiveChanged: if (_pageActive && _peek.item) _peek.item.pageActivated()
+
+    // Marathon: shows the menu to newcomers (private/PulleyPeek.qml).
+    property Loader _peek: Loader {
+        source: "private/PulleyPeek.qml"
+        onLoaded: {
+            item.menu = pullDownMenu
+            if (pullDownMenu._pageActive)
+                item.pageActivated()
+        }
+    }
     // Modified by Shipwright for Qt 6: no flickable until Component.onCompleted (avoids TypeErrors)
     y: flickable ? flickable.originY - height : 0
 

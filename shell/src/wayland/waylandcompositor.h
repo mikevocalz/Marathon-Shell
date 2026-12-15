@@ -70,6 +70,9 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_PROPERTY(QString speedKeyLetters MEMBER m_speedKeyLetters NOTIFY speedKeysChanged)
     Q_PROPERTY(QString speedKeyModifier MEMBER m_speedKeyModifier NOTIFY speedKeysChanged)
     Q_PROPERTY(bool speedModifierHeld MEMBER m_speedModifierHeld NOTIFY speedKeysChanged)
+    // Whether the last press of the mic key (KEY_VOICECOMMAND) typed a
+    // character, as with the MP01's Alt, rather than being the assistant key.
+    Q_PROPERTY(bool voiceKeyTyped READ voiceKeyTyped)
 
   public:
     // CLOCK_MONOTONIC, and the CRTC's last vblank on it (-1: none known).
@@ -112,7 +115,7 @@ class WaylandCompositor : public QWaylandCompositor {
     void             setCoverSize(const QSize &size);
     qreal            nativeScale() const;
     QVariantMap      marathonSurfaces() const;
-    void             setNativeScale(qreal scale);
+    void             setNativeScale(qreal scale, qreal containerScale);
 
     Q_INVOKABLE void launchApp(const QString &command, const QVariantMap &env = {});
     Q_INVOKABLE void closeWindow(int surfaceId);
@@ -126,8 +129,9 @@ class WaylandCompositor : public QWaylandCompositor {
     // The client has acked every configure its toplevel was sent.
     Q_INVOKABLE bool configureSettled(int surfaceId) const;
     // The user touched or typed in the last ms milliseconds.
-    bool             recentUserInput(int ms) const;
-    Q_INVOKABLE bool usesNativeScale(QWaylandSurface *surface) const;
+    bool recentUserInput(int ms) const;
+    // The scale the item draws a client's surface at: 1 for the shell's own.
+    Q_INVOKABLE qreal clientScale(QWaylandSurface *surface) const;
     // A client the shell started to run a Marathon (Silica) app.
     Q_INVOKABLE bool isFirstParty(QWaylandSurface *surface) const;
     // An app that lays out for a desktop is sized to the panel in its own
@@ -138,17 +142,34 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE QObject *getSurfaceById(int surfaceId);
     // The window's xdg surface, as a task's card and app window show it.
     Q_INVOKABLE QObject *shellSurfaceById(int surfaceId);
-    Q_INVOKABLE void     setCompositorActive(bool active);
+    // The app's mapped top-level windows, by surface id.
+    QList<int>       toplevelsOf(const QString &appId) const;
+    Q_INVOKABLE void setCompositorActive(bool active);
     // The app with keyboard focus has text input enabled (it takes text).
     Q_INVOKABLE bool focusedTextInputEnabled() const;
+    // What the trackpad's swipes are for: the shell's own screen, an
+    // Android window, or another app's.
+    enum TrackpadFocus {
+        TrackpadShell,
+        TrackpadAndroid,
+        TrackpadApp
+    };
+    Q_ENUM(TrackpadFocus)
+    Q_INVOKABLE int  trackpadFocus() const;
     Q_INVOKABLE void setOutputOrientation(const QString &orientation);
     Q_INVOKABLE void injectKey(int key, int modifiers, bool pressed);
+    bool             voiceKeyTyped() const {
+        return m_voiceKeyTyped;
+    }
     // System back for a native app's window: dismisses its popup, closes its
     // dialog or sends its toolkit's back key, then emits nativeBackUnhandled
     // if the app showed no change (docs/NATIVE_APP_LIFECYCLE.md).
     Q_INVOKABLE void sendNativeBack(int surfaceId, bool keelHosted);
     Q_INVOKABLE void sendNativeForward(int surfaceId, bool keelHosted);
     Q_INVOKABLE void sendNativeScrollToTop(int surfaceId);
+    // The menu key to a native app's window (Android's options menu); emits
+    // nativeMenuUnhandled if the app showed no change.
+    Q_INVOKABLE void sendNativeMenu(int surfaceId);
     // The pill's back drag over a marathon_surface_v1 window, at a point in
     // scene coordinates; endBackGesture cancels it unless back went out.
     Q_INVOKABLE void sendBackProgress(int surfaceId, qreal progress, const QPointF &scenePosition);
@@ -193,7 +214,10 @@ class WaylandCompositor : public QWaylandCompositor {
     void appClosed(int pid);
     void systemBackTriggered();
     void nativeBackUnhandled(int surfaceId);
+    void nativeMenuUnhandled(int surfaceId);
     void systemHomeTriggered();
+    // The BlackBerry key, pressed and let go.
+    void systemMenuTriggered();
     void systemCallTriggered();
     void systemEndTriggered();
     void systemSwitcherTriggered();
@@ -215,8 +239,9 @@ class WaylandCompositor : public QWaylandCompositor {
                           qint64 launchPid);
 
   protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
-    void retainedSelectionReceived(QMimeData *data) override;
+    bool           eventFilter(QObject *watched, QEvent *event) override;
+    void           retainedSelectionReceived(QMimeData *data) override;
+    QWaylandTouch *createTouchDevice(QWaylandSeat *seat) override;
 
   public:
     // The surface of a Keel app's cover window, or null.
@@ -226,9 +251,13 @@ class WaylandCompositor : public QWaylandCompositor {
     void coverChanged(const QString &appId);
 
   private:
-    QString focusedToolkit() const;
-    void    watchNativeBack(QWaylandSurface *surface, int surfaceId,
-                            const std::function<void()> &fallback = {});
+    // The client surface with keyboard focus, if one is on screen.
+    QWaylandSurface *focusedClientSurface() const;
+    QString          focusedToolkit() const;
+    // unhandled replaces nativeBackUnhandled when the key was not back.
+    void watchNativeBack(QWaylandSurface *surface, int surfaceId,
+                         const std::function<void()> &fallback  = {},
+                         const std::function<void()> &unhandled = {});
     // sent runs once the key has gone out, which can be after the call returns.
     void sendKeyTo(QWaylandSurface *surface, int key, Qt::KeyboardModifiers modifiers,
                    const std::function<void()> &sent = {});
@@ -387,9 +416,14 @@ class WaylandCompositor : public QWaylandCompositor {
     QString                m_speedKeyModifier  = QStringLiteral("super");
     bool                   m_speedModifierHeld = false;
     // The letter a speed key took the press of: its release is taken too.
-    char                    m_speedLetterDown   = 0;
-    KeyboardModifiers      *m_keyboardModifiers = nullptr;
-    SymControl              m_symControl;
+    char               m_speedLetterDown   = 0;
+    KeyboardModifiers *m_keyboardModifiers = nullptr;
+    SymControl         m_symControl;
+    // The menu (BlackBerry) key: pressed, the app's menu; held, home.
+    QTimer                  m_menuHoldTimer;
+    bool                    m_menuDown      = false;
+    bool                    m_voiceKeyTyped = false;
+    bool                    m_menuHeld      = false;
     QElapsedTimer           m_keyboardFocusSince;
     QStringList             m_secureApps;
     QTimer                  m_hiddenFrameTimer;

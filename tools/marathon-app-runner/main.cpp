@@ -53,10 +53,6 @@ T *exposeClient(QQmlContext *ctx, const char *name, bool singleton = true) {
     return client;
 }
 
-#ifdef HAVE_WEBENGINE
-#include <QtWebEngineQuick/QtWebEngineQuick>
-#endif
-
 #include "marathon-app-native/src/apps.cxxqt.h"
 #include "marathon-app-native/src/portal_permissions.cxxqt.h"
 #include "marathon-app-native/src/keel.cxxqt.h"
@@ -64,6 +60,7 @@ T *exposeClient(QQmlContext *ctx, const char *name, bool singleton = true) {
 #include "marathon-app-native/src/world_clock.cxxqt.h"
 
 #include "diag/frametiming.h"
+#include "trackpadsteps.h"
 #include "marathon-app-native/src/rt.cxxqt.h"
 
 #ifdef Q_OS_LINUX
@@ -280,102 +277,14 @@ int main(int argc, char *argv[]) {
     startupTimer.start();
     const bool logStartup = qEnvironmentVariableIntValue("MARATHON_STARTUP_TIMING") != 0;
 
-    // Pool mode (--pool): no app id yet; WebEngine apps never adopt from
-    // the pool, so STAGE 1 is skipped entirely.
+    // Pool mode (--pool): no app id yet.
     marathon::runner::Launch launch   = marathon::runner::launch();
     const bool               poolMode = launch.pool;
     // Before any thread or app code; a spare with a spare's paths.
     marathon::runner::confine(launch.app_id);
 
-    // STAGE 1: Pre-QGuiApplication. We peek at the manifest to learn
-    // which Qt modules this app needs at process scope (currently just
-    // WebEngine). The cost of loading Chromium is then paid by app
-    // processes that actually use it, not by the shell.
-    if (!poolMode) {
-        const QString earlyAppId = launch.app_id;
-        if (marathon::apps::requiresQtModule(earlyAppId, QStringLiteral("webengine"))) {
-#ifdef HAVE_WEBENGINE
-            // Keep Chromium's own sandbox enabled — the parent
-            // bwrap recipe omits --unshare-user-try for webengine
-            // apps (see AppLaunchService::launchMarathonApp) so
-            // Chromium can nest its own user-namespace unshare.
-            // We still pass --disable-dev-shm-usage because the
-            // sandboxed /dev/shm is tmpfs-sized to defaults and
-            // Chromium's larger buffer pages can hit ENOSPC.
-            {
-                // Force Qt's scene-graph onto the OpenGL RHI backend.
-                // Without this Qt's RHI auto-detect on Pi 5 V3D + bwrap
-                // tmpfs /home picks QSGSoftwareRenderer because the
-                // initial EGL probe fails (the bwrap-mounted /home is
-                // tmpfs and the default-device EGL fd lookup misses).
-                // Software renderer then SIGSEGVs inside
-                // RenderWidgetHostViewQtDelegateItem::updatePaintNode
-                // the first time WebEngine tries to paint -- because
-                // WebEngine produces a GL-backed QSGNode the software
-                // renderer can't walk. Forcing OpenGL up-front makes
-                // Qt use the v3d EGL+GBM path that actually works.
-                QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
-                qputenv("QSG_RHI_BACKEND", "opengl");
-
-                // Qt WebEngine REQUIRES Qt::AA_ShareOpenGLContexts so
-                // the GPU process's GL context can share textures
-                // with the Qt scene-graph context. Without it the
-                // render thread calls QOpenGLContext::functions() on
-                // a null/non-current context and SIGSEGVs the moment
-                // WebEngine tries to schedule its first paint -- the
-                // crash trace is identical to "no scene-graph
-                // context" upstream filed bugs.
-                QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
-
-                QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
-                // Qt's Chromium build does NOT include the Wayland Ozone
-                // backend -- passing --ozone-platform=wayland triggers
-                // FATAL "Invalid ozone platform: wayland" at startup
-                // (verified on Pi 5 / postmarketOS edge, 2026-06-15).
-                // Qt WebEngine uses Qt's QPA integration for window
-                // surface plumbing; dmabuf passthrough still works
-                // because Qt's wayland QPA exports buffer handles via
-                // the QWindow itself, not through Chromium's Ozone.
-                // --ignore-gpu-blocklist + --enable-gpu-rasterization
-                //   + --enable-zero-copy: Chromium's default blocklist
-                //   disables the GPU on most embedded GL ES drivers
-                //   (V3D, Adreno, Mali) treating them as
-                //   not-good-enough; on this hardware they are.
-                // --disable-dev-shm-usage: sandboxed /dev/shm is tmpfs-
-                //   sized to defaults; Chromium's larger buffer pages
-                //   hit ENOSPC.
-                // NOTE: --use-gl=egl deliberately omitted. With Qt
-                // 6.10 the RHI scene-graph backend is selected via
-                // QQuickWindow::setGraphicsApi above; forcing
-                // Chromium's GL implementation on top of that
-                // triggers Qt's "--use-gl=egl is set with unsupported
-                // SceneGraph Backend. Expect troubles!" warning and
-                // the GL context init fails. Chromium auto-picks the
-                // platform-correct GL implementation when left alone.
-                const QByteArray needed = "--disable-dev-shm-usage "
-                                          "--ignore-gpu-blocklist "
-                                          "--enable-gpu-rasterization "
-                                          "--enable-zero-copy";
-                if (flags.isEmpty())
-                    flags = needed;
-                else
-                    flags = flags + " " + needed;
-                qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
-            }
-            QtWebEngineQuick::initialize();
-#else
-            qWarning() << "[marathon-app-runner] App" << earlyAppId
-                       << "declares requiresQtModules=[webengine] but this"
-                          " build of marathon-app-runner was compiled without"
-                          " HAVE_WEBENGINE -- WebEngineView will fail to load.";
-#endif
-        }
-    }
-
-    // Pin QSurfaceFormat::defaultFormat() to OpenGLES 2.0 AFTER
-    // QtWebEngineQuick::initialize() (it sets its own defaultFormat to
-    // desktop OpenGL for the Chromium GPU process shared context) and
-    // BEFORE QGuiApplication (QRhi's probe reads defaultFormat during
+    // Pin QSurfaceFormat::defaultFormat() to OpenGLES 2.0 BEFORE
+    // QGuiApplication (QRhi's probe reads defaultFormat during
     // platform plugin init). QRhi's temp-context probe (the path that
     // prints "QRhiGles2: Failed to create temporary context") asks for
     // EGL_OPENGL_API by default. On Mesa stacks where the EGL display
@@ -863,6 +772,9 @@ int main(int argc, char *argv[]) {
         [](QQmlEngine *, QJSEngine *) -> QObject * {
             return new marathon::platform::PortalPermissions();
         });
+    qmlRegisterSingletonType<marathon::platform::OwnNumber>(
+        "MarathonOS.Settings", 1, 0, "OwnNumber",
+        [](QQmlEngine *, QJSEngine *) -> QObject * { return new marathon::platform::OwnNumber(); });
     qmlRegisterSingletonType<marathon::platform::MmsSettings>(
         "MarathonOS.Settings", 1, 0, "MmsSettings", [](QQmlEngine *, QJSEngine *) -> QObject * {
             return new marathon::platform::MmsSettings();
@@ -886,6 +798,8 @@ int main(int argc, char *argv[]) {
             return ctrl;
         });
     qmlRegisterType<marathon::platform::StorageInfo>("MarathonOS.Settings", 1, 0, "StorageInfo");
+    qmlRegisterType<marathon::platform::BatteryDetails>("MarathonOS.Settings", 1, 0,
+                                                        "BatteryDetails");
     qmlRegisterType<marathon::platform::TimeZoneList>("MarathonOS.Settings", 1, 0, "TimeZoneList");
 
     // The Pilot app's client of pilotd, made when its QML first reads it.
@@ -963,6 +877,7 @@ int main(int argc, char *argv[]) {
         "NavigationRouter",
         exposeClient<marathon::platform::Navigation>(ctx, "NavigationService", false));
     exposeClient<marathon::platform::Haptics>(ctx, "HapticService");
+    qmlRegisterType<marathon::platform::WifiCode>("Marathon.Platform", 1, 0, "WifiCode");
 
     marathon::platform::Notifications *notifications = nullptr;
     if (hasPerm("notifications")) {
@@ -1034,6 +949,23 @@ int main(int argc, char *argv[]) {
         [&]() { lifecycle.answer(invokeRoot(appRoot, "handleForward", "forwardPressed")); });
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::scrollToTopRequested,
                      &lifecycle, [&]() { scrollToTop(appRoot, &view); });
+    // The BlackBerry key opens the page's menu (Silica's pulley keys), and
+    // says whether there was one; a trackpad step moves Silica's selection,
+    // when a view takes one.
+    QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::menuRequested, &lifecycle,
+                     [&view, &lifecycle]() {
+                         lifecycle.answer(marathon::runner::sendKey(&view, Qt::Key_Menu));
+                     });
+    QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::stepRequested, &lifecycle,
+                     [&view, &lifecycle](int dx, int dy) {
+                         if (lifecycle.getSelecting())
+                             marathon::runner::sendKey(&view, marathon::runner::stepKey(dx, dy));
+                     });
+    marathon::runner::TrackpadScrollFilter trackpadScroll(
+        [&lifecycle]() { return lifecycle.getSelecting(); });
+    if (qEnvironmentVariableIsSet("MARATHON_TRACKPAD"))
+        view.installEventFilter(&trackpadScroll);
+    ctx->setContextProperty("MarathonTrackpad", &lifecycle);
     // Keel.Actions owns its name on Qt's session-bus connection.
     auto actionsReleased = std::make_shared<bool>(false);
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::prepareFreezeRequested,

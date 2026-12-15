@@ -187,6 +187,7 @@ static void connectTasks(Tasks *tasks, WaylandCompositor *wc) {
                      &WaylandCompositor::sendNativeForward);
     QObject::connect(tasks, &Tasks::nativeScrollToTopRequested, wc,
                      &WaylandCompositor::sendNativeScrollToTop);
+    QObject::connect(tasks, &Tasks::nativeMenuRequested, wc, &WaylandCompositor::sendNativeMenu);
 
     QObject::connect(wc, &WaylandCompositor::appLaunched, tasks,
                      [=](const QString &command, int pid) { tasks->appLaunched(command, pid); });
@@ -194,6 +195,8 @@ static void connectTasks(Tasks *tasks, WaylandCompositor *wc) {
                      [=](int pid) { tasks->appClosed(pid); });
     QObject::connect(wc, &WaylandCompositor::nativeBackUnhandled, tasks,
                      &Tasks::nativeBackUnhandled);
+    QObject::connect(wc, &WaylandCompositor::nativeMenuUnhandled, tasks,
+                     &Tasks::nativeMenuUnhandled);
     QObject::connect(wc, &WaylandCompositor::surfaceDestroyed, tasks,
                      [=](QWaylandSurface *, int surfaceId) { tasks->windowDestroyed(surfaceId); });
     QObject::connect(wc, &WaylandCompositor::surfaceActivated, tasks,
@@ -209,29 +212,43 @@ static void connectTasks(Tasks *tasks, WaylandCompositor *wc) {
                                              wc->sandboxAppId(surface->client()->client()),
                                              surfaceId);
                      });
-    QObject::connect(wc, &WaylandCompositor::surfaceCreated, tasks,
-                     [=](QWaylandSurface *surface, int surfaceId, QWaylandXdgSurface *xdg) {
-                         if (!surface)
-                             return;
-                         const qint64  pid       = clientPid(surface);
-                         const QString sandboxId = surface->client() ?
-                             wc->sandboxAppId(surface->client()->client()) :
-                             QString();
-                         QString       xdgAppId, title;
-                         if (xdg && xdg->toplevel()) {
-                             xdgAppId = xdg->toplevel()->appId();
-                             title    = xdg->toplevel()->title();
-                         }
-                         const bool shown =
-                             tasks->windowMapped(pid, pid, xdgAppId, title, sandboxId, surfaceId,
-                                                 wc->recentUserInput(2000));
-                         // Read by the compositor: the window's first configure, and
-                         // whether it may be configured only to change something.
-                         surface->setProperty("mappedInBackground", !shown);
-                         surface->setProperty("foreignClient", tasks->isForeignWindow(surfaceId));
-                         if (!shown)
-                             ForeignFocus::keepFront(wc->defaultSeat(), surface);
-                     });
+    const auto mapped = [=](QWaylandSurface *surface, int surfaceId, QWaylandXdgSurface *xdg) {
+        if (!surface)
+            return;
+        const qint64  pid = clientPid(surface);
+        const QString sandboxId =
+            surface->client() ? wc->sandboxAppId(surface->client()->client()) : QString();
+        QString xdgAppId, title;
+        if (xdg && xdg->toplevel()) {
+            xdgAppId = xdg->toplevel()->appId();
+            title    = xdg->toplevel()->title();
+        }
+        const bool shown = tasks->windowMapped(pid, pid, xdgAppId, title, sandboxId, surfaceId,
+                                               wc->recentUserInput(2000));
+        // Read by the compositor: the window's first configure, and
+        // whether it may be configured only to change something.
+        surface->setProperty("mappedInBackground", !shown);
+        surface->setProperty("foreignClient", tasks->isForeignWindow(surfaceId));
+        if (!shown)
+            ForeignFocus::keepFront(wc->defaultSeat(), surface);
+    };
+    QObject::connect(wc, &WaylandCompositor::surfaceCreated, tasks, mapped);
+    // Shown with no window while one of its windows is still up (Android
+    // keeps a task's window when the shell has dropped its card): that one.
+    QObject::connect(
+        tasks, &Tasks::showRequested, wc,
+        [=](const QString &appId, const QString &, const QString &, const QString &,
+            int            surfaceId) {
+            if (surfaceId >= 0)
+                return;
+            const QList<int> windows = wc->toplevelsOf(appId);
+            if (windows.isEmpty())
+                return;
+            auto *xdg = qobject_cast<QWaylandXdgSurface *>(wc->shellSurfaceById(windows.last()));
+            if (xdg)
+                mapped(xdg->surface(), windows.last(), xdg);
+        },
+        Qt::QueuedConnection);
 }
 #endif
 
@@ -971,10 +988,14 @@ int main(int argc, char *argv[]) {
 #ifdef HAVE_WAYLAND
     // Native apps follow the interface size too, from the DPI the shell scales by.
     {
+        // A container keeps the default interface size's scale (see
+        // NativeClientScale); it follows the user's by its density.
         auto update = [compositorManager, settingsManager, screenMetrics,
-                       scale = device.native_scale]() {
-            compositorManager->setNativeScale(NativeClientScale::fromDpi(
-                screenMetrics->dpi(), settingsManager->getUserScaleFactor(), scale));
+                       scale = device.native_scale, defaultSize = device.ui_scale]() {
+            const qreal dpi = screenMetrics->dpi();
+            compositorManager->setNativeScale(
+                NativeClientScale::fromDpi(dpi, settingsManager->getUserScaleFactor(), scale),
+                NativeClientScale::fromDpi(dpi, defaultSize, scale));
         };
         update();
         QObject::connect(settingsManager, &marathon::Settings::userScaleFactorChanged,
@@ -1022,7 +1043,8 @@ int main(int argc, char *argv[]) {
         qInfo() << "[Profiler] App System initialized:" << timer.elapsed() << "ms";
     }
 
-    createObject<MarathonInputMethodEngine>(ctx, "InputMethodEngine", settingsManager, &app);
+    auto *inputMethodEngine =
+        createObject<MarathonInputMethodEngine>(ctx, "InputMethodEngine", settingsManager, &app);
     qInfo() << "Input Method Engine initialized";
 
     auto *remoteTextInput = new RemoteTextInput();
@@ -1052,6 +1074,9 @@ int main(int argc, char *argv[]) {
                          if (!show || remoteTextInputFilter->targetsFocus())
                              emit remoteTextInput->panelRequested(show);
                      });
+    inputMethodEngine->setInputMethodDecides([remoteTextInputFilter](QObject *object) {
+        return remoteTextInputFilter->targets(object);
+    });
 
     auto *tasks = new Tasks();
     tasks->setParent(&app);
@@ -1443,7 +1468,10 @@ int main(int argc, char *argv[]) {
         ctx->setContextProperty(QStringLiteral("PlymouthScale"), plymouthDeviceScale());
     }
 #if MARATHON_HAVE_QT_GUI_PRIVATE
-    createObject<TrackpadInput>(ctx, "TrackpadInput", &app);
+    auto *trackpad = createObject<TrackpadInput>(ctx, "TrackpadInput", &app);
+    // The app in front decides what a trackpad step moves (its runner).
+    QObject::connect(trackpad, &TrackpadInput::appStep, tasks,
+                     [tasks](int dx, int dy) { tasks->handleTrackpadStep(dx, dy); });
 #endif
     if (debugEnabled || profileMode) {
         qInfo() << "[Profiler] Hardware Managers initialized:" << timer.elapsed() << "ms";

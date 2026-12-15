@@ -123,8 +123,10 @@ TestCase {
 
     function test_nightLight() {
         const s = open("display");
+        verify(!child(s.page, "nightLightWarmth").enabled);
         child(s.page, "nightLightSwitch").clicked(null);
         verify(Display.nightLightEnabled);
+        verify(child(s.page, "nightLightWarmth").enabled);
 
         const warmth = child(s.page, "nightLightWarmth");
         compare(warmth.value, 61);
@@ -153,6 +155,18 @@ TestCase {
         pick(schedule, 1);
         compare(Display.nightLightSchedule, "sunset");
         verify(!from.visible);
+    }
+
+    // On a schedule Night light is off between its hours; its warmth stays settable.
+    function test_nightLightWarmthOnSchedule() {
+        const s = open("display");
+        const warmth = child(s.page, "nightLightWarmth");
+        verify(!warmth.enabled);
+        pick(child(s.page, "nightLightSchedule"), 1);
+        compare(Display.nightLightSchedule, "sunset");
+        verify(!Display.nightLightEnabled);
+        verify(warmth.enabled);
+        compare(warmth.label, "Warmth");
     }
 
     // A warm front light: the same warmth, as a share of the warm LEDs.
@@ -438,8 +452,14 @@ TestCase {
         const s = open("battery");
         compare(child(s.page, "levelLabel").text, "80%");
         compare(child(s.page, "statusLabel").text, "Discharging");
+        compare(child(s.page, "voltageItem").value, "3.87 V");
+        compare(child(s.page, "currentItem").label, "Current");
+        compare(child(s.page, "currentItem").value, "173 mA");
+        compare(child(s.page, "powerItem").value, "0.67 W");
+        verify(!child(s.page, "temperatureItem").visible);
         Power.isCharging = true;
         compare(child(s.page, "statusLabel").text, "Charging");
+        compare(child(s.page, "currentItem").label, "Charging current");
         compare(findChild(s.page, "saverSwitch"), null);
         const profile = child(s.page, "profileCombo");
         compare(profile.currentIndex, 1);
@@ -503,6 +523,37 @@ TestCase {
         Settings.trackpadNaturalScroll = true;
     }
 
+    function test_trackpadSpeed() {
+        Settings.trackpadMode = "gesture";
+        Settings.trackpadSpeed = 3;
+        const s = open("trackpad");
+        const speed = child(s.page, "trackpadSpeed");
+        verify(speed.visible);
+        compare(speed.value, 3);
+        compare(speed.valueText, "Normal");
+        speed.value = 2;
+        compare(Settings.trackpadSpeed, 2);
+        compare(speed.valueText, "Slower");
+        Settings.trackpadMode = "mouse";
+        verify(!speed.visible);
+        Settings.trackpadMode = "gesture";
+        Settings.trackpadSpeed = 3;
+    }
+
+    function test_trackpadAndroidArrows() {
+        Settings.trackpadMode = "gesture";
+        const s = open("trackpad");
+        const arrows = child(s.page, "trackpadAndroidArrows");
+        verify(arrows.visible);
+        verify(!arrows.checked);
+        arrows.clicked(null);
+        verify(Settings.trackpadAndroidArrows);
+        Settings.trackpadMode = "mouse";
+        verify(!arrows.visible);
+        Settings.trackpadMode = "gesture";
+        Settings.trackpadAndroidArrows = false;
+    }
+
     function test_navigationBarSwitch() {
         const s = open("display");
         const bar = child(s.page, "navigationBarSwitch");
@@ -528,5 +579,25 @@ TestCase {
         const apps = pushed(s.app, capture);
         compare(apps.objectName, "speedKeyApps");
         compare(apps.letter, "f");
+    }
+
+    function test_speedKeysOpenAndroidApps() {
+        AndroidApps.apps = [
+            {
+                id: "deckard.org.example.aardvark",
+                pkg: "org.example.aardvark",
+                name: "Aardvark"
+            }
+        ];
+        Settings.speedKeys = {};
+        const s = open("speedkeys");
+        child(s.page, "assignSpeedKey").clicked(null);
+        const capture = pushed(s.app, s.page);
+        keyClick(Qt.Key_A);
+        const apps = pushed(s.app, capture);
+        child(apps, "speedKeyApp-deckard.org.example.aardvark").clicked(null);
+        compare(Settings.speedKeys.a, "deckard.org.example.aardvark");
+        compare(s.page.nameOf("deckard.org.example.aardvark"), "Aardvark");
+        AndroidApps.reset();
     }
 }

@@ -148,7 +148,7 @@ The Settings page shows:
 | `unsupported` | no sysupdate host target (single-root image) or no `IMAGE_VERSION` |
 | `idle` / `checking` / `upToDate` | checked every 6 h (first check 30 s after start) and from the pull-down menu |
 | `available` | version, download size and notes from the AppStream catalog; "Download and install" |
-| `downloading` | `Job.Progress`, with Cancel |
+| `downloading` | the shell's download, then `Job.Progress` of the install from it, with Cancel |
 | `readyToReboot` | installed; "Restart now" goes through logind |
 | `rolledBack` | an image the shell installed in an earlier boot is on disk but not running, so it failed its health check |
 | `error` | the sysupdated error, e.g. a signature failure |
@@ -236,7 +236,18 @@ so `MARATHON_OTA_URL` ends in `/releases/download/<channel>` and the
 transfers' `@MARATHON_OTA_URL@/%M_%W_%w/` lands in the release for the
 phone's own image id, unchanged from a plain web server. GitHub answers each
 download with a 302 to its object store; systemd-pull, and the shell's
-AppStream fetch (ureq), follow it. Pages cannot serve these: it refuses files
+AppStream fetch (ureq), follow it. The store's URLs are signed with a key
+that lasts an hour, and it ends any download still open when the key
+rotates. systemd-pull cannot resume, so the shell downloads the payloads
+itself (`updates/fetch.rs`): into `~/.cache/marathon-updates` with
+`SHA256SUMS` and its signature, resuming with a `Range` request from the
+feed URL (a fresh redirect, a fresh key) after every cut, and checking each
+payload's checksum. `marathon-update-channel local` then points the
+transfers' `[Source] Path=` at that directory (`file://`, in
+`/run/sysupdate.d`), sysupdated installs from it, verifying the signature
+as before, and `marathon-update-channel apply` puts the feed back (#483).
+Transfers whose sources are not one http(s) directory are left to
+systemd-pull. Pages cannot serve these: it refuses files
 over 100 MB, and sysupdate fetches `SHA256SUMS` and the payloads from one
 base URL.
 
@@ -254,7 +265,7 @@ pruned versions' assets, and waits until GitHub serves the new manifest and
 signature. The local feed directory is the release's mirror and decides what
 is kept: keep it (`gh release download <tag> -D <dir>` restores it), and
 `marathon-ota github-sync` pushes it again after a failed upload.
-`scripts/ota/check-feed q25|pi|qemu <running version> [--install]` then runs
+`scripts/ota/check-feed q25|jolla|pi|qemu <running version> [--install]` then runs
 the device's own transfers, rendered with the feed's URL, through the host's
 systemd-sysupdate with the image's keyring, in a user namespace.
 
@@ -426,6 +437,22 @@ copy-on-write images as files in `/data`.
    `loader.conf.before-<name>`. Other `marathon-q25-b-*` entries go. A root
    installed before a power loss is armed at the next boot, which then
    restarts before greetd.
+
+   Before it copies anything, `arm` drops the `marathon-q25-*` entries whose
+   root sysupdate has deleted, and the `q25-boot/<name>` directories that
+   only they booted. A fallback whose root is gone becomes a copy of the
+   booted entry, so it boots again even if the arm then fails. The booted
+   entry, entries that are not `marathon-q25-*`, and everything on the ESP
+   outside `q25-boot/` and those entries (firmware, U-Boot, hand-placed
+   kernels) are left alone; `q25-boot/` is the updater's. An arm that still
+   fails, for want of ESP space or otherwise, writes the version and the
+   reason (`space` or `failed`) to `/run/marathon-update-arm-failed`. The
+   boot-time arm runs before greetd, so the shell reads it at start:
+   Settings > Software updates says the version couldn't be installed and
+   why, a notification says so once, and the next restart tries again.
+   The Jolla and the other carrier phones do the same with
+   `marathon-carrier-root-install` (marathon-carrier r12,
+   device-zinwa-q25-marathon r87).
 3. systemd-boot boots the newest `marathon-q25` entry with tries left,
    renaming it `+2-1`, `+1-2`, `+0-3` (U-Boot has `CONFIG_FAT_WRITE` and
    renames files). Once `q25-boot-check` passes (greetd and the GPU guard
@@ -527,6 +554,9 @@ scripts/ota/marathon-ota publish --image-dir ~/.cache/marathon-build/q25/zinwa-q
     --version <IMAGE_VERSION> --feed /mnt/deckard-build/marathon-feeds/test --gnupghome ~/.marathon-secrets/ota/gnupg \
     --notes notes.txt --github patrickjquinn/marathon-updates --channel test
 ```
+
+The whole release, with the install images and app updates that go out
+with it, is in [RELEASING.md](RELEASING.md).
 
 A phone running a root flashed by hand under its old name updates the same
 way: that root is the fallback of the first update, and stays on the
@@ -707,8 +737,13 @@ on the host and rewriting it.
   root's modules, until `sync-boot` restarts it on its own; drivers that
   need a newer kernel's symbols fail to load for that one boot.
 - Zinwa Q25: `q25-boot` holds two kernels, the counted entry's and the
-  fallback's, about 30 MB each on a 236 MB ESP; `arm` refuses when it would
-  not fit.
+  fallback's, about 30 MB each on a 236 MB ESP. `arm` first drops the boot
+  files of roots that are gone; when the update still does not fit (an ESP
+  filled by hand), it is not armed and Settings says so.
+- Carrier phones: from sysupdate deleting the fallback's root at download
+  until the arm at the next shutdown, the fallback names a root that is
+  gone. Only a trial falls back, and a trial starts only from an arm, which
+  repoints it first.
 - Zinwa Q25: the state carried into a new root is a fixed list; state
   outside it written on the running root stays in that root.
 - Zinwa Q25: `q25-lk-update` writes `lk_a` only and nothing falls back to

@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::pin::Pin;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use cxx_qt_lib::QString;
@@ -31,8 +32,11 @@ pub(super) fn switcher_changed(app_id: &str) {
     ipc::signal("Navigation", "SwitcherAppChanged", (app_id.to_owned(),));
 }
 
+/// To the app's runner only: the parameters can carry a secret, such as a
+/// Wi-Fi join code's password.
 pub(super) fn deep_link(app_id: &str, route: &str, params: &str) {
-    ipc::signal(
+    ipc::signal_to(
+        Some(runner_name(app_id)),
         "Navigation",
         "DeepLinkRequested",
         (app_id.to_owned(), route.to_owned(), params.to_owned()),
@@ -492,6 +496,43 @@ where
     });
 }
 
+/// Per app: whether its runner was last told its cover is shown, and a
+/// count of changes, so a delayed hide knows it is still the latest.
+static COVERS: LazyLock<Mutex<HashMap<String, (bool, u64)>>> = LazyLock::new(Mutex::default);
+
+fn covers() -> MutexGuard<'static, HashMap<String, (bool, u64)>> {
+    COVERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether the cover is on screen, for the runner. A hide is sent only if it
+/// still holds a moment later: the switcher hides and shows its cards again
+/// as a window lands on one, and that Inactive/Active pair made every app
+/// redraw its cover just after it appeared.
+pub(super) fn cover_visible(app_id: &str, visible: bool) {
+    let (show, seq) = {
+        let mut covers = covers();
+        let (shown, seq) = covers.entry(app_id.to_owned()).or_default();
+        *seq += 1;
+        let show = visible && !*shown;
+        *shown |= visible;
+        (show, *seq)
+    };
+    if show {
+        runner(app_id, "SetCoverStatus", (1,));
+    } else if !visible {
+        let id = app_id.to_owned();
+        io::spawn(async move {
+            async_io::Timer::after(Duration::from_millis(250)).await;
+            let hide = covers()
+                .get_mut(&id)
+                .is_some_and(|(shown, at)| *at == seq && std::mem::take(shown));
+            if hide {
+                call_runner(&id, "SetCoverStatus", &(0,)).await.ok();
+            }
+        });
+    }
+}
+
 /// The runner pops its own stack, or says it has nothing to pop.
 pub(super) fn runner_back(qt: Qt, app_id: String) {
     io::spawn(async move {
@@ -502,6 +543,20 @@ pub(super) fn runner_back(qt: Qt, app_id: String) {
             .unwrap_or(false);
         if !handled {
             qt.queue(move |obj| obj.runner_back_unhandled(&app_id)).ok();
+        }
+    });
+}
+
+/// The runner opens the page's menu, or says it has none.
+pub(super) fn runner_menu(qt: Qt, app_id: String) {
+    io::spawn(async move {
+        let opened = call_runner(&app_id, "Menu", &())
+            .await
+            .ok()
+            .and_then(|m| m.body().deserialize::<bool>().ok())
+            .unwrap_or(false);
+        if !opened {
+            qt.queue(move |obj| obj.runner_menu_unhandled(&app_id)).ok();
         }
     });
 }

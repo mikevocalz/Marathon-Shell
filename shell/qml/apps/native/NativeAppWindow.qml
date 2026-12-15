@@ -83,6 +83,9 @@ MApp {
                     nativeAppWindow.waylandSurface = WaylandCompositorManager.compositor.shellSurfaceById(task.surfaceId);
                     nativeAppWindow.surfaceId = task.surfaceId;
                     nativeAppWindow.surfaceSwitched();
+                } else if (task && task.surfaceId === nativeAppWindow.surfaceId && WaylandCompositorManager.compositor.shellSurfaceById(task.surfaceId)) {
+                    // Already given the new window (a relaunch rebinds it).
+                    stop();
                 } else if (!task || (++tries > 12 && !(nativeAppWindow.nativeAppId.startsWith("deckard.") && Tasks.isAppLaunching(nativeAppWindow.nativeAppId)))) {
                     stop();
                     Logger.info("NativeAppWindow", "Surface destroyed (user closed app) - requesting close");
@@ -111,7 +114,7 @@ MApp {
                 nativeAppWindow.surfaceItemRef = surfaceItem;
                 Logger.info("NativeAppWindow", "ShellSurfaceItem created for: " + nativeAppWindow.nativeAppId);
                 Logger.info("NativeAppWindow", "  Container size: " + contentContainer.width + "x" + contentContainer.height);
-                Logger.info("NativeAppWindow", "  Item size: " + width + "x" + height);
+                Logger.info("NativeAppWindow", "  Item size: " + surfaceItem.width + "x" + surfaceItem.height);
             }
         }
 

@@ -81,7 +81,31 @@ UBOOT = b'U-Boot mt6789-q25 ' + bytes(range(256)) * 20
 
 LAYOUT = {  # name: (offset, size), in a small stand-in for the Q25's GPT
     'misc': (8 * BLOCK, 64 << 10), 'seccfg': (1 * MiB, 64 << 10), 'boot_a': (2 * MiB, 128 << 10),
-    'lk_a': (4 * MiB, qi.LK_SIZE), 'lk_b': (8 * MiB, qi.LK_SIZE), 'userdata': (16 * MiB, 64 * MiB)}
+    'lk_a': (4 * MiB, qi.LK_SIZE), 'lk_b': (8 * MiB, qi.LK_SIZE), 'md1img_a': (12 * MiB, MiB),
+    'super': (13 * MiB, 3 * MiB), 'userdata': (16 * MiB, 64 * MiB)}
+
+
+def stock(store, system_ok=True, cow=False):
+    """Android's slot a as Marathon finds it: md1img_a, and super listing system_a and vendor_a."""
+    md1 = bytearray(BLOCK)
+    md1[8:14] = b'md1rom'
+    store.write(LAYOUT['md1img_a'][0], bytes(md1))
+    sup = LAYOUT['super'][0]
+    geo = struct.pack('<II32sIII', qi.LP_GEOMETRY_MAGIC, 52, bytes(32), 64 << 10, 2, BLOCK)
+    store.write(sup + BLOCK, geo + bytes(BLOCK - len(geo)))
+    names = ['system_a', 'vendor_a'] + (['system_a-cow'] if cow else [])
+    parts = b''.join(struct.pack('<36sIIII', n.encode(), 1, i, 1, 0) for i, n in enumerate(names))
+    extents = b''.join(struct.pack('<QIQI', 8, 0, (1 + i) * MiB // 512, 0) for i in range(len(names)))
+    head = bytearray(256)
+    struct.pack_into('<IHHI', head, 0, qi.LP_HEADER_MAGIC, 10, 2, 256)
+    struct.pack_into('<III', head, 80, 0, len(names), 52)
+    struct.pack_into('<III', head, 92, len(parts), len(names), 24)
+    store.write(sup + 3 * BLOCK, bytes(head) + parts + extents + bytes(16 * BLOCK - 256 - len(parts) - len(extents)))
+    for i in range(2):
+        sb = bytearray(BLOCK)
+        if system_ok or i:
+            struct.pack_into('<H', sb, 1024 + 56, 0xEF53)
+        store.write(sup + (1 + i) * MiB, bytes(sb))
 
 
 def gpt(layout, disk_end):
@@ -115,8 +139,9 @@ class Store:
 
 
 class FakePhone:
-    def __init__(self, store, log, one_write=False, lose_on_read=None):
+    def __init__(self, store, log, one_write=False, lose_on_read=None, tail_lost=False):
         self.store, self.log, self.one_write, self.lose_on_read = store, log, one_write, lose_on_read
+        self.tail_lost = tail_lost
         self.ident, self.hwcode, self.is_brom, self.boot_lu_size = 'abc123', qi.MT6789, False, 64 << 10
         self.wrote = self.dead = False
         self.reads = 0
@@ -136,7 +161,9 @@ class FakePhone:
         self.log.append(('write', off, length))
         progress(length)
         self.wrote = True
-        self.dead = self.one_write
+        self.dead = self.one_write or self.tail_lost
+        if self.tail_lost:
+            raise qi.SessionLost('the phone did not finish the write')
 
     def reboot(self):
         if self.dead:
@@ -150,6 +177,7 @@ class FakePhone:
 class QuietUi(qi.Ui):
     def __init__(self):
         self.text = []
+        self.asked = []
 
     def say(self, text=''):
         self.text.append(text)
@@ -158,6 +186,7 @@ class QuietUi(qi.Ui):
         self.text.append(text)
 
     def ask(self, prompt):
+        self.asked.append(prompt)
         return ''
 
     def progress(self, label, total):
@@ -288,18 +317,79 @@ class Release(unittest.TestCase):
                          {'x.img': 'a' * 64, 'y.bin': 'b' * 64})
 
 
+def usb_dev(root, name, vid, pid, devnum=1):
+    dev = Path(root) / name
+    dev.mkdir(exist_ok=True)
+    for f, v in (('idVendor', f'{vid:04x}'), ('idProduct', f'{pid:04x}'), ('devnum', str(devnum))):
+        (dev / f).write_text(v + '\n')
+    return dev
+
+
 class Usb(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+
     def test_waits_for_a_stale_session_to_be_unplugged(self):
-        with tempfile.TemporaryDirectory() as d:
-            dev = Path(d) / '1-1'
-            dev.mkdir()
-            for f, v in (('idVendor', '0e8d'), ('idProduct', '2000')):
-                (dev / f).write_text(v + '\n')
-            self.assertEqual(qi.mtk_devices(d), [(0x0e8d, 0x2000)])
-            ui = QuietUi()
-            qi.plug_in(ui, 2, d, sleep=lambda s: shutil.rmtree(dev))
-            self.assertFalse(dev.exists())
-            self.assertIn('still connected', ui.text[0])
+        dev = usb_dev(self.root, '1-1', 0x0e8d, 0x2001)
+        self.assertEqual(qi.download_devices(self.root), {('1-1', 1)})
+        ui = QuietUi()
+        qi.plug_in(ui, 2, self.root, sleep=lambda s: shutil.rmtree(dev))
+        self.assertFalse(dev.exists())
+        self.assertTrue(any('still connected' in t for t in ui.text))
+        self.assertEqual(ui.asked, [], 'nothing waits for a phone that is "off": it never switches off')
+
+    def test_a_restart_with_the_cable_in_ends_the_stale_session(self):
+        usb_dev(self.root, '1-1', 0x0e8d, 0x2001, devnum=7)
+        restarted = []
+
+        def sleep(s):  # the phone restarts into the boot ROM on the same port
+            usb_dev(self.root, '1-1', 0x0e8d, 0x0003, devnum=8)
+            restarted.append(s)
+        qi.plug_in(QuietUi(), 2, self.root, sleep=sleep)
+        self.assertEqual(len(restarted), 1)
+
+    def test_a_phone_already_in_download_mode_is_not_stale_at_first(self):
+        usb_dev(self.root, '1-1', 0x0e8d, 0x0003)
+        qi.plug_in(QuietUi(), 1, self.root, sleep=lambda s: self.fail('waited on a live phone'))
+
+    def test_the_instructions_restart_the_phone_with_the_keys_held(self):
+        ui = QuietUi()
+        qi.plug_in(ui, 1, self.root)
+        text = '\n'.join(ui.text)
+        self.assertIn('BOTH volume keys', text)
+        self.assertIn('hold the power key until the phone restarts', text)
+        self.assertNotIn('until the phone is off', text)
+
+    def test_a_started_phone_is_told_apart_from_download_mode(self):
+        ui = QuietUi()
+        w = qi.Watch(ui, self.root, quiet_after=30, every=60)
+        usb_dev(self.root, '1-1', 0x0e8d, 0x0003)
+        w.check(1)
+        self.assertEqual(ui.text, [], 'the boot ROM is download mode')
+        shutil.rmtree(Path(self.root) / '1-1')
+        usb_dev(self.root, '1-1', *qi.USB_MARATHON)
+        w.check(2)
+        w.check(3)
+        self.assertEqual(ui.text, [qi.BOOTED])
+        shutil.rmtree(Path(self.root) / '1-1')
+        w.check(4)
+        usb_dev(self.root, '1-1', 0x0e8d, 0x201c)  # Android's MTP
+        w.check(5)
+        self.assertEqual(ui.text, [qi.BOOTED, qi.BOOTED])
+
+    def test_a_silent_phone_gets_a_hint(self):
+        ui = QuietUi()
+        w = qi.Watch(ui, self.root, quiet_after=30, every=60)
+        for t in (1, 29, 30, 31, 89, 90):
+            w.check(t)
+        self.assertEqual(ui.text, [qi.QUIET, qi.QUIET])
+
+    def test_the_watch_thread_stops(self):
+        with qi.Watch(QuietUi(), self.root) as w:
+            pass
+        self.assertFalse(w.thread.is_alive())
 
 
 class Flow(unittest.TestCase):
@@ -314,9 +404,10 @@ class Flow(unittest.TestCase):
         self.store.write(0, gpt(LAYOUT, 128 * MiB))
         self.store.write(LAYOUT['lk_a'][0], stock_lk())
         self.store.write(LAYOUT['lk_b'][0], stock_lk()[:-BLOCK] + b'B' * BLOCK)
+        stock(self.store)
         self.image = self.dir / 'm.userdata.img'
         self.image.write_bytes(sparse(self.CHUNKS))
-        self.args = SimpleNamespace(backup_dir=self.dir / 'backups', from_backup=None)
+        self.args = SimpleNamespace(backup_dir=self.dir / 'backups', from_backup=None, yes=False)
         self.log = []
 
     def job(self):
@@ -373,6 +464,40 @@ class Flow(unittest.TestCase):
         self.check_installed()
         self.assertEqual(self.ud(3 * BLOCK, BLOCK), bytes(BLOCK), 'one span: gaps are written as zeros')
 
+    def test_a_phone_that_drops_every_write_tail_is_checked_not_rewritten(self):
+        """The tester's phone of 2026-12-07: each write landed, then the DA never sent CMD:END."""
+        rebooted, job, sessions = self.run_install(tail_lost=True)
+        self.assertTrue(rebooted, 'the last connection reads userdata back, then restarts the phone')
+        self.assertEqual(sessions, 4)
+        self.assertEqual(self.writes(), ['lk_a', 'lk_b', 'userdata'])
+        self.check_installed()
+
+    def test_a_cut_userdata_write_is_written_again(self):
+        orig, cut = FakePhone.write, []
+
+        def write(phone, off, length, pieces, progress):
+            if off >= LAYOUT['userdata'][0] and not cut:
+                cut.append(off)
+                next(iter(pieces))
+                raise qi.SessionLost('cable out')
+            orig(phone, off, length, pieces, progress)
+        with unittest.mock.patch.object(FakePhone, 'write', write):
+            rebooted, _, sessions = self.run_install()
+        self.assertFalse(rebooted, 'a lost connection after writes means one write per connection')
+        self.assertEqual(sessions, 2)
+        self.assertEqual(self.writes(), ['lk_a', 'lk_b', 'userdata'])
+        self.check_installed()
+
+    def test_the_user_is_told_before_u_boot_goes_in(self):
+        ui = QuietUi()
+        job = self.job()
+        qi.run_sessions(ui, job, qi.install_session, lambda ui, a: FakePhone(self.store, self.log))
+        self.assertIn(qi.LK_NOTICE, ui.text)
+        self.assertLess(ui.text.index(qi.LK_NOTICE), ui.text.index('Writing Marathon to userdata'))
+        ui = QuietUi()
+        qi.run_sessions(ui, self.job(), qi.install_session, lambda ui, a: FakePhone(self.store, self.log))
+        self.assertNotIn(qi.LK_NOTICE, ui.text, 'not again once U-Boot is in')
+
     def test_userdata_is_never_written_while_android_can_still_start(self):
         for one_write in (False, True):
             with self.subTest(one_write=one_write):
@@ -388,6 +513,40 @@ class Flow(unittest.TestCase):
                 with unittest.mock.patch.object(FakePhone, 'write', write):
                     self.run_install(one_write=one_write)
                 self.assertTrue(seen and all(seen))
+
+    def test_a_phone_without_its_modem_software_is_warned_about_before_any_write(self):
+        for kind in ('overwritten', 'updating'):
+            with self.subTest(kind=kind):
+                self.setUp()
+                stock(self.store, system_ok=kind != 'overwritten', cow=kind == 'updating')
+                ui = QuietUi()
+                with self.assertRaises(qi.Fail):
+                    qi.run_sessions(ui, self.job(), qi.install_session, lambda ui, a: FakePhone(self.store, self.log))
+                self.assertEqual(self.writes(), [])
+                self.assertEqual(ui.asked, ['Install anyway? [y/N] '])
+                said = '\n'.join(ui.text)
+                self.assertIn(qi.STOCK_WARNING, said)
+                self.assertIn('slot b: md1img_b holds no modem image', said)
+                self.assertIn('system_a holds no file system' if kind == 'overwritten' else
+                              'system_a is in the middle of an Android update', said)
+
+    def test_yes_installs_without_the_modem_software_and_asks_once(self):
+        stock(self.store, system_ok=False)
+        self.args.yes = True
+        ui = QuietUi()
+        job = self.job()
+        self.assertTrue(qi.run_sessions(ui, job, qi.install_session, lambda ui, a: FakePhone(self.store, self.log)))
+        self.assertIn(qi.STOCK_WARNING, '\n'.join(ui.text))
+        self.assertTrue(job.state['stock_checked'])
+        ui = QuietUi()
+        qi.run_sessions(ui, self.job(), qi.install_session, lambda ui, a: FakePhone(self.store, self.log))
+        self.assertNotIn(qi.STOCK_WARNING, '\n'.join(ui.text), 'checked once per phone')
+
+    def test_an_intact_slot_passes_quietly(self):
+        ui = QuietUi()
+        qi.run_sessions(ui, self.job(), qi.install_session, lambda ui, a: FakePhone(self.store, self.log))
+        self.assertEqual(ui.asked, [])
+        self.assertIn('    found in one slot; Marathon keeps a copy on its first start', ui.text)
 
     def test_a_second_run_finds_everything_done(self):
         self.run_install()

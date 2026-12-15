@@ -62,6 +62,7 @@ if(TARGET Qt6::WaylandCompositor)
         src/wayland/nativeclientscale.cpp
         src/wayland/popupplacement.h
         src/wayland/idleinhibit.h
+        src/wayland/eventtimetouch.h
         src/wayland/nativesurfaceitem.h
         src/wayland/nativesurfaceitem.cpp
         src/wayland/xdgactivationv1.h
@@ -123,6 +124,7 @@ set(QML_FILES
     qml/components/PilotEdgeGlow.qml
     qml/components/MarathonStatusBar.qml
     qml/components/BatteryGlyph.qml
+    qml/components/BatteryNotices.qml
     qml/components/MarathonBottomBar.qml
     qml/components/MarathonQuickSettings.qml
     qml/components/TaskCard.qml
@@ -488,7 +490,8 @@ find_package(Qt6 REQUIRED COMPONENTS Gui)
 
 # GuiPrivate is Qt-internal; only link it when enabled and available.
 if(TARGET Qt6::GuiPrivate)
-    target_sources(marathon-shell PRIVATE src/services/trackpadinput.h src/services/trackpadinput.cpp)
+    target_sources(marathon-shell PRIVATE src/services/trackpadinput.h src/services/trackpadinput.cpp
+        src/services/trackpadgesture.h src/services/trackpadgesture.cpp)
     target_link_libraries(marathon-shell PRIVATE Qt6::GuiPrivate)
     target_compile_definitions(marathon-shell PRIVATE MARATHON_HAVE_QT_GUI_PRIVATE=1)
 else()
@@ -540,12 +543,6 @@ endif()
 # Link QtDBus and QtSql for telephony and media services
 target_link_libraries(marathon-shell PRIVATE Qt6::DBus Qt6::Sql)
 target_link_libraries(marathon-shell PRIVATE marathon_shell_native)
-
-# NOTE: Qt WebEngine intentionally NOT linked into the shell.
-# Maps / Browser / Email each import QtWebEngine in their own QML; they
-# run out-of-process under marathon-app-runner, which is the binary that
-# owns the Chromium runtime cost (gated on manifest requiresQtModules).
-# See tools/marathon-app-runner/CMakeLists.txt + main.cpp.
 
 # Enable QML Debugging/Profiling — Debug builds only. QT_QML_DEBUG opens a
 # TCP debug port (off by default but the macro pulls in the QML profiler

@@ -62,6 +62,7 @@ qt_add_resources(pacificwebview pacific_page_scripts
     FILES
         js/agent.js
         js/console.js
+        js/field-tap.js
         js/ime-fallback.js
         js/page-info.js
         js/pickers.js
@@ -79,7 +80,8 @@ else()
     message(STATUS "Qt Sensors not found: DeviceOrientation/DeviceMotion are off")
 endif()
 target_include_directories(pacificwebview PRIVATE src)
-target_compile_definitions(pacificwebview PRIVATE QT_NO_KEYWORDS QT_NO_CAST_FROM_ASCII)
+target_compile_definitions(pacificwebview PRIVATE QT_NO_KEYWORDS QT_NO_CAST_FROM_ASCII
+    PACIFIC_VERSION="${PROJECT_VERSION}")
 set_target_properties(pacificwebview PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON

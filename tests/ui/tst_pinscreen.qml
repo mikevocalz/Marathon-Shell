@@ -44,13 +44,21 @@ TestCase {
         Security.lockoutStateChanged();
         pinScreen.authenticating = false;
         win.requestActivate();
-        tryVerify(() => win.active);
+        // active is also true while a transient parent has focus.
+        tryVerify(() => win.activeFocusItem !== null);
         pinScreen.show();
     }
 
     function type(digits) {
         for (const d of digits)
             pinScreen.handleInput(d);
+    }
+
+    // With the navigation bar hidden (safeAreaBottom 0 here) the footer sits
+    // on the bottom edge, not above a bar that isn't there.
+    function test_footerSitsAboveOnlyAShownNavigationBar() {
+        const footer = findChild(pinScreen, "pinFooter");
+        compare(footer.y + footer.height, pinScreen.height - Constants.safeAreaBottom);
     }
 
     function test_fourDigitPinSubmitsWithAccept() {

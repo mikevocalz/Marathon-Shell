@@ -684,7 +684,7 @@ async fn an_unsure_weather_guess_still_searches_first() {
         json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.2}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "clock": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.5, "confidence": 0.9}
         }}),
         |_| Reply::stamped(chat_text("Busy enough."), "device"),
@@ -756,6 +756,48 @@ async fn the_phones_news_option_searches_first() {
     }
     d.pipeline.ask("Why do we have seasons?", false).await;
     assert_eq!(srv.seen("/v1/search").len(), NEWS.len());
+}
+
+/// Wiring only: a request the router reads as about the clock, in any
+/// language, reaches the phone's model with the time and the date, in the
+/// language it is written in; a greeting with neither.
+#[tokio::test]
+async fn the_phone_model_is_told_the_time_when_asked_it() {
+    const ASKED: &str = "Wie viel Uhr haben wir?";
+    let srv = FakeHttp::start(|req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            if t == "passage: yes Wie spät ist es?" || t == format!("query: {ASKED}") {
+                vec![1]
+            } else {
+                vec![0]
+            }
+        }),
+        _ => Reply::stamped(chat_text("An answer."), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    let system = || {
+        srv.seen("/v1/llm/chat/completions").last().unwrap().body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let now = pilotd::localtime::LocalNow::fixed_utc(1_790_966_550);
+    let german = pilotd::lang::Locale::parse("de").unwrap();
+    d.pipeline.ask(ASKED, false).await;
+    let told = system();
+    assert!(
+        told.contains(&format!(
+            "It is {} on {}",
+            now.hhmm(),
+            now.long_date_in(&german)
+        )),
+        "{told}"
+    );
+    assert!(told.ends_with(" Reply in German."), "{told}");
+    d.pipeline.ask("hey", false).await;
+    let told = system();
+    assert!(!told.contains("It is "), "{told}");
 }
 
 /// The phone's router asks e5 only the yes-or-no questions it has close
@@ -908,6 +950,39 @@ async fn the_phones_setting_status_option_is_answered_on_the_phone() {
         );
     }
     let r = d.pipeline.ask(CHANGE, false).await;
+    assert_ne!(r.route, "local");
+}
+
+/// Wiring only: a request on the phone router's clock option that needs
+/// the time is answered from the clock, without the model; one about the
+/// weather is not.
+#[tokio::test]
+async fn the_phones_clock_option_is_answered_from_the_clock() {
+    const ASKED: [&str; 3] = ["What time is it?", "Wie spät ist es?", "¿Qué hora es?"];
+    const WEATHER: &str = "Will it rain later?";
+    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            let asked = ASKED.iter().any(|q| t == format!("query: {q}"));
+            if asked || t.starts_with("passage: clock ") || t == "passage: yes What time is it?" {
+                vec![5]
+            } else if t == format!("query: {WEATHER}") || t.starts_with("passage: weather ") {
+                vec![6]
+            } else {
+                vec![0]
+            }
+        }),
+        _ => Reply::stamped(chat_text("It is sunny in Dublin."), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    for q in ASKED {
+        let r = d.pipeline.ask(q, false).await;
+        assert_eq!(r.route, "local", "{q}");
+        let text = text_of(&r.cards[0]);
+        assert!(text.as_bytes().get(2) == Some(&b':'), "{q}: {text}");
+    }
+    assert!(srv.seen("/v1/llm/chat/completions").is_empty());
+    let r = d.pipeline.ask(WEATHER, false).await;
     assert_ne!(r.route, "local");
 }
 
@@ -1081,7 +1156,7 @@ async fn lighthouse_scorer_drives_the_same_routing() {
     assert_eq!(r.route, "handler");
     assert_eq!(log.all(), ["timer 900 None"]);
     let calls = srv.seen("/v1/score");
-    assert_eq!(calls.len(), 13, "one score request per question");
+    assert_eq!(calls.len(), 14, "one score request per question");
     assert!(calls.iter().all(|c| c.body["apply_softmax"] == true));
     let eg = d.store.egress(0).unwrap();
     assert!(eg.iter().all(|e| e.provider == "lighthouse-score"));
@@ -1422,7 +1497,7 @@ async fn an_unsure_weather_intent_does_not_block_the_web() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.24}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "clock": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1, "confidence": 0.9}
         }})),
         "/v1/search" => Reply::ok(json!({"items": [
@@ -1480,7 +1555,7 @@ async fn sources_are_pages_the_phone_read() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"open_ended": 0.9}, "confidence": 0.9},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "clock": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1, "confidence": 0.9}
         }})),
         "/v1/search" => Reply::ok(json!({"items": (1..=5).map(|i| json!({

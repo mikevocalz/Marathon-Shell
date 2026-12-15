@@ -17,6 +17,9 @@ const DATA_RETRY_GAP: Duration = Duration::from_secs(60);
 const EMERGENCY_HOLD: Duration = Duration::from_mins(5);
 /// The longest an emergency call waits for the radio to come on.
 const WAKE_TIMEOUT: Duration = Duration::from_secs(30);
+/// The phone's own modem software that could not be kept, one part a line
+/// (modem, ims, gnss); written before the shell starts (q25-stock-copy).
+const FIRMWARE_MISSING: &str = "/run/marathon-modem-firmware-missing";
 
 use async_channel::{Receiver, Sender};
 use cxx_qt::{CxxQtType, Threading};
@@ -213,6 +216,7 @@ pub struct ModemRust {
     call: Option<String>,
     logged: Option<LoggedCall>,
     actor: Option<Sender<Command>>,
+    firmware_missing: Vec<String>,
 }
 
 /// The call being logged for the history: who, which way, when.
@@ -311,6 +315,7 @@ impl cxx_qt::Initialize for Modem {
         let mut rust = self.as_mut().rust_mut();
         rust.actor = Some(tx);
         rust.call_state = QString::from("idle");
+        rust.firmware_missing = firmware_missing(FIRMWARE_MISSING);
         let push = |obj: Pin<&mut Self>| ipc::signal("Modem", "StateChanged", (state(&obj),));
         self.as_mut().on_modem_available_changed(push).release();
         self.as_mut().on_modem_enabled_changed(push).release();
@@ -772,7 +777,22 @@ fn state(modem: &Modem) -> State {
             value(supported.collect::<Vec<_>>()),
         ),
         ("allowedModes".to_owned(), value(modem.current_modes)),
+        (
+            "firmwareMissing".to_owned(),
+            value(modem.firmware_missing.clone()),
+        ),
     ])
+}
+
+/// The parts of the modem software the file at `path` names as missing.
+fn firmware_missing(path: &str) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 #[derive(Clone)]
@@ -1424,6 +1444,12 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
             }
             Some(Event::Command(Command::DataRetry(generation))) => {
                 if wwan && state.data_retries.due(generation) {
+                    if crate::apn::fill_without_attach(&bus).await {
+                        log::warn(
+                            "modem",
+                            "mobile data: no LTE attach PDN, using the carrier's APN",
+                        );
+                    }
                     if let Err(e) = data_on_register(&bus, &state).await {
                         log::warn("modem", format_args!("mobile data retry: {e}"));
                     }
@@ -1511,11 +1537,13 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
             }
         }
         let registered = matches!(state.registration, 1 | 5);
-        if registered && !was_registered && wwan && !state.data_retries.failing() {
-            // NetworkManager gives up after a few tries; a new registration
-            // is a new chance. At most once a minute, for a modem that flaps.
+        if registered && !was_registered && wwan && !state.data_retries.waiting() {
+            // NetworkManager and the shell give up after a few tries; a new
+            // registration is a new chance. At most once a minute, for a
+            // modem that flaps.
             if data_tried.is_none_or(|t| t.elapsed() >= DATA_RETRY_GAP) {
                 data_tried = Some(Instant::now());
+                data_retries_reset(&bus, &mut state).await;
                 if let Err(e) = data_on_register(&bus, &state).await {
                     log::warn("modem", format_args!("mobile data on registration: {e}"));
                 }
@@ -2233,7 +2261,8 @@ pub(crate) async fn gsm_profile(
 async fn default_data_on(bus: &zbus::Connection) -> zbus::Result<()> {
     if let Some((path, mut settings)) = gsm_profile(bus).await {
         let connection = settings.entry("connection".to_owned()).or_default();
-        if connection.remove("autoconnect-retries").is_some() {
+        let retries = connection.remove("autoconnect-retries").is_some();
+        if add_check_route(&mut settings) || retries {
             save_profile(bus, &path, &settings).await?;
         }
         return Ok(());
@@ -2260,9 +2289,57 @@ fn gsm_settings(uuid: &str, roaming: bool) -> Settings<'_> {
             ]),
         ),
         ("gsm", HashMap::from([("home-only", Value::from(!roaming))])),
-        ("ipv4", HashMap::from([("method", Value::from("auto"))])),
+        (
+            "ipv4",
+            HashMap::from([
+                ("method", Value::from("auto")),
+                ("route-data", Value::from(vec![check_route()])),
+            ]),
+        ),
         ("ipv6", HashMap::from([("method", Value::from("auto"))])),
     ])
+}
+
+// NetworkManager before 1.60 checks connectivity only on a device with a
+// global-scope route. A modem without a gateway (MediaTek's ccmni) has only
+// a link-scope default, so mobile data stayed LIMITED, 20000 behind even a
+// dead Wi-Fi. A global default that is never chosen lets the check run.
+fn check_route() -> HashMap<String, OwnedValue> {
+    HashMap::from([
+        (
+            "dest".to_owned(),
+            OwnedValue::from(zbus::Str::from("0.0.0.0")),
+        ),
+        ("prefix".to_owned(), OwnedValue::from(0u32)),
+        ("metric".to_owned(), OwnedValue::from(u32::MAX)),
+        ("scope".to_owned(), OwnedValue::from(0u8)),
+    ])
+}
+
+fn is_check_route(route: &HashMap<String, OwnedValue>) -> bool {
+    let u32_of = |key: &str| route.get(key).and_then(|v| u32::try_from(v).ok());
+    u32_of("prefix") == Some(0) && u32_of("metric") == Some(u32::MAX)
+}
+
+// A profile saved before the route gets it; whether it changed.
+fn add_check_route(settings: &mut SavedSettings) -> bool {
+    let ipv4 = settings.entry("ipv4".to_owned()).or_default();
+    let mut routes: Vec<HashMap<String, OwnedValue>> = ipv4
+        .get("route-data")
+        .and_then(|v| v.try_clone().ok())
+        .and_then(|v| v.try_into().ok())
+        .unwrap_or_default();
+    if routes.iter().any(is_check_route) {
+        return false;
+    }
+    routes.push(check_route());
+    let Ok(data) = OwnedValue::try_from(Value::from(routes)) else {
+        return false;
+    };
+    // route-data replaces the legacy "routes" array.
+    ipv4.remove("routes");
+    ipv4.insert("route-data".to_owned(), data);
+    true
 }
 
 fn set_data(settings: &mut SavedSettings, on: bool, roaming: bool) {
@@ -2318,11 +2395,26 @@ trait Call {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{
-        call_change, gsm_settings, is_emergency, mm_enum, network_type, set_data, Event,
-        LoggedCall, SavedSettings, Snapshot, POWER_LOW, POWER_ON,
+        add_check_route, call_change, firmware_missing, gsm_settings, is_check_route, is_emergency,
+        mm_enum, network_type, set_data, Event, LoggedCall, SavedSettings, Snapshot, POWER_LOW,
+        POWER_ON,
     };
+
+    #[test]
+    fn missing_modem_software_is_read_a_part_a_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing");
+        let path = path.to_str().unwrap();
+        assert!(
+            firmware_missing(path).is_empty(),
+            "no file: nothing missing"
+        );
+        std::fs::write(path, "ims\ngnss\n\n").unwrap();
+        assert_eq!(firmware_missing(path), ["ims", "gnss"]);
+    }
 
     #[test]
     fn a_callers_number_that_comes_after_the_call_is_taken() {
@@ -2499,6 +2591,24 @@ mod tests {
         set_data(&mut settings, false, false);
         assert_eq!(get(&settings, "connection", "autoconnect"), Some(false));
         assert_eq!(get(&settings, "gsm", "home-only"), Some(true));
+    }
+
+    #[test]
+    fn mobile_data_has_one_global_route_for_the_connectivity_check() {
+        let mut saved = SavedSettings::new();
+        assert!(add_check_route(&mut saved));
+        assert!(!add_check_route(&mut saved));
+        let routes: Vec<std::collections::HashMap<String, zbus::OwnedVariant>> = saved["ipv4"]
+            ["route-data"]
+            .try_clone()
+            .unwrap()
+            .try_into()
+            .unwrap();
+        assert_eq!(routes.len(), 1);
+        assert_eq!(u8::try_from(&routes[0]["scope"]).ok(), Some(0));
+        assert!(is_check_route(&routes[0]));
+        let new = gsm_settings("uuid", false);
+        assert!(new["ipv4"].contains_key("route-data"));
     }
 
     #[test]

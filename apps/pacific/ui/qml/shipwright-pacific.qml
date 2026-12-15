@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Pacific, the web browser: the window, the browser state shared by every
-// page, the cover and the Keel Actions Pilot uses.
+// page and the Keel Actions Pilot uses.
 
 pragma ComponentBehavior: Bound
 
@@ -13,7 +13,6 @@ import Sailfish.Share 1.0
 import Shipwright.Pacific 1.0
 import "components"
 import "pages"
-import "cover"
 import "actions"
 
 ApplicationWindow {
@@ -33,7 +32,7 @@ ApplicationWindow {
             return true;
         }
         if (current && current.objectName === "browserPage") {
-            if (current.closeOverlay())
+            if ((current as BrowserPage).closeOverlay())
                 return true;
             if (browserState.fullscreen) {
                 browserState.exitFullscreen();
@@ -125,11 +124,6 @@ ApplicationWindow {
     allowedOrientations: Orientation.All
     initialPage: Component {
         BrowserPage {
-            browser: browserState
-        }
-    }
-    cover: Component {
-        CoverPage {
             browser: browserState
         }
     }

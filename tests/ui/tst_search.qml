@@ -72,7 +72,8 @@ TestCase {
         search.close();
         selected.clear();
         win.requestActivate();
-        tryVerify(() => win.active);
+        // active is also true while a transient parent has focus.
+        tryVerify(() => win.activeFocusItem !== null);
         waitForRendering(search);
     }
 
@@ -84,6 +85,12 @@ TestCase {
         verify(!find("pilotBusy").visible);
         PilotClient.available = false;
         verify(!find("pilotSection").visible);
+    }
+
+    function test_placeholderOffersPilotOnlyWhileAvailable() {
+        compare(find("searchPlaceholder").text, "Search apps, or ask Pilot");
+        PilotClient.available = false;
+        compare(find("searchPlaceholder").text, "Search apps");
     }
 
     function test_enterAsksPilotThenShowsTheAnswer() {

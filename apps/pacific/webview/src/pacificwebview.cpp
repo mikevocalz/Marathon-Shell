@@ -54,6 +54,7 @@
 #include <cstring>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 #include <utility>
 
@@ -99,9 +100,8 @@ namespace {
         return g_object_class_find_property(G_OBJECT_GET_CLASS(object), name) != nullptr;
     }
 
-    // The schemes WebKit loads itself. Pacific identifies as Chrome on Android
-    // (kMobileUserAgent), so pages also send it Android's app links: tel:,
-    // mailto:, intent:, market:, a shop's own scheme. Navigated to, WebKit
+    // The schemes WebKit loads itself. Pages for phones also send app links:
+    // tel:, mailto:, intent:, market:, a shop's own scheme. Navigated to, WebKit
     // replaced the page with "The URL can't be shown" (AliExpress's home page
     // sent itself to its app's link as it loaded, on every visit).
     bool webKitLoads(const QString &scheme) {
@@ -125,20 +125,25 @@ namespace {
         return {};
     }
 
-    // Pacific's mobile identity: Chrome on Android, exactly as Chrome sends it
-    // (the reduced user agent: Android 10, model "K"). Sites sniff for
-    // "Android" or "iPhone": with "Linux; Sailfish OS; Mobile" Facebook showed
-    // its unsupported-browser page and Yahoo its desktop site, and as Safari on
-    // an iPhone sites offered App Store apps. Desktop mode is what Chrome on
-    // Android sends for desktop sites. Keep the Chrome version near current
-    // stable (153 in October 2026): sites warn about browsers a year old.
-    // The UI can replace either, per site if it likes.
-    const char *kMobileUserAgent  = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 "
-                                    "(KHTML, like Gecko) Chrome/153.0.0.0 Mobile Safari/537.36";
-    const char *kDesktopUserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                                    "(KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36";
+    // Pacific says what it is: WebKit, in the form WebKit's Linux ports send
+    // (UserAgentGLib.cpp), with its own name. Claiming Chrome on Android,
+    // which the page can see through, kept Cloudflare's challenge looping.
+    QString identity(bool desktop) {
+        static const QString machine = [] {
+            struct utsname name{};
+            uname(&name);
+            return QString::fromLatin1(name.machine);
+        }();
+        return (desktop ?
+                    QStringLiteral("Mozilla/5.0 (X11; Linux %1) AppleWebKit/605.1.15 (KHTML, like "
+                                   "Gecko) Version/60.5 Safari/605.1.15 Pacific/" PACIFIC_VERSION) :
+                    QStringLiteral(
+                        "Mozilla/5.0 (Linux; Marathon; %1) AppleWebKit/605.1.15 (KHTML, "
+                        "like Gecko) Version/60.5 Mobile Safari/605.1.15 Pacific/" PACIFIC_VERSION))
+            .arg(machine);
+    }
 
-    bool        pageZoomScaling() {
+    bool pageZoomScaling() {
         static const bool zoom = qgetenv("PACIFIC_SCALE_MODE") == "zoom";
         return zoom;
     }
@@ -604,6 +609,17 @@ PacificWebView::PacificWebView(QQuickItem *parent)
         if (!(m_active && shown))
             setPageVisible(false, false);
     });
+    // A page's script that blurs a field and focuses it again gets the refocus
+    // marked by WebKit to keep the keyboard down: it goes down only once the
+    // focus has stayed away.
+    m_imHideTimer.setSingleShot(true);
+    m_imHideTimer.setInterval(200);
+    connect(&m_imHideTimer, &QTimer::timeout, this, [this] {
+        if (m_im.focused || !hasActiveFocus())
+            return;
+        QGuiApplication::inputMethod()->hide();
+        QGuiApplication::inputMethod()->update(Qt::ImQueryAll);
+    });
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
             &PacificWebView::applyActivityState);
 }
@@ -896,6 +912,7 @@ void PacificWebView::installPageScripts() {
         {"page-info.js", false, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START},
         {"ime-fallback.js", true, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START},
         {"agent.js", false, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START},
+        {"field-tap.js", true, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START},
     };
     for (const auto &s : scripts) {
         const QString source = loadScript(s.file);
@@ -957,7 +974,7 @@ void PacificWebView::registerBridgeHandlers() {
     WebKitUserContentManager *ucm = webkit_web_view_get_user_content_manager(m_webView);
     for (const char *name : {"pacificSelection", "pacificContext", "pacificSelect", "pacificPicker",
                              "pacificScroll", "pacificPinch", "pacificPageInfo", "pacificPrefetch",
-                             "pacificPull", "pacificSwipe", "pacificPainted"}) {
+                             "pacificPull", "pacificSwipe", "pacificPainted", "pacificFieldTap"}) {
         webkit_user_content_manager_register_script_message_handler(ucm, name, kWorld);
         connectScriptMessage(ucm, this, name);
     }
@@ -1080,6 +1097,11 @@ void PacificWebView::handleScriptMessage(const char *name, JSCValue *value) {
             m_loadTrace.mark("painted");
             endPageChangeOnNextFrame();
         }
+    } else if (n == "pacificFieldTap") {
+        // A tap on the focused field brings the keyboard back, as in Qt's own
+        // fields, even where WebKit inhibited it (a field the page focused).
+        if (m_im.focused && m_active && !m_headless && hasActiveFocus())
+            QGuiApplication::inputMethod()->show();
     } else if (n == "pacificPageInfo") {
         // Prefer an explicit large icon (touch icons are 180 px), then any.
         QUrl               best;
@@ -1837,8 +1859,8 @@ QString PacificWebView::defaultUserAgent(bool desktop) const {
     // PACIFIC_USER_AGENT replaces the mobile one, for trying others.
     static const QString mobile = qEnvironmentVariableIsSet("PACIFIC_USER_AGENT") ?
         qEnvironmentVariable("PACIFIC_USER_AGENT") :
-        QString::fromLatin1(kMobileUserAgent);
-    return desktop ? QString::fromLatin1(kDesktopUserAgent) : mobile;
+        identity(false);
+    return desktop ? identity(true) : mobile;
 }
 
 QString PacificWebView::userAgent() const {
@@ -2753,6 +2775,7 @@ void PacificWebView::setImState(const ImState &state, bool focusChange) {
     QInputMethod *im = QGuiApplication::inputMethod();
     if (focusChange) {
         m_preedit.clear();
+        m_imHideTimer.stop();
         if (state.focused && m_active && !m_headless) {
             WebEngine::instance()->spellCheckingNeeded();
             if (!hasActiveFocus())
@@ -2761,8 +2784,7 @@ void PacificWebView::setImState(const ImState &state, bool focusChange) {
             if (!(state.hints & WEBKIT_INPUT_HINT_INHIBIT_OSK))
                 im->show();
         } else if (wasFocused && hasActiveFocus()) {
-            im->hide();
-            im->update(Qt::ImQueryAll);
+            m_imHideTimer.start();
         }
     } else if (hasActiveFocus() && state.focused) {
         im->update(Qt::ImCursorRectangle | Qt::ImSurroundingText | Qt::ImCursorPosition |

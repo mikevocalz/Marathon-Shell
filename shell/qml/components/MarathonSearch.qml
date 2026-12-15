@@ -127,8 +127,6 @@ Item {
     onActiveChanged: {
         if (active) {
             Logger.info("Search", "Search became active - focusing input");
-            if (PilotClient.available)
-                PilotClient.warm();
             ensureInputFocus();
         } else {
             searchInput.text = "";
@@ -138,6 +136,9 @@ Item {
             closed();
         }
     }
+
+    onPilotOfferedChanged: if (pilotOffered)
+        PilotClient.warm()
 
     onPullProgressChanged: {
         if (pullProgress > 0 && !active)
@@ -212,8 +213,9 @@ Item {
                 }
 
                 Text {
+                    objectName: "searchPlaceholder"
                     anchors.fill: parent
-                    text: qsTr("Search apps, or ask Pilot")
+                    text: PilotClient.available ? qsTr("Search apps, or ask Pilot") : qsTr("Search apps")
                     color: Silica.Theme.secondaryColor
                     font: parent.font
                     elide: Text.ElideRight

@@ -10,6 +10,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Sailfish.Silica 1.0
+import Nemo.KeepAlive 1.2
 import Shipwright.Pacific 1.0
 import Shipwright.Pacific.WebView 1.0
 import "../js/logic.js" as Logic
@@ -46,6 +47,9 @@ Item {
         if (t)
             t.webView.runJavaScript("document.fullscreenElement && document.exitFullscreen()");
         fullscreen = false;
+    }
+    DisplayBlanking {
+        preventBlanking: browser.fullscreen
     }
 
     // A long press on a link or image in `tab` (BrowserPage shows the menu).
@@ -691,7 +695,7 @@ Item {
         }
         function onStateChanged() {
             if (Qt.application.state !== Qt.ApplicationActive) {
-                // The page as it was left, for the cover in the switcher.
+                // The page as it was left, for its card in the tab view.
                 browser.leavingFront();
                 browser.saveSession();
             }

@@ -3634,6 +3634,7 @@ version = "0.1.0"
 dependencies = [
  "glow",
  "khronos-egl",
+ "libc",
 ]
 
 [[package]]
@@ -3876,6 +3877,7 @@ dependencies = [
  "blocking",
  "futures-lite",
  "image",
+ "libc",
  "marathon-rt",
  "phonenumber",
  "roxmltree 0.21.2",

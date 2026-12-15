@@ -5,6 +5,7 @@ import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
 import Marathon.Platform 1.0
 import Nemo.Configuration 1.0
+import Nemo.KeepAlive 1.2
 import MarathonOS.Maps 1.0
 import "MapsLogic.js" as Logic
 import "pages"
@@ -13,7 +14,7 @@ import "cover"
 ApplicationWindow {
     id: root
 
-    // Swapped for a placeholder in tests, where WebEngine can't render.
+    // Swapped for a placeholder in tests, where WPE WebKit can't render.
     property url mapSource: Qt.resolvedUrl("MapView.qml")
     property Item map: null
     property bool mapReady: false
@@ -520,6 +521,10 @@ ApplicationWindow {
         interval: root.arrivalLinger
         running: root.arrived
         onTriggered: root.endNavigation()
+    }
+
+    DisplayBlanking {
+        preventBlanking: root.routingMode === "active"
     }
 
     QP.PositionSource {

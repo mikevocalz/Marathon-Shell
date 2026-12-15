@@ -1,7 +1,7 @@
 # Q25 session/profile policy; kernel, firmware and image layout are separate.
 pkgname=device-zinwa-q25-marathon
 pkgver=1.0.0
-pkgrel=84
+pkgrel=89
 pkgdesc="Zinwa Q25 Marathon session, UI profile and hardware services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -23,7 +23,7 @@ source="device-profile.conf q25-shell-session q25-shell-session.software greetd-
  q25-home-crypt q25-home-crypt.service
  q25-platform-prepare q25-platform-prepare.service q25-carrier-root
  q25-zram-swap.service q25-logind.conf q25-hardening.sysctl q25-power.sysctl q25-firewall.nft q25-firewall.service q25-esp-readonly.service q25-boot-check.service q25-boot-bless.service q25-boot-bless q25-root-install q25-root-arm.service q25-lk-update q25-lk-update.service
- q25.xkb-symbols q25-keyboard-layout.env q25-deckard-keyboard.conf q25-vconsole.conf q25-plymouth-keyboard.conf q25-plymouth.files q25-plymouth-newroot.hook
+ q25.xkb-symbols q25-keyboard-layout.env q25-deckard-keyboard.conf q25-deckard-display.conf q25-vconsole.conf q25-plymouth-keyboard.conf q25-plymouth.files q25-plymouth-newroot.hook
  q25-splash-handover q25-splash-handover.service q25-splash-greetd.conf q25-splash-plymouth-quit.conf q25-splash-plymouth-quit-wait.conf q25-splash-plymouth-start.conf
  q25-usb-recovery.nm.conf 90-q25-recovery-console.rules
  q25-power-supply-ignore 99-q25-upower-duplicate.rules 90-q25-battery-model.conf 61-q25-charge-voltage.rules q25-deckard.modules-load.conf q25-haptic.modules-load.conf q25-camera.modules-load.conf q25-camera.modprobe.conf deckard.cfg marathon-deckard.tmpfiles 50-marathon-deckard.rules q25-geoclue.conf
@@ -50,6 +50,7 @@ package() {
     install -Dm644 "$srcdir/q25-vconsole.conf" "$pkgdir/etc/vconsole.conf"
     install -Dm644 "$srcdir/q25-plymouth-keyboard.conf" "$pkgdir/usr/lib/systemd/system/plymouth-start.service.d/50-q25-keyboard.conf"
     install -Dm644 "$srcdir/q25-deckard-keyboard.conf" "$pkgdir/usr/lib/systemd/system/deckard-container.service.d/50-q25-keyboard.conf"
+    install -Dm644 "$srcdir/q25-deckard-display.conf" "$pkgdir/usr/lib/systemd/system/deckard-container.service.d/50-q25-display.conf"
     # And for the initramfs's Plymouth, which stays up to ask for the PIN.
     install -Dm644 "$srcdir/q25-plymouth.files" "$pkgdir/usr/share/mkinitfs/files/50-q25-plymouth.files"
     install -Dm755 "$srcdir/q25-plymouth-newroot.hook" "$pkgdir/usr/share/mkinitfs/hooks-cleanup/90-q25-plymouth-newroot.sh"
@@ -209,7 +210,7 @@ aac6a7165a0ad6f48386998f5d5a346e307fd37caf890ebedceeb4c587266cbdfa8b1c5c8ff66ed2
 dd74eaa4f25b674fc6ed47c7cd1b4ab0dbde1d9cbfe661a69a2c16a5a49a0ba58f05cba5bd834695cd2bd2f2ca06153f38617fb605279038f52db61746df6f57  q25-root-dio.service
 63df205323a38c534decdc6a030e872f4c5997778aabed08a619151361d7c1531c90275938511c61a6c1bdb1c75d0739b7d00567bde2ea33c6ba11c952352fa0  q25-root-grow
 42a5d63e17226632be80493adca33f25bd5dcd5645d96d8d2819051355f53da6823eb04c57aac5fff774c4b963efd92a10bea623943b268612c417cd3cf09b89  q25-root-grow.service
-6137ce77a0cca09f6d2bfdd73b5708642b6927251de827317648bfde097f9366eef8929ceb501ee9359a0317d0ec2ffcbc0ce6918d1decf90c2ec8d952233869  q25-home-crypt
+e9e0a66287e42669cc92df81483242ae57913f8f70a7ff31711471633a884c63c757cc84045d3e0e6b4fb82b3b04638e8958123075b30cb6935b9aa792071604  q25-home-crypt
 b20fcb2a507c488c782eb341ef489dd5b597e5df503b190e8e72f4ee9a3c310d9ff9e24211401d61217de1b985d4d276952c8fd640256aa33a651757d2df56df  q25-home-crypt.service
 b56de27623880c795d38953f99745947e8e394356f80a78c435726309efff6ff99e54db53eb235fb62cdcc36032a3e105525b69249200af8eab7ad46d6965458  q25-platform-prepare
 a5a216437d1d62c296b584e620373797cf1cbf9c4588f969b3b9456645d79942a5340a69cafb74155d65ec878be2d5ab08a2e94a2631d4aaea6f9466f03af8ed  q25-platform-prepare.service
@@ -224,13 +225,14 @@ ac6802cd8209d3890212f3402777bf3756decb9a1154f5934917611c36512d9136d2bd3eb6185289
 2fde86a29b34685308fb029ee9fc5ce9d45fed4b7d3561d175afb58f1bb0359320d244843483b9edab95b3dbea8f3e04c5317dd6585573ae18a3ba9c70cf9420  q25-boot-check.service
 48f3e1f77e861aabce440ed4101a4ac05ac1b01d2b7ba4251f61935db6adf2b4d85902614afea662482b83f6ffd3998e4a230789d8112b9ba43d499d2a98c588  q25-boot-bless.service
 33c25690010d2d4812b58e52356f85ccdec29e798446722c5b45e686f3104c8eb9aadbc61e59950994500b21f12d733736f76f423c0a517a9fab8f9c72a7e413  q25-boot-bless
-d79af39393ecbf77adfcd82fb8527e562779ea62e5637e9c3267b55cf496a96a6f4deaee33e1114a1f8a941cb7aed79843f5c87a3bd42ebaf69200763acffe80  q25-root-install
+7b784c147a76ebd4f449d05780ea2b536e8cf9508fe64b7179c3bbc137e98a1a2dbc4a5fef2d2862703e0a85108351367608f557b3118871854fc2aa4f78f299  q25-root-install
 8f336bff95374e472429b0d66b317ec6df0be167465bf5dc1596a4665ff84cda980084857fe6824feb64bdb02c7975d66cbd3c31bd35851e15f6a58623c08923  q25-root-arm.service
 509b7d543fcc458cf710f9b9b5ad4e087d3760997de48c246cdbe8a9b7d2a8173c46a055657ca2966d94a50340802002f9b435c495358e87965bc628c2f3efb7  q25-lk-update
 6878a13341d51a0c797327f438b473d367ac415381f04345b58937a4c73697571475c94c70a6a95c1495a12e610e065e3dede2b61696d9548839d6b1ac1ddbec  q25-lk-update.service
 3464807cdd442ca7577905fad8a0575a890076913e8730cd8ef0016b90447f0f398635d18fe4abb4ed5f6fa60ce658d38c3c22c163bbeba69e433bc9c57025e8  q25.xkb-symbols
 c95667403e07e7eaeb163827924c7fe7ec075cf2727fcc122a7237efd13a63db35dba69afb828d3ccbe57e24776e11ad02ab5d7457f0bc444a4b2b891f442605  q25-keyboard-layout.env
 2ad5a3def415d0a43715ba812e0d3d004fe2951e598f1ebe3b9eb6508fdd0e495e60897d7652310a07e11f48393a7ff7f5cbbfd7192cd6e702d8a6be60e63296  q25-deckard-keyboard.conf
+87852f974cb62b7545c23f0bb96abf150cc8bcd1fbf26168329c5f9bd09d67a88d78d8d94bcb45b9d891259f0d37960e2502e5bb80afbd406e22da7ad5cd3978  q25-deckard-display.conf
 24c65349f8bdc55656ccc0b8a1c24b77895544a2bdafc1405fcd07666fc6c5925e14fd59038679d0003ab67d1dc098d358a6549005767587c12531b5f921de98  q25-vconsole.conf
 1ec697f5a2afc5268d9230637ddc296d252db2b611f18820846472f65a813532d2cc6e3e56285ee18f712d2a92d5c5a7e6566bb4b5ea563b8c4ae1fe2b440ae0  q25-plymouth-keyboard.conf
 9a49c02d4fd17978a2366e24a10bbc0e75bc7024b8d2322ff46d75db91b08c59d34dcb61627a53f9cfa4196f19b75282331b515261e7729eb444d5c0ce62b867  q25-plymouth.files
@@ -245,7 +247,7 @@ e2e6780617ee979efb23dd971ccf96cb0fcbe778055680c6bef403af95c2ba4ab41e028f3f661d99
 05f4d8b5dbbdd8e97dd09e778d822b19861bde1cee13c43bb6f1a4fcf2e9c685904f2318c58c51dc252bd4ffa84e46511faab404795f499e0e4b402fbd2b0736  q25-haptic.modules-load.conf
 bcfbad49040b637276b21d58fa21d5301f1d60627d072141c064660a216fdd55800cf0a4ae0903d044a991c18f3175c6c81b51f8a51d7513628b26576a6de1a4  q25-camera.modules-load.conf
 8a603e6613e633f5cf737303e5b51531b5d1ef72511be73361b8ab5125c3ee794f97a09436d12128ec89423e06756cf951b8c70aff8e3703b1091091eedc8976  q25-camera.modprobe.conf
-a6169dbe11ff4a5687d0319847bdecdf55a241fa57be6086d42530072f1570eabb455a4bad9c842e5f55f3d84e4f4c4f56a436abccf14e3a52e864fde4b86b60  deckard.cfg
+5f28a9aa90171e3d8eb1627a916b8ddef9f1e432f5f9362b2d4b7d7aa4ff0f22203dfa291c963c6ebb0ff0247269e0772fee672a0a03334b722f76dadd736dd5  deckard.cfg
 f56b5f79e54d0fc78ac9c2b86f5da075117d1f15117ac5881f64d6ed6572681889b5354a45a22f4f3ff7d8c3e6a816b001bca4e2f5d71fd8aea1255e75d7daaa  marathon-deckard.tmpfiles
 e4d9c1dc757e14591323b8e4606bb6a5975a34a2dbf548d928ba84f80240882077abeeb19f867f5928c93e42d4e9d216648c445af265db2a8620bf355d034ce1  50-marathon-deckard.rules
 c42909c84eee94459abf5e0a6a78ec9e55e5d0912a9692a1b291b6973fb1b1c8b6f3c9a4831842001a378dd20e8338a2fef4753c06aafe3adca27e8a64324ee2  q25-geoclue.conf

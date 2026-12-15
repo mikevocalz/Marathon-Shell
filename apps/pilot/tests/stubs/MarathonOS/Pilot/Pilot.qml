@@ -20,6 +20,7 @@ QtObject {
     property var asked: []
     property int listens: 0
     property int refreshes: 0
+    property int warms: 0
 
     signal turnFinished(string json)
     signal wiped
@@ -39,6 +40,7 @@ QtObject {
         asked = [];
         listens = 0;
         refreshes = 0;
+        warms = 0;
         settingsValue = {
             consent: {},
             onboarded: true,
@@ -113,6 +115,9 @@ QtObject {
     }
     function photoPath() {
         return "/tmp/pilot-look.jpg";
+    }
+    function warm() {
+        warms++;
     }
     function refreshNow() {
         refreshes++;

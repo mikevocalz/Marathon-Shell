@@ -159,6 +159,12 @@ Item {
         onShow: root.open(name)
     }
     KeelPage {
+        name: "nfc"
+        title: qsTr("NFC")
+        description: "Turning NFC on or off; it reads tags only while the screen is on."
+        onShow: root.open(name)
+    }
+    KeelPage {
         name: "cellular"
         title: qsTr("Mobile network")
         description: "Mobile data, data roaming, network mode, the operator and signal."
@@ -249,6 +255,12 @@ Item {
         onShow: root.open(name)
     }
     KeelPage {
+        name: "privacyswitch"
+        title: qsTr("Privacy switch")
+        description: "What the side switch does: cut the microphones, cameras and location for every app, or turn Silent on and off."
+        onShow: root.open(name)
+    }
+    KeelPage {
         name: "trackpad"
         title: qsTr("Trackpad")
         description: "Whether the keyboard's trackpad scrolls and navigates or moves a pointer."
@@ -318,6 +330,12 @@ Item {
         name: "store"
         title: qsTr("App Store")
         description: "Phone-only apps, the Flathub and F-Droid sources, anti-features, and automatic app updates."
+        onShow: root.open(name)
+    }
+    KeelPage {
+        name: "pilot"
+        title: qsTr("Pilot")
+        description: "Turning Pilot, the assistant, on or off."
         onShow: root.open(name)
     }
     KeelPage {

@@ -1,5 +1,4 @@
 import "./components" as Comp
-import "./core/BatteryWarning.js" as BatteryWarning
 import MarathonOS.Shell 1.0
 import Nemo.Configuration 1.0
 import QtQuick
@@ -62,7 +61,7 @@ Item {
     property var pendingNotification: null
     property IncomingCallOverlay incomingCallOverlay: null
     property var shellWindow: Window.window
-    readonly property real maxQuickSettingsHeight: shell.height - Constants.statusBarHeight - Constants.navBarHeight
+    readonly property real maxQuickSettingsHeight: shell.height - Constants.statusBarHeight - Constants.safeAreaBottom
     readonly property real quickSettingsThreshold: maxQuickSettingsHeight * Constants.quickSettingsDismissThreshold
     property var pendingLaunch: null
     property bool volumeUpPressed: false
@@ -197,6 +196,14 @@ Item {
         pageView.currentIndex = 1;
     }
 
+    // The BlackBerry key: the menu of the app in front, else home.
+    function handleMenuKey() {
+        if (SessionStore.isLocked)
+            return;
+        if (!UIStore.appWindowOpen || !Tasks.handleSystemMenu())
+            handleHomeKey();
+    }
+
     // A hardware home key does nothing on the lock screen.
     function handleHomeKeyPress() {
         if (!SessionStore.isLocked)
@@ -303,6 +310,13 @@ Item {
             break;
         case "clipboard":
             UIStore.openClipboardManager();
+            break;
+        // The Sym key alone, while typing: emoji, the keyboard's own page.
+        case "emoji":
+            if (compositor && compositor.focusedTextInputEnabled())
+                virtualKeyboard.toggleEmoji();
+            else
+                return;
             break;
         }
         HapticManager.light();
@@ -435,6 +449,7 @@ Item {
         if (compositor) {
             compositor.systemBackTriggered.connect(handleBackKey);
             compositor.systemHomeTriggered.connect(handleHomeKeyPress);
+            compositor.systemMenuTriggered.connect(handleMenuKey);
             compositor.systemCallTriggered.connect(handleCallKey);
             compositor.systemEndTriggered.connect(handleEndKey);
             compositor.systemSwitcherTriggered.connect(handleSwitcherKey);
@@ -541,6 +556,9 @@ Item {
         if (MColors.eink)
             Display.contentReplaced();
     }
+    // The PIN pad came up (a swipe, a banner tapped): the lock screen is in use.
+    onShowPinScreenChanged: if (showPinScreen)
+        lockScreen.engaged()
 
     Connections {
         function onCurrentAppIdChanged() {
@@ -804,7 +822,7 @@ Item {
             // The swipe brings it in with the home screen or the PIN pad,
             // still to the touch until the swipe is done.
             PropertyChanges {
-                navBar.visible: UIStore.quickSettingsHeight > 0 || lockScreen.swipeProgress > 0
+                navBar.visible: Constants.navBarShown && (UIStore.quickSettingsHeight > 0 || lockScreen.swipeProgress > 0)
                 navBar.opacity: UIStore.quickSettingsHeight > 0 ? 1 : Math.pow(lockScreen.swipeProgress, 0.7)
                 navBar.enabled: UIStore.quickSettingsHeight > 0
                 navBar.pinScreenMode: lockScreen.swipeProgress > 0 && !shell.sessionOpen
@@ -835,7 +853,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: true
+                navBar.visible: Constants.navBarShown
                 navBar.pinScreenMode: true
             }
         },
@@ -870,7 +888,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: Constants.navBarShown || UIStore.quickSettingsHeight > 0
+                navBar.visible: Constants.navBarShown
                 navBar.pinScreenMode: false
             }
         },
@@ -911,7 +929,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: Constants.navBarShown || UIStore.quickSettingsHeight > 0
+                navBar.visible: Constants.navBarShown
                 navBar.z: shell.promptActive ? permissionDialog.z + 1 : Constants.zIndexNavBarApp
                 navBar.pinScreenMode: false
             }
@@ -1041,11 +1059,10 @@ Item {
     }
 
     // Global idle screen-off + lock. SettingsManager.screenTimeout defaults
-    // to 120 s; if the user is past the lock screen and the device sits idle
-    // for that long, blank the panel and re-lock. The lock-screen's own
-    // 30 s idleTimer continues to apply once locked — that path turns the
-    // screen back off if the user wakes the panel to peek at the time but
-    // doesn't unlock.
+    // to 30 s; if the user is past the lock screen and the device sits idle
+    // for that long, blank the panel and re-lock. Once locked, the lock
+    // screen's own idleTimer takes over: a wake that isn't followed by an
+    // unlock goes back off after its 10 s glance.
     //
     // Reset triggers (cursorTracker.onPositionChanged + onPressed) fire on
     // ANY touch / pointer activity inside the shell's coordinate space — the
@@ -1056,14 +1073,17 @@ Item {
     Timer {
         id: idleScreenTimer
 
-        property int defaultIntervalMs: 120000
+        property int defaultIntervalMs: 30000
         // 0 = Never (user-selectable in Settings → Display & Brightness).
         // QML Timer with interval 0 fires on next tick, so gate `running`
         // on a positive interval — otherwise selecting "Never" would
         // blank the screen immediately.
-        readonly property int effectiveInterval: SettingsManagerCpp ? SettingsManagerCpp.screenTimeout : defaultIntervalMs
+        readonly property int screenTimeout: SettingsManagerCpp ? SettingsManagerCpp.screenTimeout : defaultIntervalMs
+        // Setup is read, not glanced at: it blanks after ten minutes at the soonest.
+        readonly property bool inSetup: SettingsManagerCpp && !SettingsManagerCpp.firstRunComplete
+        readonly property int effectiveInterval: inSetup && screenTimeout > 0 ? Math.max(screenTimeout, 600000) : screenTimeout
 
-        readonly property bool armed: effectiveInterval > 0 && Display.screenOn && !SessionStore.isLocked && !AlarmManagerCpp.hasActiveAlarm
+        readonly property bool armed: effectiveInterval > 0 && Display.screenOn && (!SessionStore.isLocked || inSetup) && !AlarmManagerCpp.hasActiveAlarm
 
         // restart() on activity would start a timer whose `running` binding
         // says no ("Never", locked, screen off) and break that binding for
@@ -1075,6 +1095,14 @@ Item {
                 stop();
         }
 
+        // The next cycle dims first again, unless the hold is still there.
+        function postpone() {
+            dimState.restore();
+            rearm();
+            if (running)
+                idleDimTimer.restart();
+        }
+
         interval: effectiveInterval > 0 ? effectiveInterval : defaultIntervalMs
         repeat: false
         onArmedChanged: rearm()
@@ -1083,12 +1111,12 @@ Item {
             const inhibitor = shell.compositor ? shell.compositor.idleInhibitor() : "";
             if (inhibitor) {
                 Logger.warn("Shell", "Idle blank postponed: " + inhibitor + " inhibits idle");
-                idleScreenTimer.rearm();
+                idleScreenTimer.postpone();
                 return;
             }
             if (Power.hasActiveCalls) {
                 Logger.warn("Shell", "Idle blank postponed: a call is active");
-                idleScreenTimer.rearm();
+                idleScreenTimer.postpone();
                 return;
             }
             SessionStore.isLocked = true;
@@ -1107,9 +1135,8 @@ Item {
     // to a fraction of its current level. Gives the user a visible
     // warning that the screen is about to blank, and saves continuous
     // backlight power even before the full screen-off engages — the L5
-    // panel at 255/255 draws ~0.5 W; at 64/255 it's ~0.2 W. iOS does
-    // ~10 s before blank; we go ~30 s because Marathon's screen-off
-    // default is more aggressive (120 s vs iOS 60 s).
+    // panel at 255/255 draws ~0.5 W; at 64/255 it's ~0.2 W. A third of
+    // the timeout, at most 30 s: 10 s before the default 30 s blank.
     //
     // On any user activity, dimRestore() returns the backlight to its
     // pre-dim level and re-arms idleScreenTimer. The dim is purely
@@ -1122,7 +1149,7 @@ Item {
         property bool dimmed: false
 
         readonly property real dimFraction: 0.25
-        readonly property int dimAdvanceMs: 30000
+        readonly property int dimAdvanceMs: Math.min(30000, idleScreenTimer.effectiveInterval / 3)
 
         function dim() {
             if (dimmed || !SystemControlStore || !Display.screenOn)
@@ -1153,11 +1180,16 @@ Item {
 
         interval: effectiveInterval
         // Only run when the main screen-off timer is armed AND we
-        // haven't already dimmed (avoid re-firing during the 30 s
-        // dim window).
+        // haven't already dimmed (avoid re-firing during the dim
+        // window).
         running: idleScreenTimer.running && !dimState.dimmed
         repeat: false
-        onTriggered: dimState.dim()
+        // What postpones the blank keeps the screen bright too.
+        onTriggered: {
+            if ((shell.compositor && shell.compositor.idleInhibitor()) || Power.hasActiveCalls)
+                return;
+            dimState.dim();
+        }
     }
 
     // Restore on any input. compositor.userActivity already wires to
@@ -1170,7 +1202,6 @@ Item {
         ignoreUnknownSignals: true
         function onUserActivity() {
             dimState.restore();
-            lockScreen.userActive();
         }
 
         function onKeyPressed() {
@@ -1232,29 +1263,16 @@ Item {
         function onSystemBackUnhandled() {
             shell.backOutOfApp();
         }
+
+        // The BlackBerry key in an app with no menu goes home.
+        function onSystemMenuUnhandled() {
+            if (!SessionStore.isLocked)
+                shell.handleHomeKey();
+        }
         target: Tasks
     }
 
-    Connections {
-        readonly property var warning: ({
-                "warnedAt": 101,
-                "last": -1
-            })
-
-        function onBatteryLevelChanged() {
-            const level = SystemStatusStore.batteryLevel;
-            const threshold = BatteryWarning.check(warning, level, SystemStatusStore.isPluggedIn);
-            if (threshold === 0)
-                return;
-            NotificationService.sendNotification("system", qsTr("Battery at %1%").arg(level), SystemControlStore.isLowPowerMode ? qsTr("Plug in your phone soon.") : qsTr("Turn on Battery Saver in Quick Settings to make it last longer, or plug in."), {
-                "category": "system",
-                "priority": threshold <= 10 ? "high" : "normal",
-                "icon": "battery-low"
-            });
-        }
-
-        target: SystemStatusStore
-    }
+    Comp.BatteryNotices {}
 
     Connections {
         function onLowStorage(freeBytes) {
@@ -1308,8 +1326,8 @@ Item {
                 return;
             }
             if (key === "volumeUp") {
-                volumeUpPressed = true;
-                if (powerButtonPressed) {
+                shell.volumeUpPressed = true;
+                if (shell.powerButtonPressed) {
                     // The power key's release is the combo's, not a lock.
                     powerButtonTimer.stop();
                     Logger.info("Shell", "Power + Volume Up combo - Taking Screenshot");
@@ -1334,6 +1352,10 @@ Item {
                     shell.assistOpenedApp = false;
                     return;
                 }
+                if (shell.compositor && shell.compositor.voiceKeyTyped) {
+                    assistHoldTimer.stop();
+                    return;
+                }
                 if (assistHoldTimer.running) {
                     assistHoldTimer.stop();
                     shell.runAssistAction(SettingsManagerCpp.assistKeyPress);
@@ -1341,7 +1363,7 @@ Item {
                 return;
             }
             if (key === "volumeUp")
-                volumeUpPressed = false;
+                shell.volumeUpPressed = false;
             if (volumeRepeatTimer.key === key)
                 volumeRepeatTimer.stop();
         }
@@ -1365,7 +1387,10 @@ Item {
         id: assistHoldTimer
 
         interval: 500
-        onTriggered: shell.runAssistAction(SettingsManagerCpp.assistKeyHold)
+        onTriggered: {
+            if (!(shell.compositor && shell.compositor.voiceKeyTyped))
+                shell.runAssistAction(SettingsManagerCpp.assistKeyHold);
+        }
     }
 
     // The power key, read from /dev/input whichever window has focus. A
@@ -1373,20 +1398,20 @@ Item {
     // and blanks it; a long one opens the power menu.
     Connections {
         function onPowerKeyPressed(device) {
-            powerButtonPressed = true;
+            shell.powerButtonPressed = true;
             fingerprintKey.keyDown();
             HapticManager.medium();
-            if (volumeUpPressed) {
+            if (shell.volumeUpPressed) {
                 Logger.info("Shell", "Power + Volume Up combo - Taking Screenshot");
                 screenshotFlash.trigger();
                 ScreenshotService.captureScreen(shell);
-            } else if (Display.screenOn && !Display.nightshade) {
+            } else if (Display.screenOn && !Display.nightshade && !Display.sleepScreen) {
                 powerButtonTimer.start();
             }
         }
 
         function onPowerKeyReleased(device) {
-            powerButtonPressed = false;
+            shell.powerButtonPressed = false;
             if (powerButtonTimer.running) {
                 powerButtonTimer.stop();
                 if (!fingerprintKey.shortPressLocks())
@@ -1395,7 +1420,7 @@ Item {
                 Display.turnScreenOff("power key on " + device);
             } else if (Display.nightshade) {
                 nightshade.leave("");
-            } else if (!Display.screenOn) {
+            } else if (!Display.screenOn || Display.sleepScreen) {
                 Display.turnScreenOn("power key on " + device);
             }
         }
@@ -2538,6 +2563,7 @@ Item {
         anchors.fill: parent
         z: Constants.zIndexLockScreen
         comboLength: comboEntry.combo.length
+        inSetup: !SettingsManagerCpp.firstRunComplete
         onIdleExpired: reason => nightshade.idle(reason)
         onUnlockAccepted: {
             Logger.state("Shell", "locked", "unlocked");
@@ -2657,6 +2683,9 @@ Item {
 
         anchors.fill: parent
         z: Constants.zIndexPinScreen
+        // Keys pressed on the pad: still in use.
+        onPinChanged: lockScreen.engaged()
+        onPasswordChanged: lockScreen.engaged()
         onPinCorrect: {
             Logger.state("Shell", "pinEntry", "unlocked");
             // Unlocked first: the pad goes straight to home, not back through the lock screen.
@@ -3366,7 +3395,13 @@ Item {
     }
     readonly property real appKeyboardInset: appKeyboardInsetByClient || appMakesRoomForKeyboard ? 0 : virtualKeyboard.reservedHeight
 
+    // Once the event loop settles: an app transition flips the keyboard
+    // and the window several times, and every report reached the app's IME.
     function reportKeyboardCover() {
+        Qt.callLater(shell.sendKeyboardCover);
+    }
+
+    function sendKeyboardCover() {
         if (!appKeyboardInsetByClient)
             return;
         var covered = virtualKeyboard.reservedHeight > 0 ? appWindow.height - virtualKeyboard.mapToItem(appWindow, 0, 0).y : 0;
@@ -3517,7 +3552,7 @@ Item {
         id: fingerprintKey
 
         locked: SessionStore.isLocked
-        screenOn: Display.screenOn
+        screenOn: Display.screenOn && !Display.proximityBlanked
         available: Security.fingerprintAvailable && Security.fingerprintBlocked === "" && !Security.isLockedOut
         reading: lockScreen.fingerprintReading
         onListen: Security.authenticateBiometric(0)
@@ -4020,6 +4055,39 @@ Item {
         target: typeof TrackpadInput !== "undefined" ? TrackpadInput : null
         property: "naturalScroll"
         value: SettingsManagerCpp.trackpadNaturalScroll
+    }
+    Binding {
+        target: typeof TrackpadInput !== "undefined" ? TrackpadInput : null
+        property: "speed"
+        value: SettingsManagerCpp.trackpadSpeed
+    }
+
+    // On the home screen the trackpad moves a selection over the apps, and
+    // its press opens one, as a BlackBerry's did.
+    Binding {
+        target: typeof TrackpadInput !== "undefined" ? TrackpadInput : null
+        property: "navigation"
+        value: shell.state === "home" && !UIStore.appWindowOpen && !UIStore.searchOpen && !UIStore.quickSettingsOpen && pageView.trackpadNavigates && SettingsManagerCpp.trackpadMode === "gesture"
+    }
+    Binding {
+        target: typeof TrackpadInput !== "undefined" ? TrackpadInput : null
+        property: "androidArrows"
+        value: SettingsManagerCpp.trackpadAndroidArrows
+    }
+    Connections {
+        function onStep(dx, dy) {
+            pageView.trackpadStep(dx, dy);
+        }
+        function onActivated() {
+            pageView.trackpadActivate();
+        }
+        // The first touch shows where the selection is.
+        function onActiveChanged() {
+            if (TrackpadInput.active && TrackpadInput.navigation)
+                pageView.trackpadStep(0, 0);
+        }
+
+        target: typeof TrackpadInput !== "undefined" ? TrackpadInput : null
     }
 
     // The trackpad combination: strokes while locked unlock as the PIN does,

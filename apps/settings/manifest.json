@@ -7,7 +7,7 @@
   "entryPoint": "SettingsApp.qml",
   "icon": "assets/icon.svg",
   "author": "Marathon OS",
-  "dbus": { "talk": ["org.marathonos.Deckard", "org.ofono.mms", "org.freedesktop.impl.portal.PermissionStore"] },
+  "dbus": { "talk": ["org.marathonos.Deckard", "org.ofono.mms", "org.marathonos.Telephony", "org.freedesktop.impl.portal.PermissionStore"] },
   "permissions": ["system", "network", "storage"],
   "permissionReasons": {
     "system": "Changes device settings such as Wi-Fi, display, sound and default apps",
@@ -45,6 +45,11 @@
       "title": "Bluetooth",
       "description": "Pair and connect headphones, speakers and other devices",
       "keywords": ["pair", "pairing", "devices", "headphones", "earbuds", "headset", "speaker", "car", "keyboard", "mouse", "wireless"]
+    },
+    "nfc": {
+      "title": "NFC",
+      "description": "Read tags held to the back of the phone",
+      "keywords": ["nfc", "near field", "tag", "card", "contactless", "reader"]
     },
     "cellular": {
       "title": "Mobile network",
@@ -136,6 +141,11 @@
       "description": "What the key between the volume keys does",
       "keywords": ["assistant key", "button", "side key", "convenience key", "shortcut", "camera", "pilot", "voice"]
     },
+    "privacyswitch": {
+      "title": "Privacy switch",
+      "description": "Cut the microphones, cameras and location, or turn Silent on and off",
+      "keywords": ["privacy switch", "slider", "side switch", "kill switch", "microphone", "camera", "location", "mute", "silent"]
+    },
     "trackpad": {
       "title": "Trackpad",
       "description": "Scroll and navigate or move a pointer",
@@ -175,6 +185,11 @@
       "title": "Special access",
       "description": "All files, installing apps, alarms and more for Android apps",
       "keywords": ["special access", "all files", "install unknown apps", "alarms", "unrestricted battery", "notification access", "usage access", "display over other apps", "picture in picture", "accessibility", "device admin", "android"]
+    },
+    "pilot": {
+      "title": "Pilot",
+      "description": "Turn the assistant on or off",
+      "keywords": ["pilot", "assistant", "ai"]
     },
     "hiddenapps": {
       "title": "Hidden apps",

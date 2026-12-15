@@ -5,6 +5,8 @@
 // wipe (spec section 8.2, "Settings"). Pilot answers on the phone, so
 // answering questions is not a choice here.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
@@ -105,6 +107,7 @@ Page {
         id: flick
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge * 2
+        trackpadSelects: true
 
         Column {
             id: column

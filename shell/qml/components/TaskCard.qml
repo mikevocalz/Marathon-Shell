@@ -24,11 +24,16 @@ Item {
     property bool gridMoving: false
     property bool gridDragging: false
     property bool suppressTapOpen: false
+    // The trackpad's selection is on this card.
+    property bool selected: false
     property Item nativeSurfaceItem: null
     property bool nativeSurfaceActive: false
     property Item registeredSurfaceItem: null
-    // The grab of an Android window as it docks; its url lives as long as it.
+    // The grab of a window drawn in subsurfaces (Android, Pacific) as it
+    // docks; its url lives as long as it.
     property var lastFrameGrab: null
+    // Back in front, the app moves on from that picture.
+    readonly property bool inFront: Tasks.foregroundAppId === appId
     // Which preview path this card takes. Not `type === "native"`: a task
     // created through the warm-pool route carries its manifest type instead,
     // so an out-of-process app can read "marathon". Owning a surface is the
@@ -151,12 +156,18 @@ Item {
         refreshNativeSurface();
         updateRegisteredSurface();
     }
+    // At the card's size: a full-size grab is a whole-window render and
+    // read-back on the render thread, a long frame mid-animation.
     onDockingChanged: {
         updateRegisteredSurface();
         const window = taskCard.registeredSurfaceItem;
-        if (docking && window && window.children.some(child => child.surface)) // qmllint disable missing-property
-            window.grabToImage(result => taskCard.lastFrameGrab = result);
+        if (!docking || !window || window.width <= 0 || !window.children.some(child => child.surface)) // qmllint disable missing-property
+            return;
+        const scale = Math.max(coverSize.width / window.width, coverSize.height / window.height);
+        window.grabToImage(result => taskCard.lastFrameGrab = result, Qt.size(Math.ceil(window.width * scale), Math.ceil(window.height * scale)));
     }
+    onInFrontChanged: if (inFront)
+        lastFrameGrab = null
     // The app can exit before its card has animated out; the card keeps its last face.
     // Gone with its task, it stays closed.
     GridView.onRemove: {
@@ -190,6 +201,28 @@ Item {
 
         scale: closing ? 0.7 : (pressed ? 0.97 : 1)
         opacity: closeFade
+
+        Rectangle {
+            objectName: "selection"
+
+            anchors.fill: parent
+            anchors.margins: -Theme.paddingSmall
+            z: 10
+            radius: Theme.paddingMedium + Theme.paddingSmall
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.highlightColor
+            opacity: taskCard.selected ? 1 : 0
+
+            Behavior on opacity {
+                enabled: Constants.enableAnimations
+
+                NumberAnimation {
+                    duration: MMotion.durationFor("microPress")
+                    easing.type: Easing.OutCubic
+                }
+            }
+        }
 
         SequentialAnimation {
             id: closeAnimation
@@ -603,17 +636,24 @@ Item {
                                     // does): its layers shrink to 1x1 and nothing is drawn.
                                     readonly property bool hasFrame: drawsInSubsurfaces && surfaceItem.children.some(child => child.surface && child.surface.hasContent && child.surface.destinationSize.width > 1 && child.surface.destinationSize.height > 1) // qmllint disable missing-property
 
+                                    // Rendered at the card's size, not the window's.
+                                    readonly property real cardScale: width > 0 && height > 0 ? Math.max(parent.width / width, parent.height / height) : 1
+
                                     width: clientSize.width > 0 ? clientSize.width : surfaceItem ? surfaceItem.width : 0
                                     height: clientSize.height > 0 ? clientSize.height : surfaceItem ? surfaceItem.height : 0
+                                    textureSize: Qt.size(Math.ceil(width * cardScale), Math.ceil(height * cardScale))
                                     sourceRect: clientSize.width > 0 ? Qt.rect(0, 0, clientSize.width, clientSize.height) : Qt.rect(0, 0, 0, 0)
                                     sourceItem: drawsInSubsurfaces ? surfaceItem : null
-                                    live: taskCard.taskSwitcherVisible
+                                    // Only while it is the card's face: with the picture
+                                    // taken as the window docked, nothing redraws.
+                                    live: taskCard.taskSwitcherVisible && lastFrame.status !== Image.Ready
                                     hideSource: false
                                     opacity: 0
                                 }
 
-                                // The window's last frame, taken as it docks: Android
-                                // may stop the app as it lands and take its layers away.
+                                // The window's last frame, taken as it docks: the card's
+                                // one picture of it (Android may stop the app as it
+                                // lands and take its layers away).
                                 Image {
                                     id: lastFrame
 
@@ -639,7 +679,7 @@ Item {
                                     readonly property real cardAspect: liveSnapshot.parentAspect
 
                                     anchors.fill: parent
-                                    source: surfaceTree.drawsInSubsurfaces ? (surfaceTree.hasFrame || lastFrame.status !== Image.Ready ? surfaceTree : lastFrame) : taskCard.nativeSurfaceActive ? taskCard.nativeSurfaceItem : taskCard.taskSwitcherVisible && taskCard.useRegisteredSurface ? taskCard.registeredSurfaceItem : previewContainer.liveApp !== null ? liveSnapshot : null
+                                    source: surfaceTree.drawsInSubsurfaces ? (lastFrame.status === Image.Ready ? lastFrame : surfaceTree) : taskCard.nativeSurfaceActive ? taskCard.nativeSurfaceItem : taskCard.taskSwitcherVisible && taskCard.useRegisteredSurface ? taskCard.registeredSurfaceItem : previewContainer.liveApp !== null ? liveSnapshot : null
                                     radius: glass.radius
                                     sourceRect: cardAspect >= appAspect ? Qt.rect((1 - appAspect / cardAspect) / 2, 0, appAspect / cardAspect, 1) : Qt.rect(0, 0, 1, cardAspect / appAspect)
                                 }

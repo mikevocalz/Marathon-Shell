@@ -6,6 +6,8 @@
 // sheet when it is closed (inside the app only: a system-wide edge swipe
 // needs Lipstick, see ../../README.md).
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
@@ -387,6 +389,11 @@ Page {
                     height: Math.min(implicitHeight, page.height / 4)
                     placeholderText: qsTr("Ask Pilot")
                     labelVisible: false
+                    // The first word typed loads the models on the phone; a draft
+                    // put back after a kill is not typed.
+                    readonly property bool typed: activeFocus && text.trim() !== ""
+                    onTypedChanged: if (typed)
+                        Pilot.warm()
                     // Send (or a tap anywhere) leaves the keyboard up for the next question.
                     focusOutBehavior: FocusBehavior.KeepFocus
                     // Enter sends and its key also gave a new line: an empty field

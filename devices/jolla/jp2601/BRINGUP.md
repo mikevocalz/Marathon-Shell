@@ -119,13 +119,13 @@ profile, splash, USB networking, Deckard's settings).
 | Encrypted `/home` (LUKS2 file on the carrier) | yes | `marathon-carrier-home-crypt`, the Q25's script made generic; opens with no prompt until a PIN is set |
 | Startup PIN entry | yes, needs touch | no keyboard, so Plymouth's prompt (keyboard only) gives way to unl0kr's on-screen keyboard; it can take the PIN only once touch works. A developer image also takes it over USB: `echo PIN \| ssh root@172.16.42.1 marathon-carrier-home-unlock` |
 | Plymouth splash, initramfs to shell | yes | `plymouth.use-simpledrm` (simpledrm is the real card here), one daemon, handover once the shell has `/dev/fb0` or the simpledrm card open |
-| Boot reason, charger boot | yes | U-Boot passes `marathon,boot-reason`/`boot-mode` from LK; `marathon-charger` reads them. No charger driver, so nothing to show yet |
+| Boot reason, charger boot | yes | U-Boot passes `marathon,boot-reason`/`boot-mode` from LK and LK's own name as `marathon,boot-reason-name`; `marathon-charger` and `marathon-pstore-keep` read them. No charger driver, so nothing to show yet |
 | Over-the-air root updates, boot counting, bless, rollback | yes | `marathon-carrier-root-install`/`-root-arm`, `packaging/ota/carrier` transfer; the feed `jolla-jp2601_marathon_edge` has no releases yet |
 | Root growth, direct I/O, read-only ESP | yes | `marathon-carrier` |
 | Deckard (Android) | yes, unverified | `deckard` and `deckard-images`, Rust binder (mainline's), legacy iptables; Android renders without the GPU |
 | Vulkan | yes, unverified in the image | PanVK (`mesa-vulkan-panfrost`); an offscreen render test passes on the phone from the bring-up initramfs |
 | Slot kept (LK's A/B tries) | yes | `jp2601-mark-boot-successful`, the MP01's, marks slot B successful in misc a minute into the session; without it LK falls back to slot A after seven boots |
-| U-Boot update from the root (`q25-lk-update`) | no | U-Boot is in `boot_b`, written by hand; nothing in the root updates it yet |
+| U-Boot update from the root | yes, unverified | `devices/jolla/jp2601/u-boot` built by `scripts/jolla/build-jp2601-uboot.sh` into the root; `jp2601-uboot-update` rewrites `boot_b`'s boot image (kernel only; the rescue FIT and alive marker stay) once a boot is blessed, keeping the old head in `/var/lib/marathon/boot_b-head.prev` |
 | Q25 hardware services (modem, Wi-Fi, BT, GNSS, audio, camera, NFC, haptics, charger, zram after boot) | no | no drivers on this SoC yet; zram comes from `marathon-base-config` |
 | Firewall, hardening sysctl, logind policy | no | Q25-only files in `device-zinwa-q25-marathon`; they belong in the shared `marathon-phone-base` (WP1) |
 
@@ -659,6 +659,53 @@ differently:
   clear. The capacity estimate is unchanged. On the phone (2026-12-04):
   negative while discharging, and `charge_counter` deltas agree with the
   averaged `current_now` to 11 %; screen-off idle read 76.5 mA.
+- **Series: `linux-mt6858` r58, 0383 (capacity from the coulomb
+  counter). Not yet verified on the phone.** The capacity was the OCV
+  table at the voltage less the IR drop at the charger ADC's current,
+  which is 0 unplugged, behind a clamp that only let it fall: flat at
+  idle, steps at screen-on (81 to 78 % in 3 min), and re-estimated under
+  load at every boot (98 to 87 %, 86 to 89 %). UPower had no
+  `charge_now`/`charge_full`, so 0 Wh and no time to empty (2026-12-09
+  logs). Now the charge is the counter's count from an anchor and the
+  capacity is `charge_now`/`charge_full` (`charge_full` = the charge at
+  4.34 V, 83 % of 5424 mAh). Anchors: at boot the capacity the gauge
+  kept in SYSTEM_INFO_CON1 0x7fb (bits 6:0, valid bit 7, where
+  `mt6379-gauge.c` keeps its UI SoC; written on every change; ignored if
+  the voltage disagrees by more than 15 points), else the voltage with
+  the gauge's current; full at termination; a point towards the OCV
+  table after 30 min below 150 mA off the charger when they differ by
+  more than 3; the voltage below 5 %. All on property reads, no new
+  work. No model name or serial: nothing provides one.
+- **Series: `linux-mt6858` r59, 0384-0385 (charger polls only on a
+  charger). Not yet verified on the phone.** The charger's temperature
+  work rescheduled itself every 10 s whether or not a charger was there,
+  so an unplugged phone woke every 10 s for two I2C reads. It now
+  reschedules only while power-good (0x070 bit 0) is set; the MT6720's
+  `fl_pwr_rdy` and `fl_detach` events (hwirq 0 and 1, through the PMIC
+  line on GPIO118) start and end it, as MediaTek's `mt6379-charger.c`
+  re-reads power-good on both. On a charger it stays at 10 s: the
+  charger's TS pin is not on the thermistor and its watchdog is off, so
+  this check is the only stop at 55 C and below 0 C.
+- **Series: `linux-mt6858` r60, 0386 (no system idle while the GPUEB
+  answers).** 26121101 (r59) hard-reset every 1-1.5 h (`HW_reboot`). The
+  console ramoops of all five resets on 2026-12-11 shows one sequence: "No
+  answer to GPUFreq IPI command 6" (power off) after 10 s, then at the next
+  runtime resume "Failed to boot MCU", "Soft reset timeout", and the
+  watchdog. Toggling `power/control` on/auto with the screen off failed on
+  the 8th cycle; with the `system-vcore` idle state disabled on every CPU,
+  60 cycles passed. A CPU waking every 500 ms did not bring the answer, so
+  the EB stalls, not only its interrupt. 0386 holds a CPU latency request
+  of 0 from each command until its answer (1-21 ms). Why 26120801 went two
+  days without it is not settled; no r57-r59 patch touches the GPU path.
+  On the phone (r60 kernel on the 26121101 root, 2026-12-11): 150 cycles
+  of the same loop with `system-vcore` enabled, no GPU error, then 1 h 38
+  min up with `auto` and no reset.
+- **Series: `linux-mt6858` r61, 0387 (a missed EB answer fails cleanly).
+  Not exercised on the phone: r60 no longer misses one.** A power off the
+  EB does not answer now takes the domain as off, so the next resume asks
+  the EB to power on again; a GPU that stays off fails that power on (no
+  answer, or the MTCMOS count check) and Panthor's resume returns an error
+  rather than resetting an unpowered GPU into a bus hang.
 - **Series: `linux-mt6858` r39, 0336-0339 (MSDC1 gates, UFS M-PHY).** MSDC1's
   host and bus gates are its real `pericfg_ao` clocks and turn off when
   mtk-sd runtime-suspends. No measurable change in screen-off drain. The
@@ -821,6 +868,26 @@ differently:
   stateful client, one access unit per buffer, raw CAPTURE dump), `clip.h264`
   (640x480, 30 frames, High with B-frames), `ref.nv12` (ffmpeg) and
   `cmp.py` (MM21 detile + per-frame max error).
+- **Decoder for Android (r55, 0379-0381, 2026-12-07).**
+  - S_FMT on OUTPUT took sizeimage 0 as given (it skips TRY_FMT's check),
+    and the next REQBUFS hit `WARN(!plane_sizes)` in `vb2_core_reqbufs`.
+    0379 sizes a coded format's buffer at a raw 4:2:0 frame, at least 1 MiB.
+  - INIT carries no codec. The firmware asks with CHECK_CODEC_ID (0xc008),
+    codec by codec, with the secure flag in the status, and takes the first
+    yes; it asked 1, 2, 6, 13, 3 for a VP9 stream. The backend said yes to
+    everything, so every stream decoded as H.264. 0380 answers by the OUTPUT
+    format (stock `enum mtk_codec_type`: H.264 1, HEVC 2).
+  - QUERY_CAP (ids 0 and 1) lists frame formats M21S, MTSR and MTST (8-bit,
+    10-bit raster and tiled, one plane) and coded H264, HEVC, HEIF and VP90.
+    Frame sizes: H.264 16-2560 x 16-1440 (steps 16/32), HEVC and VP9 16-2560
+    x 16-1440 (64/64). 0381 offers what the firmware lists and the backend
+    can name: H.264 and HEVC.
+  - VP9 stays off: it is listed, but the firmware never asks for its codec
+    number and flags every VP9 frame NOT_SUPPORTED (0x4); ids 5, 6 and 13
+    made no difference. Next: find VP9 in the VCP image's vdec codec table.
+  - Checked: H.264 (640x480, 1080p) and HEVC (640x480 coded 640x512,
+    720x1280) decode bit-exact against ffmpeg through FFmpeg's v4l2m2m and
+    the MM21 copy; 720x1280 at about 300 fps; the encoder still encodes.
 - Stock vendor modules matching the firmware are in
   `~/q25-build/jolla/ref/6.12.38-4k/` (`mtk-vcodec-dec.ko`, `vcp.ko`, ...):
   check struct layouts and IPI numbers against them, not only the GPL source.

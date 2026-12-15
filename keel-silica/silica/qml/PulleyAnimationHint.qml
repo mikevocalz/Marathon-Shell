@@ -35,9 +35,10 @@
 ****************************************************************************************/
 // Upstream: sailfishsilica-qt5-1.2.156 (Sailfish OS 5.2.0.15) PulleyAnimationHint.qml
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id.
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 import QtQuick 2.0
-import Sailfish.Silica 1.0
+import Sailfish.Silica // Modified by Shipwright for Qt 6: versionless
 import "private/Util.js" as Util
 
 MouseArea {
@@ -53,8 +54,11 @@ MouseArea {
 
     enabled: menu && menu.enabled && menu.visible
 
-    onClicked: {
-        if (menu._atInitialPosition) {
+    onClicked: peek()
+
+    // Marathon: callable, so a page can show its menu without a tap.
+    function peek(): void {
+        if (menu && menu._atInitialPosition) {
             _bounceBack = false
             menuPeek.start()
         }
