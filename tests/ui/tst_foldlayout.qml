@@ -81,4 +81,17 @@ TestCase {
         win.primaryPane = layout(feature()).primary;
         compare(FoldLayout.viewport(win, null).width, 365);
     }
+
+    function test_simulator() {
+        const book = FoldLayout.simulate(1500, 1440, "book", 60);
+        compare(book.primary.width, 720);
+        compare(book.companion.x, 780);
+        const table = FoldLayout.simulate(1500, 1440, "tabletop", 60);
+        compare(table.primary.height, 690);
+        compare(table.companion.y, 750);
+        const crease = FoldLayout.simulate(813, 844, "crease", 32);
+        compare(crease.primary.width, crease.companion.x);
+        compare(crease.companion.x + crease.companion.width, 813);
+        verify(!FoldLayout.simulate(812, 844, "single", 32).split);
+    }
 }

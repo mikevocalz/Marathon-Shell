@@ -61,6 +61,10 @@ qemu-img resize -f raw -q "$IMG" 20G 2>/dev/null || true
 # lib/extract-uki.sh.
 BOOT_ARGS=()
 if sfdisk -d "$IMG" 2>/dev/null | grep -qi 'type=B0E01050-EE5F-4390-949A-9101B17104E9'; then
+    if [[ ${MARATHON_QEMU_DUO:-0} == 1 ]]; then
+        echo "Duo needs a single-root image with a direct kernel command line" >&2
+        exit 64
+    fi
     EFI_VARS="${IMG%.raw}.efivars.qcow2"
     [ -f "$EFI_VARS" ] || cp /usr/share/edk2/aarch64/QEMU_EFI-qemuvars-pflash.qcow2 "$EFI_VARS"
     echo "==> A/B image: UEFI boot, EFI variables in $EFI_VARS"
@@ -179,6 +183,9 @@ systemd.mask=systemd-repart.service systemd.mask=cryptsetup.target \
 systemd.mask=systemd-cryptsetup@pmOS_root.service \
 module_blacklist=vmw_vmci loglevel=4 console=tty0 console=ttyAMA0,115200 \
 pmos.force-partition-resize psi=1 video=Virtual-1:${GUEST_WIDTH}x${GUEST_HEIGHT}"
+if [[ ${MARATHON_QEMU_DUO:-0} == 1 ]]; then
+    DIRECT_CMDLINE+=" marathon.duo=1"
+fi
 if [ -n "${UKI:-}" ]; then
     BOOT_ARGS=(-kernel "$UKI_KERNEL" -initrd "$UKI_INITRD" -append "$DIRECT_CMDLINE")
 fi

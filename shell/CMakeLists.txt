@@ -115,6 +115,7 @@ endif()
 set(QML_FILES
     qml/Main.qml
     qml/CompanionLauncher.qml
+    qml/DuoTools.qml
     qml/HomeUnlock.qml
     qml/MarathonShell.qml
     qml/components/MarathonLockScreen.qml

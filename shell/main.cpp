@@ -914,6 +914,11 @@ int main(int argc, char *argv[]) {
 
     const marathon::device::Profile device = marathon::device::profile();
     ctx->setContextProperty(QStringLiteral("DeviceProfile"), deviceProfileMap(device));
+    QFile      bootArgs(QStringLiteral("/proc/cmdline"));
+    const bool duoSimulator = qEnvironmentVariableIntValue("MARATHON_DUO_SIMULATOR") == 1 ||
+        (bootArgs.open(QIODevice::ReadOnly) &&
+         bootArgs.readAll().simplified().split(' ').contains("marathon.duo=1"));
+    ctx->setContextProperty(QStringLiteral("DuoSimulator"), duoSimulator);
     ctx->setContextProperty(QStringLiteral("Platform"),
                             QVariantMap{{QStringLiteral("hasHardwareKeyboard"),
                                          marathon::device::has_hardware_keyboard()}});

@@ -18,7 +18,11 @@ Window {
     // shell isn't laid out (and its wallpaper decoded) at 390×844 first.
     readonly property bool fullScreen: Qt.platform.pluginName === "eglfs" || Qt.platform.pluginName === "linuxfb"
 
-    width: fullScreen ? Screen.width : 390
+    readonly property bool simulating: typeof DuoSimulator !== "undefined" && DuoSimulator
+    property string posture: "book"
+    property int hingeGap: fullScreen ? 60 : 32
+
+    width: fullScreen ? Screen.width : simulating ? 812 : 390
     height: fullScreen ? Screen.height : 844
     visible: true
     title: "Marathon OS - Bandit"  // i18n: not user-facing
@@ -30,7 +34,7 @@ Window {
         defaultValue: ""
     }
 
-    readonly property var layoutInfo: FoldLayout.resolve(width, height, feature.value)
+    readonly property var layoutInfo: simulating ? FoldLayout.simulate(width, height, posture, hingeGap) : FoldLayout.resolve(width, height, feature.value)
     readonly property rect primaryPane: layoutInfo.primary
     readonly property rect companionPane: layoutInfo.companion
     readonly property bool companionEnabled: layoutInfo.split && SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !shell.showPinScreen && !shell.promptActive && !UIStore.quickSettingsOpen && !UIStore.searchOpen
@@ -44,10 +48,24 @@ Window {
     }
 
     Loader {
+        id: tools
+        active: window.simulating
+        visible: window.companionEnabled
+        enabled: visible
         x: window.companionPane.x
         y: window.companionPane.y
         width: window.companionPane.width
         height: window.companionPane.height
+        clip: true
+        sourceComponent: DuoTools {}
+    }
+
+    Loader {
+        visible: !tools.item || tools.item.page === 0
+        x: window.companionPane.x
+        y: window.companionPane.y + (tools.item ? tools.item.appArea.y : 0)
+        width: window.companionPane.width
+        height: tools.item ? tools.item.appArea.height : window.companionPane.height
         active: window.companionEnabled
         clip: true
         sourceComponent: CompanionLauncher {
@@ -56,5 +74,41 @@ Window {
                     Tasks.launchApp(appId);
             }
         }
+    }
+
+    Shortcut {
+        enabled: window.simulating
+        sequence: "F5"
+        onActivated: window.posture = "book"
+    }
+
+    Shortcut {
+        enabled: window.simulating
+        sequence: "F6"
+        onActivated: window.posture = "tabletop"
+    }
+
+    Shortcut {
+        enabled: window.simulating
+        sequence: "F7"
+        onActivated: window.posture = "crease"
+    }
+
+    Shortcut {
+        enabled: window.simulating
+        sequence: "F8"
+        onActivated: window.posture = "single"
+    }
+
+    Shortcut {
+        enabled: window.simulating
+        sequence: "F9"
+        onActivated: window.hingeGap = Math.max(0, window.hingeGap - 4)
+    }
+
+    Shortcut {
+        enabled: window.simulating
+        sequence: "F10"
+        onActivated: window.hingeGap = Math.min(160, window.hingeGap + 4)
     }
 }

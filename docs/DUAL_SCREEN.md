@@ -61,3 +61,35 @@ Run `QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/ui/tst_foldlayout.qml`
 On hardware check the gap with touch, rotate with an app open, launch from
 the companion, lock and unlock, then reset. Check that Home pagination,
 Wayland resizing and keyboard placement stay within the first pane.
+
+## Duo simulator
+
+On a Linux development desktop with the [host dependencies](../README.md#developing-on-a-host)
+installed, run the current shell with a two-panel canvas.
+
+```sh
+MARATHON_DUO_SIMULATOR=1 MARATHON_FORCE_DPI=160 ./run.sh
+```
+
+For the full guest use an ARM64 Linux KVM host with virgl, the image toolchain
+and a single-root image. Run `./scripts/qemu/duo.sh` to rebuild and boot, then
+`./scripts/qemu/duo.sh --boot-only` to reuse the image. With a desktop the
+wrapper selects GTK. Without one, connect to VNC on 127.0.0.1 port 5905.
+The guest gets two 720 × 1440 panels separated by 60 pixels on one virtual GPU.
+The direct kernel argument opts into the simulator. A/B boot is unsupported.
+
+| Key | Action |
+| --- | --- |
+| F5 | Book |
+| F6 | Tabletop |
+| F7 | Separating crease with no gap |
+| F8 | Single screen |
+| F9 / F10 | Narrow or widen the gap by four logical pixels |
+
+The simulator ignores persistent fold settings. Its second pane has Apps,
+Scratchpad and Stopwatch tabs. Launch a primary app, type a note with the
+host keyboard, start a stopwatch and change posture. Only the note and
+stopwatch state are kept in memory across folds and locks. They disappear
+when the process exits. These tools run inside the shell. The launcher still
+targets the primary task. Independent Wayland foreground tasks are outside
+this simulator's scope.
