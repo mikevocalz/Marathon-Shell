@@ -60,14 +60,28 @@ Window {
         sourceComponent: DuoTools {}
     }
 
-    Loader {
-        visible: !tools.item || tools.item.page === 0
+    CompanionWindow {
+        id: companion
+        tasks: Tasks
+        primaryId: UIStore.appWindowOpen ? UIStore.currentAppId : ""
+        candidate: available ? shell.movableWindow : null
+        minimizeCurrent: () => shell.handleHomeKey()
+        available: window.companionEnabled && (!tools.item || tools.item.page === 0)
+        visible: available
         enabled: visible
         x: window.companionPane.x
         y: window.companionPane.y + (tools.item ? tools.item.appArea.y : 0)
         width: window.companionPane.width
         height: tools.item ? tools.item.appArea.height : window.companionPane.height
-        active: window.companionEnabled
+        clip: true
+    }
+
+    Loader {
+        x: companion.x
+        y: companion.y + companion.barHeight
+        width: companion.width
+        height: Math.max(0, companion.height - companion.barHeight)
+        active: companion.available && !companion.occupied
         clip: true
         sourceComponent: CompanionLauncher {
             onLaunch: appId => {

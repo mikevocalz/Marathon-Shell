@@ -10,6 +10,7 @@ Item {
 
     property var compositor: null
     property alias appWindowContainer: appWindowContainer
+    readonly property var movableWindow: UIStore.appWindowOpen && !pageView.appEditing && !appWindow.zooming && !appWindow.isClosing && !appWindow.isLoadingComponent && !appWindow.activeDialogs.length && !isTransitioningToActiveFrames && appWindow.appContainer ? appWindow.appContainer["appInstance"] : null
     property bool showPinScreen: false
     // Whether unlocking skips the PIN. The grace after locking is a clock,
     // not a property, so it is read again on locking, waking and swiping.

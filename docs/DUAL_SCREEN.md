@@ -5,7 +5,21 @@ screen, keyboard and foreground task stay in the first region. A scrollable
 launcher on the right or bottom opens apps in the first region. It uses the
 same filtered app model as Home and unloads while locked, during setup, when
 the screen turns off and during permission prompts. This mode does not drive
-two independent DRM outputs or run two foreground tasks.
+two independent DRM outputs.
+
+## Run two apps
+
+Open a native Wayland app, then select **Move [app] here** above the companion
+launcher. Choose another app on the primary screen. Marathon reparents the
+existing surface and keeps its process running while it is visible. The primary
+task still owns system navigation and the on-screen keyboard. Use a hardware
+keyboard for companion text input. Use **Return to launcher** to minimize the
+companion or reopen it on the primary side through the task switcher.
+
+The companion returns to the switcher when you lock, fold to a single pane,
+open a permission prompt, change companion tabs or open search or quick
+settings. Secure windows, unmapped windows and Deckard Android apps cannot
+move to the companion. Test with a non-sensitive app pair first on a new port.
 
 ## Try it
 
@@ -30,6 +44,29 @@ Send `reset` when the window no longer spans the fold. The stream clears its
 setting on normal exit. Publish an initial sample at session start, and a new
 one after rotation, resizing, posture or display changes. The adapter takes
 classified events. No specific sensor driver is assumed or installed.
+
+## Linux hinge input
+
+On a device with a Linux IIO hinge driver, Python 3.9+, mlite and the dconf
+CLI, start the reader as the logged-in shell user. The reader looks for
+one channel whose label is `hinge`. Use `--channel /path/to/raw` when the board
+exposes a different name. Pass the opening, flat and folded-back thresholds
+in increasing order in the sensor’s **raw units**, plus a noise margin in
+the same units. Calibrate them for the board. These values only illustrate
+a hypothetical channel that reports whole degrees.
+
+```sh
+scripts/device/hinge.py VERTICAL 1500 1440 720 780 --limits 20 170 340 --margin 3
+```
+
+Change the orientation and geometry when the display rotates. Below the
+opening threshold, beyond the folded-back threshold and on sensor loss the
+helper requests one pane. The board display driver owns panel power and
+actual scanout dimensions. With a zero-width crease the flat state also uses
+one pane. The helper retries discovery after disconnect, only publishes
+changes and resets on normal exit. Do not run it alongside another posture
+publisher. Run `python3 scripts/device/test_hinge.py` to exercise the reader
+without a device.
 
 ## Native input contract
 
@@ -90,6 +127,4 @@ The simulator ignores persistent fold settings. Its second pane has Apps,
 Scratchpad and Stopwatch tabs. Launch a primary app, type a note with the
 host keyboard, start a stopwatch and change posture. Only the note and
 stopwatch state are kept in memory across folds and locks. They disappear
-when the process exits. These tools run inside the shell. The launcher still
-targets the primary task. Independent Wayland foreground tasks are outside
-this simulator's scope.
+when the process exits. These tools run inside the shell. The Apps tab also provides the native window move control.

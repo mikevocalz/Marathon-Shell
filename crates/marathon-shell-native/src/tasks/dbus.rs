@@ -351,6 +351,9 @@ impl AppLifecycle1 {
             return Err(fdo::Error::LimitsExceeded("Rate limit exceeded".into()));
         }
         let app_id = known_caller(&h).await?;
+        if category == super::lifecycle::COMPANION {
+            return Err(fdo::Error::AccessDenied("Shell-only capability".into()));
+        }
         if !apps::get(&app_id).is_some_and(|a| a.background_capabilities.contains(&category)) {
             gate::denied(&app_id, &format!("background:{category}"));
             return Err(fdo::Error::AccessDenied(format!(
