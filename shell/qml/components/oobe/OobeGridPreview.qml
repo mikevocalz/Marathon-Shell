@@ -17,7 +17,7 @@ Item {
     readonly property real gridTop: 10
     // Home's row: its page between the status and nav bars, less the dock, over its rows.
     readonly property real windowHeight: Window.contentItem && Window.contentItem.height > 0 ? Window.contentItem.height : Constants.screenHeight
-    readonly property int homeRows: LauncherGrid.rows(windowHeight, Silica.Theme.iconSizeLauncher)
+    readonly property int homeRows: LauncherGrid.rows(windowHeight, Silica.Theme.iconSizeLauncher, typeof DeviceProfile !== "undefined" && DeviceProfile.rabbitR1)
     readonly property real homeCell: Math.max(contentHeight, (windowHeight - Constants.statusBarHeight - Constants.navBarHeight - gridTop - Constants.bottomBarHeight - 12 - (homeRows - 1) * rowGap) / homeRows)
     // One whole row with the pill under it; below that the pill gives way.
     readonly property real oneRowHeight: gridTop + contentHeight + 2 * Silica.Theme.paddingMedium + pill.height

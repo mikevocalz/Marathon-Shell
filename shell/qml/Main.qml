@@ -22,8 +22,9 @@ Window {
     property string posture: "book"
     property int hingeGap: fullScreen ? 60 : 32
 
-    width: fullScreen ? Screen.width : simulating ? 812 : 390
-    height: fullScreen ? Screen.height : 844
+    readonly property bool rabbit: !simulating && typeof DeviceProfile !== "undefined" && !!DeviceProfile.rabbitR1
+    width: fullScreen ? Screen.width : rabbit ? 640 : simulating ? 812 : 390
+    height: fullScreen ? Screen.height : rabbit ? 480 : 844
     visible: true
     title: "Marathon OS - Bandit"  // i18n: not user-facing
     color: MColors.eink ? MColors.background : "#000000"

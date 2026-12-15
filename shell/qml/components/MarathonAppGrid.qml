@@ -16,7 +16,7 @@ Item {
     // The window's size, which is the screen's on a phone; LauncherGrid's
     // pager uses the same.
     property int columns: LauncherGrid.columns(launcherViewport.width, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns)
-    property int rows: LauncherGrid.rows(launcherViewport.height, Silica.Theme.iconSizeLauncher)
+    property int rows: LauncherGrid.rows(launcherViewport.height, Silica.Theme.iconSizeLauncher, typeof DeviceProfile !== "undefined" && DeviceProfile.rabbitR1)
     property int itemsPerPage: columns * rows
     property real searchPullProgress: 0
     property bool searchGestureActive: false

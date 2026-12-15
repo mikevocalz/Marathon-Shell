@@ -4046,6 +4046,14 @@ Item {
         value: DeviceProfile.speedKey || "super"
     }
 
+    WheelNavigation {
+        enabled: typeof DeviceProfile !== "undefined" && !!DeviceProfile.rabbitR1 && shell.state === "home" && SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !shell.showPinScreen && !shell.promptActive && !UIStore.appWindowOpen && !UIStore.searchOpen && !UIStore.quickSettingsOpen && !UIStore.clipboardManagerOpen && !virtualKeyboard.active && !confirmDialog.shown && !powerMenu.showing && !shareSheet.shown && !appChooser.shown && !filePicker.shown && !keelDialogs.count && !peekFlow.peekProgress && pageView.homeReady && pageView.currentIndex >= 2 && pageView.trackpadNavigates && !pageView.isGestureActive
+        onStepped: direction => pageView.wheelStep(direction)
+        onActivated: pageView.trackpadActivate()
+        onEnabledChanged: if (!enabled && typeof DeviceProfile !== "undefined" && DeviceProfile.rabbitR1)
+            pageView.selected = -1
+    }
+
     // Settings > Trackpad: "gesture" (scroll and caret) or "mouse" (pointer).
     Binding {
         target: typeof TrackpadInput !== "undefined" ? TrackpadInput : null
