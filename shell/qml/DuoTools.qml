@@ -72,11 +72,13 @@ Item {
     Flickable {
         anchors.fill: apps
         visible: tools.page === 1
+        enabled: visible
         clip: true
         contentWidth: width
         contentHeight: Math.max(height, note.implicitHeight)
         TextEdit {
             id: note
+            objectName: "duoNote"
             padding: 18 * tools.unit
             width: parent.width
             height: Math.max(implicitHeight, tools.height - bar.height)
@@ -99,6 +101,7 @@ Item {
     Column {
         anchors.centerIn: apps
         visible: tools.page === 2
+        enabled: visible
         spacing: 20 * tools.unit
         Text {
             anchors.horizontalCenter: parent.horizontalCenter

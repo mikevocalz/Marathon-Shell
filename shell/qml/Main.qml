@@ -62,6 +62,7 @@ Window {
 
     Loader {
         visible: !tools.item || tools.item.page === 0
+        enabled: visible
         x: window.companionPane.x
         y: window.companionPane.y + (tools.item ? tools.item.appArea.y : 0)
         width: window.companionPane.width
