@@ -1,4 +1,6 @@
 import MarathonOS.Shell
+import Nemo.Configuration 1.0
+import "./core/FoldLayout.js" as FoldLayout
 import QtQuick
 import QtQuick.Window
 
@@ -22,8 +24,37 @@ Window {
     title: "Marathon OS - Bandit"  // i18n: not user-facing
     color: MColors.eink ? MColors.background : "#000000"
 
+    ConfigurationValue {
+        id: feature
+        key: "/marathon/display/foldingFeature"
+        defaultValue: ""
+    }
+
+    readonly property var layoutInfo: FoldLayout.resolve(width, height, feature.value)
+    readonly property rect primaryPane: layoutInfo.primary
+    readonly property rect companionPane: layoutInfo.companion
+    readonly property bool companionEnabled: layoutInfo.split && SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !shell.showPinScreen && !shell.promptActive && !UIStore.quickSettingsOpen && !UIStore.searchOpen
+
     MarathonShell {
-        anchors.fill: parent
+        id: shell
+        width: window.primaryPane.width
+        height: window.primaryPane.height
+        clip: window.layoutInfo.split
         focus: true
+    }
+
+    Loader {
+        x: window.companionPane.x
+        y: window.companionPane.y
+        width: window.companionPane.width
+        height: window.companionPane.height
+        active: window.companionEnabled
+        clip: true
+        sourceComponent: CompanionLauncher {
+            onLaunch: appId => {
+                if (window.companionEnabled)
+                    Tasks.launchApp(appId);
+            }
+        }
     }
 }
