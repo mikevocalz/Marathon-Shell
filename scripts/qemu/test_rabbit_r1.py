@@ -69,3 +69,7 @@ class RabbitPreview(unittest.TestCase):
         report = inspect_r1(read)
         self.assertTrue(report["wheel_listed"])
         self.assertNotIn("private", str(report))
+
+
+if __name__ == "__main__":
+    unittest.main()
