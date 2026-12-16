@@ -13,6 +13,7 @@ Item {
     property bool rabbit: false
     property bool wheelEnabled: false
     property rect pane
+    property point flatFold
     property real primaryWidth: width
     readonly property bool tabletop: pane.y > 0
     readonly property bool book: pane.x > 0
@@ -84,6 +85,7 @@ Item {
 
         sourceComponent: MarathonKeyboard {
             compactKeys: keyboardContainer.rabbit
+            foldPoint: keyboardContainer.tabletop ? Qt.point(0, keyboardContainer.pane.y) : keyboardContainer.flatFold
             leftEdge: keyboardContainer.book ? keyboardContainer.primaryWidth : 0
             rightEdge: keyboardContainer.pane.x
             onDismissRequested: {

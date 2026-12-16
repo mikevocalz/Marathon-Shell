@@ -6,11 +6,12 @@ The shell consumes one folding feature in window-local logical pixels. The board
 
 Launch the desktop shell with `--tablet-preview` for 1280 × 800. Resize the window to test portrait and narrow split windows. The Hub moves its filters to a persistent source list when both panes fit. Notes retains its existing editor and navigation stacks.
 
-Use `--fold-preview` for an 884 × 844 window. F5 selects book, F6 tabletop, F7 a separating crease and F8 one continuous surface. F9 and F10 adjust the gap by four logical pixels. Preview mode ignores live posture input.
+Use `--fold-preview` for an 884 × 844 window. F4 selects a flat inner screen, F5 book, F6 tabletop, F7 a separating crease and F8 an ordinary continuous surface without a fold. F9 and F10 adjust the gap by four logical pixels. Preview mode ignores live posture input.
 
 On a real session the board service can write to `/marathon/display/foldingFeature`. These examples use a shell window of 884 × 844.
 
 ```sh
+scripts/device/fold-layout.sh VERTICAL 884 844 442 442 FLAT
 scripts/device/fold-layout.sh VERTICAL 884 844 442 442 HALF_OPENED
 scripts/device/fold-layout.sh VERTICAL 884 844 430 454 FLAT
 scripts/device/fold-layout.sh HORIZONTAL 884 844 422 422 HALF_OPENED
@@ -18,6 +19,12 @@ scripts/device/fold-layout.sh reset
 ```
 
 A physical gap remains excluded when the panels lie flat. A zero-width fold can separate content in half-open posture. For a Linux IIO angle channel, see `scripts/device/hinge.py --help`. Its raw thresholds are board-specific. Run it in the shell user's session, restarting with updated geometry after rotation. QNX needs a platform publisher for the same configuration value.
+
+## Type on a foldable
+
+At 1× scale, resize the preview to 634 × 784 and focus a text field. Press F4 to see a split keyboard under a single full-width editor. F8 removes the fold and restores the joined layout at this width. The shell keeps the same input context. A zero-width flat fold is still meaningful to the keyboard, so the device service should publish it when unfolded and clear it on the cover display.
+
+At 412 × 920, press F6 to test a clamshell with both thumb groups below the fold. On a continuous inner screen or the lower pane of a tabletop device the split defaults on from 320 scaled units wide. The keyboard icon joins the halves and the columns icon separates them again. This choice is independent of the wide-screen preference for tablets. A separating vertical fold always keeps the key groups apart.
 
 ## Review on hardware
 

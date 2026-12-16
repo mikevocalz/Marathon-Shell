@@ -12,6 +12,7 @@ Item {
     property Item displayLayer
     property Item keyboardStage
     property rect keyboardPane
+    property point flatFold
     readonly property bool keyboardOpen: virtualKeyboard.active && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !showPinScreen
 
     readonly property bool allowCompanion: SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !showPinScreen && (state === "home" || state === "app") && !inputGate.overlayActive && !pageView.appEditing && !pageView.hubOverlayOpen && !UIStore.settingsOpen
@@ -2675,6 +2676,7 @@ Item {
         parent: shell.keyboardOpen && shell.keyboardStage ? shell.keyboardStage : shell
         pane: parent === shell.keyboardStage ? shell.keyboardPane : Qt.rect(0, 0, 0, 0)
         primaryWidth: shell.width
+        flatFold: shell.flatFold
         rabbit: typeof DeviceProfile !== "undefined" && !!DeviceProfile.rabbitR1
         wheelEnabled: rabbit && shell.keyboardOpen && !PermissionManager.promptActive && !powerMenu.showing && !AlarmManagerCpp.hasActiveAlarm
 

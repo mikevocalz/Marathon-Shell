@@ -12,7 +12,10 @@ Rectangle {
     property real leftEdge: 0
     property real rightEdge: 0
     property bool preferJoined: false
-    readonly property var banks: FoldLayout.keyBanks(width, Constants.scaleFactor, leftEdge, rightEdge, compactKeys, preferJoined)
+    property point foldPoint
+    property bool preferJoinedOnFold: false
+    readonly property bool innerScreen: foldPoint.x > 0 || foldPoint.y > 0
+    readonly property var banks: FoldLayout.keyBanks(width, Constants.scaleFactor, leftEdge, rightEdge, compactKeys, innerScreen ? preferJoinedOnFold : preferJoined, foldPoint)
     readonly property bool adaptive: currentLayout === "dynamic" || currentLayout === "symbols" || (banks.split && ["qwerty", "email", "url"].indexOf(currentLayout) !== -1)
     readonly property real usableWidth: leftEdge && !adaptive ? leftEdge : width
     readonly property real barWidth: leftEdge ? leftEdge : usableWidth
@@ -346,7 +349,7 @@ Rectangle {
                 spacing: Math.round(4 * Constants.scaleFactor)
 
                 Repeater {
-                    model: keyboard.banks.split && keyboard.adaptive ? 2 : 0
+                    model: keyboard.banks.split && keyboard.adaptive && (keyboard.leftEdge > 0 || keyboard.width >= 500 * Constants.scaleFactor) ? 2 : 0
 
                     Key {
                         required property int index
@@ -370,7 +373,12 @@ Rectangle {
                     Accessible.name: keyboard.banks.split ? qsTr("Join keyboard") : qsTr("Split keyboard")
                     Accessible.role: Accessible.Button
                     Accessible.onPressAction: clicked()
-                    onClicked: keyboard.preferJoined = !keyboard.preferJoined
+                    onClicked: {
+                        if (keyboard.innerScreen)
+                            keyboard.preferJoinedOnFold = !keyboard.preferJoinedOnFold;
+                        else
+                            keyboard.preferJoined = !keyboard.preferJoined;
+                    }
                 }
             }
         }

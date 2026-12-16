@@ -46,6 +46,7 @@ Window {
         displayLayer: window.contentItem
         keyboardStage: window.layoutInfo.split && window.companionPane.width > 0 && window.companionPane.height > 0 ? spanningPanel : null
         keyboardPane: window.companionPane
+        flatFold: window.layoutInfo.foldPoint || Qt.point(0, 0)
         clip: window.layoutInfo.split
         focus: true
     }
@@ -91,6 +92,11 @@ Window {
         }
     }
 
+    Shortcut {
+        enabled: window.foldPreview
+        sequence: "F4"
+        onActivated: window.posture = "flat"
+    }
     Shortcut {
         enabled: window.foldPreview
         sequence: "F5"
