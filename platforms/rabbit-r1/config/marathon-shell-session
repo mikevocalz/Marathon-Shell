@@ -1,0 +1,26 @@
+#!/bin/sh
+# Start Marathon inside an existing Linux Wayland session. Leave the host
+# compositor and its Android HAL in charge of the panel and input devices.
+set -eu
+fail() {
+    printf '%s\n' "$1" >&2
+    exit 1
+}
+[ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] || fail "Missing session runtime directory"
+export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
+case "$WAYLAND_DISPLAY" in
+    /*) host="$WAYLAND_DISPLAY" ;;
+    *) host="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ;;
+esac
+[ -S "$host" ] || fail "Start from a running Wayland session"
+export MARATHON_WL_SOCKET_NAME=marathon-r1-0
+[ ! -e "$XDG_RUNTIME_DIR/$MARATHON_WL_SOCKET_NAME" ] || fail "Marathon R1 socket is already in use"
+command -v marathon-shell-bin >/dev/null || fail "Install the Marathon shell and runtime first"
+export MARATHON_DEVICE_ID=rabbit-r1
+export MARATHON_FORCE_DPI=${MARATHON_FORCE_DPI:-180}
+export QT_QPA_PLATFORM=wayland
+export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export QSG_RHI_BACKEND=opengl
+export MARATHON_DATA_DIR=${MARATHON_DATA_DIR:-/usr/share/marathon-shell}
+export MARATHON_APPS_DIR=${MARATHON_APPS_DIR:-/usr/share/marathon-apps}
+exec marathon-shell-bin --rabbit-nested "$@"

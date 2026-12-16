@@ -18,7 +18,8 @@ Item {
     // Finger travel that takes swipeProgress from 0 to 1.
     readonly property real swipeTravel: height * 0.15
     // Short/square screens (HackberryPi, Q25) place by height, not design px.
-    readonly property bool compactLayout: Constants.isSquareScreen || Constants.screenHeight < 800
+    readonly property bool compactDevice: typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact
+    readonly property bool compactLayout: compactDevice || Constants.isSquareScreen || Constants.screenHeight < 800
     // Honour Settings → Display & Brightness → Screen Timeout for the
     // lock screen too. SettingsManager.screenTimeout==0 means "Never"
     // (handled below in idleTimer.running). Falls back to the previous
@@ -510,7 +511,8 @@ Item {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 fontSizeMode: Text.HorizontalFit
-                font.pixelSize: Math.round(Silica.Theme.fontSizeHuge * (clockColumn.mediaActive ? 1.6 : 1.9))
+                readonly property real preferredSize: Silica.Theme.fontSizeHuge * (clockColumn.mediaActive ? 1.6 : 1.9)
+                font.pixelSize: Math.round(lockScreen.compactDevice ? Math.min(preferredSize, lockScreen.height * 0.13) : preferredSize)
                 font.weight: Font.ExtraLight
                 color: clockTone.glyph
                 style: Text.Outline

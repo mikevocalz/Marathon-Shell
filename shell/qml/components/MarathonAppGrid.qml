@@ -9,12 +9,21 @@ import "../core/LauncherGrid.js" as LauncherGrid
 Item {
     id: appGrid
 
+    readonly property bool compactLauncher: typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact
+    property int highlightedIndex: -1
+
+    function activateCell(index, expectedId) {
+        const cell = iconRepeater.itemAt(index);
+        if (!editing && cell && !cell.leaving && cell.appData && cell.appData.id === expectedId)
+            cell.launch();
+    }
+
     property var appModel: null
     property int pageIndex: 0
     // The window's size, which is the screen's on a phone; LauncherGrid's
     // pager uses the same.
-    property int columns: LauncherGrid.columns(Window.width > 0 ? Window.width : Constants.screenWidth, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns)
-    property int rows: LauncherGrid.rows(Window.height > 0 ? Window.height : Constants.screenHeight, Silica.Theme.iconSizeLauncher)
+    property int columns: LauncherGrid.columns(Window.width > 0 ? Window.width : Constants.screenWidth, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns, compactLauncher)
+    property int rows: LauncherGrid.rows(Window.height > 0 ? Window.height : Constants.screenHeight, Silica.Theme.iconSizeLauncher, compactLauncher)
     property int itemsPerPage: columns * rows
     property real searchPullProgress: 0
     property bool searchGestureActive: false
@@ -185,6 +194,16 @@ Item {
             }
         }
 
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: Silica.Theme.paddingSmall
+            radius: Math.min(Silica.Theme.paddingLarge, width / 5)
+            visible: appGrid.highlightedIndex === iconCell.index && !appGrid.editing
+            color: Silica.Theme.rgba(MColors.marathonTealBright, 0.14)
+            border.color: MColors.marathonTealBright
+            border.width: 2
+        }
+
         // The management tile, under the icon and its label.
         Rectangle {
             visible: iconCell.edit > 0 && iconCell.appData !== null
@@ -242,14 +261,14 @@ Item {
                 }
             }
 
-            spacing: Math.round(10 * (Constants.scaleFactor || 1.0))
+            spacing: Math.round((appGrid.compactLauncher ? 4 : 10) * (Constants.scaleFactor || 1.0))
 
             Item {
                 id: iconBox
 
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: Silica.Theme.iconSizeLauncher
-                height: Silica.Theme.iconSizeLauncher
+                width: appGrid.compactLauncher ? Math.max(1, Math.min(Silica.Theme.iconSizeLauncher, iconCell.width - 8, iconCell.height - label.height - contentColumn.spacing - 8)) : Silica.Theme.iconSizeLauncher
+                height: width
 
                 // Pressed: the icon itself dims.
                 MAppIcon {
@@ -279,7 +298,7 @@ Item {
                 // boundaries; one long word elides rather than splitting.
                 wrapMode: Text.WordWrap
                 elide: Text.ElideRight
-                maximumLineCount: 2
+                maximumLineCount: appGrid.compactLauncher ? 1 : 2
             }
         }
 
@@ -409,8 +428,8 @@ Item {
                 id: iconArea
 
                 x: overlay.cell ? overlay.cell.iconBox.x : 0
-                width: Silica.Theme.iconSizeLauncher
-                height: Silica.Theme.iconSizeLauncher
+                width: overlay.cell ? overlay.cell.iconBox.width : 0
+                height: width
             }
         }
     }

@@ -9,6 +9,17 @@ import Sailfish.Silica 1.0 as Silica
 Item {
     id: shell
 
+    Comp.WheelNavigation {
+        readonly property bool homeActive: shell.state === "home" && SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !shell.showPinScreen && !UIStore.appWindowOpen && !UIStore.settingsOpen
+        readonly property bool overlayActive: PermissionManager.promptActive || UIStore.searchOpen || UIStore.quickSettingsOpen || UIStore.clipboardManagerOpen || virtualKeyboard.active || confirmDialog.shown || powerMenu.showing || shareSheet.shown || filePicker.shown || keelDialogs.count > 0 || peekFlow.peekProgress > 0 || AlarmManagerCpp.hasActiveAlarm
+
+        enabled: typeof DeviceProfile !== "undefined" && !!DeviceProfile.rabbitR1 && homeActive && !overlayActive && pageView.wheelReady
+        onStepped: direction => pageView.wheelStep(direction)
+        onActivated: pageView.wheelActivate()
+        onEnabledChanged: if (!enabled && pageView)
+            pageView.clearSelection()
+    }
+
     property var compositor: null
     property alias appWindowContainer: appWindowContainer
     property bool showPinScreen: false

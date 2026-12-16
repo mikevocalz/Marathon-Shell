@@ -11,7 +11,8 @@ Item {
     id: quickSettings
 
     readonly property real scaleFactor: Constants.scaleFactor || 1.0
-    readonly property bool compactLayout: Constants.isSquareScreen || Constants.screenHeight < 800
+    readonly property bool compactDevice: typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact
+    readonly property bool compactLayout: compactDevice || Constants.isSquareScreen || Constants.screenHeight < 800
 
     // The shade's fully-open height, supplied by the shell. `height` grows
     // from 0 while the shade opens, so it cannot be used to decide whether
@@ -452,7 +453,7 @@ Item {
 
                 objectName: "tileGrid"
                 width: parent.width
-                columns: 4
+                columns: quickSettings.compactDevice ? Math.max(2, Math.min(4, Math.floor(width / (110 * quickSettings.scaleFactor)))) : 4
                 rowSpacing: quickSettings.compactLayout ? Silica.Theme.paddingMedium : Silica.Theme.paddingLarge
                 readonly property real cellWidth: width / columns
 
@@ -546,8 +547,10 @@ Item {
                 }
             }
 
-            // ── Shortcuts, on the switch columns ─────────────────
-            Row {
+            // Wrap shortcuts with the switches on narrower panels.
+            Grid {
+                columns: tileGrid.columns
+                rowSpacing: Silica.Theme.paddingMedium
                 Repeater {
                     model: quickSettings.shortcuts
                     delegate: QSShortcut {

@@ -87,6 +87,7 @@ for tool in "$QMLTESTRUNNER" "$QMLLINT"; do
 done
 export KEEL_QML="$PWD/build-keel/qml"
 export QT_QPA_PLATFORM=offscreen
+QT_QUICK_BACKEND=software "$QMLTESTRUNNER" -input tests/ui/tst_rabbitwheel.qml
 
 # Generate and install the production Phosphor mappings with the unchanged
 # icon-theme CMake project. The toolkit fixture requires a real provider image;

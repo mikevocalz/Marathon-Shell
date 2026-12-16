@@ -766,13 +766,17 @@ int main(int argc, char *argv[]) {
 
     engine.addImageProvider("svg", new SvgImageProvider());
 
-    auto *ctx = engine.rootContext();
+    auto      *ctx = engine.rootContext();
 
-    auto *screenMetrics = createObject<ScreenMetrics>(ctx, "ScreenMetricsCpp", &app);
+    auto      *screenMetrics = createObject<ScreenMetrics>(ctx, "ScreenMetricsCpp", &app);
 
-    const marathon::device::Profile device = marathon::device::profile();
+    const auto device  = marathon::device::profile();
+    const bool rabbit  = device.device_id == QStringLiteral("rabbit-r1");
+    const bool compact = rabbit || device.device_id == QStringLiteral("compact");
     ctx->setContextProperty(QStringLiteral("DeviceProfile"),
-                            QVariantMap{{QStringLiteral("panelDither"), device.panel_dither},
+                            QVariantMap{{QStringLiteral("rabbitR1"), rabbit},
+                                        {QStringLiteral("compact"), compact},
+                                        {QStringLiteral("panelDither"), device.panel_dither},
                                         {QStringLiteral("panelDepth"), device.panel_depth}});
     ctx->setContextProperty(QStringLiteral("Platform"),
                             QVariantMap{{QStringLiteral("hasHardwareKeyboard"),

@@ -12,8 +12,12 @@ import QtQuick.Window
 Window {
     id: window
 
-    width: 390
-    height: 844
+    readonly property bool compact: typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact
+    readonly property bool panel: compact && ["eglfs", "linuxfb", "hwcomposer", "qnx"].indexOf(Qt.platform.pluginName) >= 0
+    width: panel ? Screen.width : compact ? 640 : 390
+    height: panel ? Screen.height : compact ? 480 : 844
+    Component.onCompleted: if (compact && Qt.platform.pluginName === "wayland" && Qt.application.arguments.indexOf("--rabbit-nested") >= 0)
+        showFullScreen()
     visible: true
     title: "Marathon OS - Bandit"  // i18n: not user-facing
     color: MColors.contentBackground

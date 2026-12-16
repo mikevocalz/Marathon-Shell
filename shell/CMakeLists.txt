@@ -126,6 +126,7 @@ set(QML_FILES
     qml/components/KeelCoverView.qml
     qml/components/KeelDialogLayer.qml
     qml/components/MarathonPageView.qml
+    qml/components/WheelNavigation.qml
     qml/components/MarathonSearch.qml
     qml/components/WaylandShellSurfaceItem.qml
     qml/components/ui/ConfirmDialog.qml

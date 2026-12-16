@@ -9,6 +9,63 @@ import "../core/LauncherGrid.js" as LauncherGrid
 Item {
     id: pageViewContainer
 
+    readonly property bool compactLauncher: typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact
+    property int selected: -1
+    property string selectedId: ""
+    property int selectedPage: -1
+    readonly property bool wheelReady: compactLauncher && initialPageSet && currentIndex >= 2 && !appEditing && !hubOverlayOpen && !isGestureActive && !pageView.dragging && searchPullProgress === 0
+
+    function clearSelection() {
+        selected = -1;
+        selectedId = "";
+        selectedPage = -1;
+    }
+
+    function wheelStep(direction) {
+        if (!wheelReady)
+            return;
+        const capacity = pageView.itemsPerPage;
+        const next = LauncherGrid.wheelIndex(currentPage, selected, capacity, sharedAppModel.count, direction);
+        if (next < 0)
+            return;
+        const app = sharedAppModel.getAppAtIndex(next);
+        if (!app)
+            return;
+        if (Math.floor(next / capacity) !== currentPage)
+            jumpToIndex(2 + Math.floor(next / capacity));
+        selected = next % capacity;
+        selectedId = app.id;
+        selectedPage = currentPage;
+        HapticManager.tick();
+    }
+
+    function wheelActivate() {
+        if (!wheelReady || currentPage !== selectedPage || selected < 0 || !selectedId)
+            return;
+        const loader = pageView.itemAtIndex(currentIndex) as Loader;
+        if (loader && loader.item && loader.item.pageIndex === currentPage) {
+            loader.item.activateCell(selected, selectedId);
+            clearSelection();
+        }
+    }
+
+    // Re-anchor on the same application when rotation changes page capacity.
+    function reflowSelection() {
+        if (!wheelReady || !selectedId)
+            return;
+        for (let i = 0; i < sharedAppModel.count; ++i) {
+            if (sharedAppModel.getAppAtIndex(i)?.id === selectedId) {
+                const id = selectedId;
+                jumpToIndex(2 + Math.floor(i / pageView.itemsPerPage));
+                selected = i % pageView.itemsPerPage;
+                selectedId = id;
+                selectedPage = currentPage;
+                return;
+            }
+        }
+        clearSelection();
+    }
+
     property alias currentIndex: pageView.currentIndex
     property alias currentPage: pageView.currentPage
     property alias isGestureActive: pageView.isGestureActive
@@ -198,6 +255,7 @@ Item {
         id: sharedAppModel
 
         onCountChanged: {
+            pageViewContainer.clearSelection();
             if (!pageViewContainer.initialPageSet && count > 0) {
                 Logger.info("PageView", "Model loaded with " + count + " apps. Scheduling index force.");
                 forceIndexTimer.restart();
@@ -222,8 +280,10 @@ Item {
         // App-grid pages start at index 2 → currentPage 0, 1, 2…
         property int currentPage: currentIndex - 2
         property bool isGestureActive: false
-        property int _itemsPerPage: LauncherGrid.columns(Window.width > 0 ? Window.width : Constants.screenWidth, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns) * LauncherGrid.rows(Window.height > 0 ? Window.height : Constants.screenHeight, Silica.Theme.iconSizeLauncher)
-        property int pageCount: LauncherGrid.pageCount(sharedAppModel.count, _itemsPerPage)
+        property int itemsPerPage: LauncherGrid.columns(Window.width > 0 ? Window.width : Constants.screenWidth, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns, pageViewContainer.compactLauncher) * LauncherGrid.rows(Window.height > 0 ? Window.height : Constants.screenHeight, Silica.Theme.iconSizeLauncher, pageViewContainer.compactLauncher)
+        onItemsPerPageChanged: if (pageViewContainer.selectedId)
+            Qt.callLater(pageViewContainer.reflowSelection)
+        property int pageCount: LauncherGrid.pageCount(sharedAppModel.count, itemsPerPage)
 
         anchors.fill: parent
         orientation: ListView.Horizontal
@@ -298,6 +358,11 @@ Item {
             }
         }
         onCurrentIndexChanged: {
+            if (pageViewContainer.selectedId)
+                Qt.callLater(function () {
+                    if (pageViewContainer.selectedPage !== pageView.currentPage)
+                        pageViewContainer.clearSelection();
+                });
             if (currentIndex < 2)
                 pageViewContainer.appEditing = false;
             Logger.debug("PageView", "Page changed to index: " + currentIndex + ", page: " + currentPage);
@@ -354,6 +419,7 @@ Item {
             id: appGridComponent
 
             MarathonAppGrid {
+                highlightedIndex: pageIndex === pageViewContainer.selectedPage && pageIndex === pageView.currentPage ? pageViewContainer.selected : -1
                 appModel: sharedAppModel
                 // Setup's handover plays the entrance; until then, no icons behind it.
                 entranceHeld: !SettingsManagerCpp.firstRunComplete
