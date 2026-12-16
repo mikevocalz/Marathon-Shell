@@ -44,7 +44,14 @@ git -C build-keel-source fetch --depth=1 origin "$keel_commit"
 git -C build-keel-source checkout --detach FETCH_HEAD
 [ "$(git -C build-keel-source rev-parse HEAD)" = "$keel_commit" ]
 
-# Native, unmodified Keel modules required by the product app imports.
+# Keep Keel sources and test expectations intact. On the affected Alpine
+# Qt release, use upstream's bytecode workaround for the generated modules.
+if [ "$(pkg-config --modversion Qt6Qml)" = 6.12.1 ]; then
+    echo "Qt 6.12.1: applying Keel bytecode workaround for QTBUG-152699"
+    printf '\ninclude("%s/scripts/ci/keel-qt-6.12.1.cmake")\n' "$PWD" >> build-keel-source/keel/CMakeLists.txt
+fi
+
+# Native Keel modules required by the product app imports.
 # The supported JSON Configuration backend isolates tests;
 # compositor/hardware and unrelated platform modules remain separate gates.
 cmake -S build-keel-source/keel -B build-keel -G Ninja \
