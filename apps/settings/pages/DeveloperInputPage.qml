@@ -210,7 +210,7 @@ Page {
                 objectName: "hardwareCheck"
                 text: qsTr("Hardware check")
                 description: qsTr("Get the bridge command for your computer")
-                iconSource: "image://theme/icon-m-terminal"
+                iconSource: width < 16 * Theme.fontSizeMedium ? "" : "image://theme/icon-m-terminal"
                 onClicked: pageStack.push(Qt.resolvedUrl("DeveloperRuntimePage.qml"), {
                     initialWorkflow: 5
                 })

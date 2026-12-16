@@ -68,7 +68,7 @@ Page {
                 objectName: "streamLogs"
                 text: qsTr("Stream system logs")
                 description: qsTr("Get the command for your computer")
-                iconSource: "image://theme/icon-m-terminal"
+                iconSource: width < 16 * Theme.fontSizeMedium ? "" : "image://theme/icon-m-terminal"
                 onClicked: pageStack.push(Qt.resolvedUrl("DeveloperRuntimePage.qml"), {
                     initialWorkflow: 1
                 })

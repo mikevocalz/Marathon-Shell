@@ -153,7 +153,7 @@ Page {
                         enabled: page.canConfigure
                         text: qsTr("Remote connection")
                         description: !page.canConfigure ? qsTr("SSH is unavailable on this system") : !page.remoteOn ? qsTr("Turn on SSH to connect a computer") : !page.host ? qsTr("SSH is on · Connect over USB or join a network") : page.target
-                        iconSource: "image://theme/icon-m-computer"
+                        iconSource: width < 16 * Theme.fontSizeMedium ? "" : "image://theme/icon-m-computer"
                         onClicked: if (enabled)
                             pageStack.push(Qt.resolvedUrl("DeveloperAccessPage.qml"))
                     }
@@ -236,14 +236,14 @@ Page {
                         objectName: "runtimeApps"
                         text: qsTr("Installed apps")
                         description: qsTr("Inspect permissions and manage local builds")
-                        iconSource: "image://theme/icon-m-apps"
+                        iconSource: width < 16 * Theme.fontSizeMedium ? "" : "image://theme/icon-m-apps"
                         onClicked: pageStack.push(Qt.resolvedUrl("AppManagerPage.qml"))
                     }
                     SummaryListItem {
                         objectName: "runtimeSources"
                         text: qsTr("App sources")
                         description: qsTr("Choose repositories and automatic updates")
-                        iconSource: "image://theme/icon-m-package"
+                        iconSource: width < 16 * Theme.fontSizeMedium ? "" : "image://theme/icon-m-package"
                         onClicked: pageStack.push(Qt.resolvedUrl("StorePage.qml"))
                     }
                     SectionHeader {
@@ -253,7 +253,7 @@ Page {
                         objectName: "runtimeUpdates"
                         text: qsTr("Software updates")
                         description: page.updateSummary()
-                        iconSource: "image://theme/icon-m-update"
+                        iconSource: width < 16 * Theme.fontSizeMedium ? "" : "image://theme/icon-m-update"
                         onClicked: pageStack.push(Qt.resolvedUrl("UpdatesPage.qml"))
                     }
                 }
