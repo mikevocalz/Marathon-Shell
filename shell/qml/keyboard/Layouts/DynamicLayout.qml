@@ -116,6 +116,7 @@ Item {
                     readonly property bool controls: index === dynamicLayout.rows.length
                     readonly property real stagger: index === 1 && !dynamicLayout.symbols && !dynamicLayout.address ? bank.width * 0.036 : 0
                     readonly property real keyWidth: width / keys.length
+                    readonly property real controlWidth: Math.min(keyWidth, width / (dynamicLayout.banks.split ? 5 : 10))
 
                     x: stagger
                     width: bank.width - 2 * stagger
@@ -131,10 +132,9 @@ Item {
                             required property var modelData
                             readonly property bool letter: typeof modelData !== "string"
                             readonly property bool space: text === " "
-                            readonly property real controlWidth: Math.min(line.width / line.keys.length, line.width / (dynamicLayout.banks.split ? 5 : 10))
 
                             objectName: "input_" + bank.index + "_" + text
-                            width: !line.controls ? line.keyWidth : space ? line.width - controlWidth * (line.keys.length - 1) : controlWidth
+                            width: !line.controls ? line.keyWidth : space ? line.width - line.controlWidth * (line.keys.length - 1) : line.controlWidth
                             height: line.height
                             text: letter ? modelData.char : modelData
                             displayText: space ? qsTr("space") : letter && (dynamicLayout.shifted || dynamicLayout.capsLock) ? text.toUpperCase() : text

@@ -52,7 +52,10 @@ Window {
     // surfaces and companion launcher retain their separate clip regions.
     Item {
         id: spanningPanel
-        anchors.fill: parent
+        width: parent.width
+        height: parent.height - y
+        y: window.companionPane.y
+        clip: true
         z: 1
     }
 

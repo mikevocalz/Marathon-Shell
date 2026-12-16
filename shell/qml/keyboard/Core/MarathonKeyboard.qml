@@ -13,7 +13,7 @@ Rectangle {
     property real rightEdge: 0
     property bool preferJoined: false
     readonly property var banks: FoldLayout.keyBanks(width, Constants.scaleFactor, leftEdge, rightEdge, compactKeys, preferJoined)
-    readonly property bool adaptive: currentLayout === "dynamic" || (banks.split && ["qwerty", "symbols", "email", "url"].indexOf(currentLayout) !== -1)
+    readonly property bool adaptive: currentLayout === "dynamic" || currentLayout === "symbols" || (banks.split && ["qwerty", "email", "url"].indexOf(currentLayout) !== -1)
     readonly property real usableWidth: leftEdge && !adaptive ? leftEdge : width
     readonly property real barWidth: leftEdge ? leftEdge : usableWidth
     property string currentLayout: "dynamic"
@@ -321,30 +321,52 @@ Rectangle {
         spacing: 0
 
         Item {
-            width: keyboard.barWidth
+            width: keyboard.usableWidth
             height: Math.round((keyboard.compactKeys ? 38 : 46) * Constants.scaleFactor)
 
             PredictionBar {
                 anchors.left: parent.left
-                anchors.right: changeLayout.left
+                width: Math.min(keyboard.barWidth, editingKeys.x)
                 anchors.verticalCenter: parent.verticalCenter
                 currentWord: keyboard.currentWord
                 predictions: keyboard.currentPredictions
                 onPredictionSelected: word => keyboard.acceptPrediction(word)
             }
 
-            Key {
-                id: changeLayout
+            Row {
+                id: editingKeys
 
                 anchors.right: parent.right
-                width: visible ? Math.round(56 * Constants.scaleFactor) : 0
                 height: parent.height
-                visible: keyboard.banks.optional && keyboard.currentLayout === "dynamic"
-                iconName: keyboard.banks.split ? "keyboard" : "columns"
-                Accessible.name: keyboard.banks.split ? qsTr("Join keyboard") : qsTr("Split keyboard")
-                Accessible.role: Accessible.Button
-                Accessible.onPressAction: clicked()
-                onClicked: keyboard.preferJoined = !keyboard.preferJoined
+                spacing: Math.round(4 * Constants.scaleFactor)
+
+                Repeater {
+                    model: keyboard.banks.split && keyboard.adaptive ? 2 : 0
+
+                    Key {
+                        required property int index
+
+                        width: Math.min(keyboard.banks.second / 2 - editingKeys.spacing, Math.round(54 * Constants.scaleFactor))
+                        height: editingKeys.height
+                        iconName: index ? "arrow-right" : "arrow-left"
+                        autoRepeat: true
+                        Accessible.name: index ? qsTr("Move right") : qsTr("Move left")
+                        Accessible.role: Accessible.Button
+                        Accessible.onPressAction: clicked()
+                        onClicked: inputContextInstance.sendCursorKey(index ? Qt.Key_Right : Qt.Key_Left)
+                    }
+                }
+
+                Key {
+                    width: Math.round(56 * Constants.scaleFactor)
+                    height: editingKeys.height
+                    visible: keyboard.banks.optional && keyboard.currentLayout === "dynamic"
+                    iconName: keyboard.banks.split ? "keyboard" : "columns"
+                    Accessible.name: keyboard.banks.split ? qsTr("Join keyboard") : qsTr("Split keyboard")
+                    Accessible.role: Accessible.Button
+                    Accessible.onPressAction: clicked()
+                    onClicked: keyboard.preferJoined = !keyboard.preferJoined
+                }
             }
         }
 
@@ -392,7 +414,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout;
+                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -421,7 +443,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout;
+                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -447,7 +469,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout;
+                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -473,7 +495,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout;
+                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -499,7 +521,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout;
+                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -525,7 +547,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout;
+                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -551,7 +573,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout;
+                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -582,7 +604,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout;
+                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -621,7 +643,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout;
+                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();

@@ -44,7 +44,6 @@ jobs:
           cargo fmt --manifest-path crates/Cargo.toml --all -- --check
 
           if [[ -n $(git status --porcelain) ]]; then
-            git diff -- '*.qml'
             echo "needs_formatting=true" >> $GITHUB_OUTPUT
           else
             echo "needs_formatting=false" >> $GITHUB_OUTPUT

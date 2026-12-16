@@ -33,7 +33,7 @@ Item {
     anchors.bottomMargin: Constants.navBarHeight
     z: Constants.zIndexKeyboard
     visible: shown > 0
-    clip: shown < 1 || tabletop
+    clip: shown < 1
     // The keys stay up until they have slid out.
     onShownChanged: {
         if (shown === 0 && !active && marathonKeyboardLoader.item)

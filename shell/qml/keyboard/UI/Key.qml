@@ -33,14 +33,14 @@ Rectangle {
 
     width: Math.round(60 * Constants.scaleFactor)
     height: Math.round(45 * Constants.scaleFactor)
-    // Letters without boxes, function keys on a faint
-    // rounded backdrop, the ambience highlight under a pressed key.
+    // The adaptive rows distinguish letter keys and actions. Other
+    // layouts retain their original flat letter treatment.
     color: "transparent"
 
     Rectangle {
         anchors.fill: parent
         anchors.margins: Math.round(Silica.Theme.paddingSmall / 2)
-        radius: Silica.Theme.paddingSmall
+        radius: key.keySurface ? Silica.Theme.paddingMedium : Silica.Theme.paddingSmall
         visible: key.pressed || key.isSpecial || key.keySurface !== null
         color: key.actionKey ? Silica.Theme.highlightColor : key.pressed ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : Silica.Theme.rgba(Silica.Theme.primaryColor, key.keySurface && !key.isSpecial ? 0.135 : 0.08)
         opacity: key.actionKey && key.pressed ? 0.7 : 1
@@ -55,7 +55,7 @@ Rectangle {
             objectName: "keyGlyph"
             visible: key.iconName !== ""
             name: key.iconName
-            size: Silica.Theme.iconSizeSmall
+            size: key.keySurface ? Math.min(key.width - 4, Math.round(26 * Constants.scaleFactor)) : Silica.Theme.iconSizeSmall
             color: key.faceColor
             anchors.centerIn: parent
         }
