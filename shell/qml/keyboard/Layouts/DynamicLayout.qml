@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import MarathonOS.Shell
+import "../../core/FoldLayout.js" as FoldLayout
 
 Item {
     id: dynamicLayout
@@ -9,8 +10,25 @@ Item {
     property bool shifted: false
     property bool capsLock: false
     property var layoutData: null
-    property bool rtl: dynamicLayout.layoutData ? dynamicLayout.layoutData.rtl : false
-    property bool isLoading: dynamicLayout.layoutData === null
+    property string mode: "dynamic"
+    property var fallbackRows: []
+    property var symbolRows: []
+    property bool compactKeys: false
+    property var banks: FoldLayout.keyBanks(width, Constants.scaleFactor, 0, 0, compactKeys, false)
+    readonly property bool rtl: mode === "dynamic" && !!layoutData && !!layoutData.rtl
+    readonly property bool symbols: mode === "symbols"
+    readonly property bool address: mode === "email" || mode === "url"
+    readonly property real unit: Constants.scaleFactor
+    readonly property real rowHeight: Math.round((compactKeys ? 49 : banks.split ? 59 : 53) * unit)
+    readonly property var rows: {
+        if (symbols)
+            return symbolRows;
+        if (mode === "dynamic" && layoutData && layoutData.rows.length)
+            return layoutData.rows.map(row => row.keys);
+        if (address && fallbackRows.length)
+            return [fallbackRows[0], fallbackRows[1].concat([mode === "email" ? "@" : "/"]), fallbackRows[2]];
+        return fallbackRows;
+    }
 
     signal keyClicked(string text)
     signal backspaceClicked
@@ -21,182 +39,133 @@ Item {
     signal dismissClicked
     signal languageSwitchClicked
 
-    implicitHeight: layoutColumn.implicitHeight
+    implicitHeight: (rows.length + 1) * rowHeight + Math.round(8 * unit)
     Component.onCompleted: {
         if (LanguageManager.currentLayout)
-            dynamicLayout.layoutData = JSON.parse(LanguageManager.currentLayout);
+            layoutData = JSON.parse(LanguageManager.currentLayout);
     }
 
-    Column {
-        id: layoutColumn
+    function keysFor(rowIndex, trailing) {
+        const split = banks.split;
+        if (rowIndex === rows.length) {
+            const start = symbols ? ["ABC", ","] : address ? ["123", mode === "email" ? "_" : ":", "-"] : ["123", "emoji", ","];
+            const end = address ? [".com", mode === "email" ? ".net" : "www.", ".", "enter"] : [".", "dismiss", "enter"];
+            if (!split)
+                return start.concat([" "], end);
+            return trailing ? [" "].concat(end) : start.concat([" "]);
+        }
+        const row = FoldLayout.thumbRow(rows[rowIndex], split, trailing);
+        if (rowIndex !== rows.length - 1)
+            return row;
+        const first = symbols ? ["="] : ["shift"];
+        return (trailing ? [] : first).concat(row, !split || trailing ? ["backspace"] : []);
+    }
 
-        width: parent.width
-        spacing: 0
+    function press(value, label) {
+        switch (value) {
+        case "shift":
+            shiftClicked();
+            break;
+        case "backspace":
+            backspaceClicked();
+            break;
+        case "enter":
+            enterClicked();
+            break;
+        case " ":
+            spaceClicked();
+            break;
+        case "dismiss":
+            dismissClicked();
+            break;
+        case "123":
+            layoutSwitchClicked("symbols");
+            break;
+        case "ABC":
+            layoutSwitchClicked("dynamic");
+            break;
+        case "emoji":
+            layoutSwitchClicked("emoji");
+            break;
+        default:
+            keyClicked(label);
+        }
+    }
 
-        Repeater {
-            id: rowRepeater
+    Repeater {
+        model: dynamicLayout.banks.split ? 2 : 1
 
-            model: dynamicLayout.layoutData ? dynamicLayout.layoutData.rows : []
+        delegate: Column {
+            id: bank
 
-            delegate: Column {
-                id: rowDelegate
+            required property int index
+            readonly property bool trailing: dynamicLayout.banks.split && (dynamicLayout.rtl ? index === 0 : index === 1)
+            readonly property real inset: Math.round(5 * dynamicLayout.unit)
 
-                required property var modelData
-                required property int index
+            x: index ? dynamicLayout.width - width - inset : inset
+            width: Math.max(0, (index ? dynamicLayout.banks.second : dynamicLayout.banks.first) - 2 * inset)
 
-                width: layoutColumn.width
-                spacing: 0
+            Repeater {
+                model: dynamicLayout.rows.length + 1
 
-                Row {
-                    id: keyRow
+                delegate: Row {
+                    id: line
 
-                    property var rowData: rowDelegate.modelData
-                    property bool isLastRow: rowDelegate.index === (dynamicLayout.layoutData.rows.length - 1)
-                    property int charKeyCount: keyRow.rowData.keys.length
-                    property real sideKeyWidth: isLastRow ? Math.floor(keyRow.width * 0.15) : 0
-                    property real totalSideWidth: sideKeyWidth * 2
-                    property int gapCount: isLastRow ? (charKeyCount + 1) : (charKeyCount - 1)
-                    property real totalSpacing: keyRow.spacing * gapCount
-                    property real availableForChars: keyRow.width - (isLastRow ? totalSideWidth : 0) - totalSpacing
-                    property real keyWidth: availableForChars / charKeyCount
+                    required property int index
+                    readonly property var keys: dynamicLayout.keysFor(index, bank.trailing)
+                    readonly property bool controls: index === dynamicLayout.rows.length
+                    readonly property real stagger: index === 1 && !dynamicLayout.symbols && !dynamicLayout.address ? bank.width * 0.036 : 0
+                    readonly property real keyWidth: width / keys.length
 
-                    width: parent.width
-                    spacing: Math.round(1 * Constants.scaleFactor)
+                    x: stagger
+                    width: bank.width - 2 * stagger
+                    height: dynamicLayout.rowHeight
                     layoutDirection: dynamicLayout.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
-                    Key {
-                        visible: keyRow.isLastRow
-                        width: keyRow.sideKeyWidth
-                        text: "shift"  // i18n: not user-facing
-                        iconName: dynamicLayout.capsLock ? "caret-double-up" : "chevron-up"
-                        isSpecial: true
-                        highlighted: dynamicLayout.shifted || dynamicLayout.capsLock
-                        onClicked: {
-                            dynamicLayout.shiftClicked();
-                        }
-                    }
-
                     Repeater {
-                        model: keyRow.rowData.keys
+                        model: line.keys
 
                         delegate: Key {
-                            id: keyDelegate
+                            id: tile
 
                             required property var modelData
+                            readonly property bool letter: typeof modelData !== "string"
+                            readonly property bool space: text === " "
+                            readonly property real controlWidth: Math.min(line.width / line.keys.length, line.width / (dynamicLayout.banks.split ? 5 : 10))
 
-                            width: keyRow.keyWidth
-                            text: keyDelegate.modelData.char
-                            displayText: dynamicLayout.shifted || dynamicLayout.capsLock ? keyDelegate.modelData.char.toUpperCase() : keyDelegate.modelData.char
-                            alternateChars: keyDelegate.modelData.alts
-                            onClicked: {
-                                dynamicLayout.keyClicked(keyDelegate.displayText);
+                            objectName: "input_" + bank.index + "_" + text
+                            width: !line.controls ? line.keyWidth : space ? line.width - controlWidth * (line.keys.length - 1) : controlWidth
+                            height: line.height
+                            text: letter ? modelData.char : modelData
+                            displayText: space ? qsTr("space") : letter && (dynamicLayout.shifted || dynamicLayout.capsLock) ? text.toUpperCase() : text
+                            alternateChars: letter ? modelData.alts : []
+                            keySurface: bank
+                            iconName: {
+                                switch (text) {
+                                case "shift":
+                                    return dynamicLayout.capsLock ? "caret-double-up" : "chevron-up";
+                                case "backspace":
+                                    return "delete";
+                                case "emoji":
+                                    return "smiley";
+                                case "dismiss":
+                                    return "chevron-down";
+                                case "enter":
+                                    return "corner-down-left";
+                                default:
+                                    return "";
+                                }
                             }
-                            onAlternateSelected: function (character) {
-                                dynamicLayout.keyClicked(character);
-                            }
+                            highlighted: text === "shift" && (dynamicLayout.shifted || dynamicLayout.capsLock)
+                            isSpecial: iconName !== "" || line.controls
+                            autoRepeat: text === "backspace"
+                            consumesHold: autoRepeat || text === "emoji"
+                            onClicked: dynamicLayout.press(text, displayText)
+                            onPressAndHold: if (text === "emoji")
+                                dynamicLayout.languageSwitchClicked()
+                            onAlternateSelected: character => dynamicLayout.keyClicked(character)
                         }
                     }
-
-                    Key {
-                        id: backspaceKey
-
-                        visible: keyRow.isLastRow
-                        width: keyRow.sideKeyWidth
-                        text: "backspace"  // i18n: not user-facing
-                        iconName: "delete"
-                        autoRepeat: true
-                        isSpecial: true
-                        onClicked: {
-                            dynamicLayout.backspaceClicked();
-                        }
-                    }
-                }
-
-                Rectangle {
-                    width: parent.width
-                    height: 2
-                    color: MColors.textSecondary
-                    visible: rowDelegate.index < (dynamicLayout.layoutData.rows.length - 1)
-                }
-            }
-        }
-
-        Rectangle {
-            width: parent.width
-            height: Math.round(2 * Constants.scaleFactor)
-            color: MColors.textSecondary
-        }
-
-        Row {
-            id: row4
-
-            property real availableWidth: row4.width - row4.spacing * 5
-
-            width: parent.width
-            spacing: Math.round(1 * Constants.scaleFactor)
-            layoutDirection: dynamicLayout.rtl ? Qt.RightToLeft : Qt.LeftToRight
-
-            Key {
-                width: row4.availableWidth * 0.12
-                text: "123"
-                displayText: "123"
-                isSpecial: true
-                onClicked: {
-                    dynamicLayout.layoutSwitchClicked("symbols");
-                }
-            }
-
-            Key {
-                width: row4.availableWidth * 0.08
-                text: "emoji"  // i18n: not user-facing
-                iconName: "smiley"
-                isSpecial: true
-                consumesHold: true
-                onClicked: {
-                    dynamicLayout.layoutSwitchClicked("emoji");
-                }
-                onPressAndHold: {
-                    dynamicLayout.languageSwitchClicked();
-                }
-            }
-
-            Key {
-                width: row4.availableWidth * 0.5
-                text: " "
-                //: space bar key label
-                displayText: qsTr("space")
-                isSpecial: true
-                onClicked: {
-                    dynamicLayout.spaceClicked();
-                }
-            }
-
-            Key {
-                width: row4.availableWidth * 0.08
-                text: "dismiss"  // i18n: not user-facing
-                iconName: "chevron-down"
-                isSpecial: true
-                onClicked: {
-                    dynamicLayout.dismissClicked();
-                }
-            }
-
-            Key {
-                width: row4.availableWidth * 0.08
-                text: "."
-                displayText: "."
-                onClicked: {
-                    dynamicLayout.keyClicked(".");
-                }
-            }
-
-            Key {
-                width: row4.availableWidth * 0.14
-                text: "enter"  // i18n: not user-facing
-                iconName: "corner-down-left"
-                isSpecial: true
-                onClicked: {
-                    dynamicLayout.enterClicked();
                 }
             }
         }

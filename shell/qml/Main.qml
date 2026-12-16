@@ -9,14 +9,15 @@ Window {
     id: window
 
     readonly property bool compact: typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact
+    readonly property bool rabbit: typeof DeviceProfile !== "undefined" && !!DeviceProfile.rabbitR1
     readonly property bool panel: ["eglfs", "linuxfb", "hwcomposer", "qnx"].indexOf(Qt.platform.pluginName) >= 0
     readonly property bool tabletPreview: Qt.application.arguments.indexOf("--tablet-preview") >= 0
     readonly property bool foldPreview: Qt.application.arguments.indexOf("--fold-preview") >= 0
     property string posture: "book"
     property int hingeGap: 0
 
-    width: panel ? Screen.width : tabletPreview ? 1280 : foldPreview ? 884 : compact ? 640 : 390
-    height: panel ? Screen.height : tabletPreview ? 800 : compact ? 480 : 844
+    width: panel ? Screen.width : tabletPreview ? 1280 : foldPreview ? 884 : rabbit ? 480 : compact ? 640 : 390
+    height: panel ? Screen.height : tabletPreview ? 800 : rabbit ? 640 : compact ? 480 : 844
     Component.onCompleted: if (compact && Qt.platform.pluginName === "wayland" && Qt.application.arguments.indexOf("--rabbit-nested") >= 0)
         showFullScreen()
     visible: true
@@ -35,12 +36,24 @@ Window {
     // Reflow the same shell. Never re-create a focused app during a fold.
     MarathonShell {
         id: shell
-        x: window.primaryPane.x
-        y: window.primaryPane.y
-        width: window.primaryPane.width
-        height: window.primaryPane.height
+        readonly property bool typingTurn: FoldLayout.rotateForTyping(window.rabbit && !window.layoutInfo.split, keyboardOpen, window.width, window.height)
+        x: window.primaryPane.x + (window.primaryPane.width - width) / 2
+        y: window.primaryPane.y + (window.primaryPane.height - height) / 2
+        width: typingTurn ? window.primaryPane.height : window.primaryPane.width
+        height: typingTurn ? window.primaryPane.width : window.primaryPane.height
+        rotation: typingTurn ? -90 : 0
+        keyboardStage: window.layoutInfo.split && window.companionPane.width > 0 && window.companionPane.height > 0 ? spanningPanel : null
+        keyboardPane: window.companionPane
         clip: window.layoutInfo.split
         focus: true
+    }
+
+    // Only the input panel may leave the primary pane. The shell, client
+    // surfaces and companion launcher retain their separate clip regions.
+    Item {
+        id: spanningPanel
+        anchors.fill: parent
+        z: 1
     }
 
     Loader {

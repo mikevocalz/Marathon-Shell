@@ -7,6 +7,9 @@ import Sailfish.Silica 1.0 as Silica
 Rectangle {
     id: key
 
+    property Item keySurface
+    readonly property bool actionKey: keySurface !== null && text === "enter"
+    readonly property color faceColor: actionKey ? MColors.textOnAccent : pressed || highlighted ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
     property string text: ""
     property string displayText: text
     property string alternateText: ""
@@ -38,8 +41,9 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: Math.round(Silica.Theme.paddingSmall / 2)
         radius: Silica.Theme.paddingSmall
-        visible: key.pressed || key.isSpecial
-        color: key.pressed ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : Silica.Theme.rgba(Silica.Theme.primaryColor, 0.08)
+        visible: key.pressed || key.isSpecial || key.keySurface !== null
+        color: key.actionKey ? Silica.Theme.highlightColor : key.pressed ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : Silica.Theme.rgba(Silica.Theme.primaryColor, key.keySurface && !key.isSpecial ? 0.135 : 0.08)
+        opacity: key.actionKey && key.pressed ? 0.7 : 1
     }
 
     Item {
@@ -52,7 +56,7 @@ Rectangle {
             visible: key.iconName !== ""
             name: key.iconName
             size: Silica.Theme.iconSizeSmall
-            color: key.pressed || key.highlighted ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
+            color: key.faceColor
             anchors.centerIn: parent
         }
 
@@ -61,9 +65,12 @@ Rectangle {
 
             visible: key.iconName === ""
             text: key.displayText
-            color: key.pressed || key.highlighted ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
+            color: key.faceColor
             font.family: Silica.Theme.fontFamily
             font.pixelSize: key.isSpecial ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeLarge
+            width: Math.max(1, key.width - 4)
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 10
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             anchors.centerIn: parent
@@ -87,7 +94,7 @@ Rectangle {
         visible: key.pressed && !key.isSpecial && !key.showingAlternates
         width: Math.round(70 * Constants.scaleFactor)
         height: Math.round(80 * Constants.scaleFactor)
-        x: (parent.width - width) / 2
+        x: key.keySurface ? Math.max(-alternatePopup.keyGlobalX, Math.min((parent.width - width) / 2, alternatePopup.screenWidth - alternatePopup.keyGlobalX - width)) : (parent.width - width) / 2
         y: -height - Math.round(10 * Constants.scaleFactor)
         z: 1000
         radius: Silica.Theme.paddingMedium
@@ -106,9 +113,10 @@ Rectangle {
         id: alternatePopup
 
         readonly property real padding: Math.round(Silica.Theme.paddingSmall / 2)
-        property real popupWidth: key.alternateChars.length * key.width + 2 * padding
-        property real keyGlobalX: key.mapToItem(null, 0, 0).x
-        property real screenWidth: Constants.screenWidth
+        readonly property real cellWidth: Math.min(key.width, Math.max(1, screenWidth - 2 * padding) / Math.max(1, key.alternateChars.length))
+        property real popupWidth: key.alternateChars.length * cellWidth + 2 * padding
+        property real keyGlobalX: key.pressed ? key.mapToItem(key.keySurface, 0, 0).x : 0
+        property real screenWidth: key.keySurface ? key.keySurface.width : Constants.screenWidth
 
         active: key.showingAlternates && key.alternateChars.length > 0
         z: 2000
@@ -146,7 +154,7 @@ Rectangle {
                         readonly property bool selected: index === key.selectedAlternate
 
                         objectName: "alternate_" + index
-                        width: key.width
+                        width: alternatePopup.cellWidth
                         height: key.height
                         radius: Silica.Theme.paddingSmall
                         color: selected ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : "transparent"
@@ -187,7 +195,7 @@ Rectangle {
                 return;
             if (key.selectedAlternate < 0 && Math.hypot(mouse.x - holdPoint.x, mouse.y - holdPoint.y) < Silica.Theme.startDragDistance)
                 return;
-            var i = Math.floor((mouse.x - alternatePopup.x - alternatePopup.padding) / key.width);
+            var i = Math.floor((mouse.x - alternatePopup.x - alternatePopup.padding) / alternatePopup.cellWidth);
             key.selectedAlternate = Math.max(0, Math.min(key.alternateChars.length - 1, i));
         }
         onReleased: function (mouse) {

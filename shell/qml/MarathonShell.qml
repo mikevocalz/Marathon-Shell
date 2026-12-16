@@ -9,6 +9,10 @@ import Sailfish.Silica 1.0 as Silica
 Item {
     id: shell
 
+    property Item keyboardStage
+    property rect keyboardPane
+    readonly property bool keyboardOpen: virtualKeyboard.active && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !showPinScreen
+
     readonly property bool allowCompanion: SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !showPinScreen && (state === "home" || state === "app") && !inputGate.overlayActive && !pageView.appEditing && !pageView.hubOverlayOpen && !UIStore.settingsOpen
 
     Comp.WheelNavigation {
@@ -2667,9 +2671,11 @@ Item {
     VirtualKeyboard {
         id: virtualKeyboard
 
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        parent: shell.keyboardOpen && shell.keyboardStage ? shell.keyboardStage : shell
+        pane: parent === shell.keyboardStage ? shell.keyboardPane : Qt.rect(0, 0, 0, 0)
+        primaryWidth: shell.width
+        rabbit: typeof DeviceProfile !== "undefined" && !!DeviceProfile.rabbitR1
+        wheelEnabled: rabbit && shell.keyboardOpen && !PermissionManager.promptActive && !powerMenu.showing && !AlarmManagerCpp.hasActiveAlarm
 
         // The keyboard sits above the lock screen: put it away on locking.
         Connections {
@@ -2854,7 +2860,7 @@ Item {
         id: keyboardDismissArea
 
         anchors.fill: parent
-        anchors.bottomMargin: virtualKeyboard.height
+        anchors.bottomMargin: virtualKeyboard.tabletop ? 0 : virtualKeyboard.height
         z: Constants.zIndexKeyboard - 1
         visible: virtualKeyboard.active
         enabled: virtualKeyboard.active

@@ -77,3 +77,35 @@ function simulate(width, height, posture, gap) {
                          : {left:0, right:width, top:start, bottom:end}
     }));
 }
+
+// Turn the scene against the clockwise turn of a portrait R1. A compositor
+// which already supplies a landscape surface owns its own transform.
+function rotateForTyping(rabbit, active, width, height) {
+    return rabbit && active && width < height;
+}
+
+// Widths are logical Qt pixels. A separating fold overrides the user's
+// preference. On glass, keep both groups in thumb reach even on large slates.
+function keyBanks(width, scale, leftEdge, rightEdge, compact, joined) {
+    const book = leftEdge > 0 && rightEdge >= leftEdge && rightEdge < width;
+    const optional = !book && !compact && width >= 680 * scale;
+    if (!book && (!optional || joined))
+        return { split:false, optional:optional, first:width, second:0 };
+    const gap = Math.max(32 * scale, Math.round(width * 0.12));
+    const reach = Math.min(424 * scale, Math.floor((width - gap) / 2));
+    const pad = Math.round(10 * scale);
+    return {
+        split:true, optional:optional,
+        first:book ? Math.max(1, Math.min(424 * scale, leftEdge - pad)) : reach,
+        second:book ? Math.max(1, Math.min(424 * scale, width - rightEdge - pad)) : reach
+    };
+}
+
+// Share the middle letter of an odd row (G and V on English QWERTY).
+// Maintain the original order for other alphabets, including RTL layouts.
+function thumbRow(row, split, trailing) {
+    if (!split)
+        return row;
+    const middle = row.length / 2;
+    return trailing ? row.slice(Math.floor(middle)) : row.slice(0, Math.ceil(middle));
+}
