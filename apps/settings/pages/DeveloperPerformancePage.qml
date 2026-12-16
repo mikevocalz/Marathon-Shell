@@ -12,17 +12,18 @@ Page {
     property bool paused: false
     readonly property bool measuring: !paused && visible && status === PageStatus.Active && Qt.application.state === Qt.ApplicationActive
     property var sample: ({})
+    property var cpuHistory: []
     property real cpu: -1
     property real fps: -1
     property real intervalMs: -1
     // Mutating the counter inside this object does not invalidate QML bindings
     // on every swap. The monitor must not continuously force its own frames.
     property var frames: ({
-        start: 0,
-        count: 0,
-        first: 0,
-        last: 0
-    })
+            start: 0,
+            count: 0,
+            first: 0,
+            last: 0
+        })
     readonly property string unavailable: qsTr("Unavailable")
 
     function memory(kib) {
@@ -33,6 +34,7 @@ Page {
         const total = next.ticks - sample.ticks;
         const idle = next.idle - sample.idle;
         cpu = total > 0 && idle >= 0 && idle <= total ? 100 * (total - idle) / total : -1;
+        cpuHistory = cpu < 0 ? [] : cpuHistory.slice(-29).concat(cpu);
         sample = next;
     }
 
@@ -57,6 +59,7 @@ Page {
             frames.count = 0;
             sample = {};
             cpu = -1;
+            cpuHistory = [];
             fps = -1;
             intervalMs = -1;
             Qt.callLater(page.beginSampling);
@@ -141,6 +144,37 @@ Page {
                 objectName: "cpuLoad"
                 label: qsTr("CPU")
                 value: page.cpu >= 0 ? qsTr("%1%").arg(Math.round(page.cpu)) : page.sample.ticks !== undefined ? qsTr("Measuring…") : page.unavailable
+            }
+            Row {
+                id: history
+
+                visible: page.cpuHistory.length > 0
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                height: Theme.itemSizeSmall
+                spacing: Theme.paddingSmall / 2
+                Accessible.role: Accessible.Graphic
+                Accessible.name: qsTr("CPU usage, last %n sample(s)", "", page.cpuHistory.length)
+
+                Repeater {
+                    model: 30
+
+                    Item {
+                        required property int index
+                        readonly property real load: page.cpuHistory[page.cpuHistory.length - 30 + index] ?? -1
+
+                        width: (history.width - history.spacing * 29) / 30
+                        height: history.height
+                        Rectangle {
+                            anchors.bottom: parent.bottom
+                            width: parent.width
+                            height: Math.max(Theme.paddingSmall / 2, parent.height * parent.load / 100)
+                            radius: width / 2
+                            color: parent.load < 0 ? Theme.secondaryColor : Theme.highlightColor
+                            opacity: parent.load < 0 ? Theme.opacityLow : 1
+                        }
+                    }
+                }
             }
             DetailItem {
                 objectName: "gpuLoad"

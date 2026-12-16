@@ -40,7 +40,6 @@ jobs:
               fi
             done
 
-          git diff -- apps/settings
           echo "=== Checking Rust formatting ==="
           cargo fmt --manifest-path crates/Cargo.toml --all -- --check
 

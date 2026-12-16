@@ -190,7 +190,7 @@ Page {
                 text: qsTr("Camera")
             }
             Hint {
-                text: qsTr("Check the live preview in Camera. Settings cannot test the rotation motor on this build.")
+                text: qsTr("Open Camera to check the preview. The hardware check can detect the rotation driver without moving the camera.")
             }
             Item {
                 width: parent.width
@@ -205,6 +205,15 @@ Page {
                     if (Navigation.launchApp("camera") === false)
                         Notices.show(qsTr("Could not open Camera"));
                 }
+            }
+            SummaryListItem {
+                objectName: "hardwareCheck"
+                text: qsTr("Hardware check")
+                description: qsTr("Get the bridge command for your computer")
+                iconSource: "image://theme/icon-m-terminal"
+                onClicked: pageStack.push(Qt.resolvedUrl("DeveloperRuntimePage.qml"), {
+                    initialWorkflow: 5
+                })
             }
         }
 

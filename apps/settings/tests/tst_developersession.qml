@@ -94,7 +94,15 @@ TestCase {
         compare(page.cpu, 25);
         compare(findChild(page, "gpuLoad").value, "0%");
         compare(findChild(page, "memoryLoad").value, 0.25);
+        for (let i = 3; i <= 35; ++i)
+            page.updateCounters({
+                ticks: 100 * i,
+                idle: 105
+            });
+        compare(page.cpuHistory.length, 30);
+        compare(page.cpuHistory[29], 100);
         page.updateCounters({});
+        compare(page.cpuHistory.length, 0);
         compare(page.cpu, -1);
         compare(findChild(page, "gpuLoad").value, "Unavailable");
         verify(!findChild(page, "memoryLoad").visible);
