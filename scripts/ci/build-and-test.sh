@@ -30,6 +30,10 @@ unset KEEL_QML
 export QT_QPA_PLATFORM=offscreen
 export MARATHON_TEST_STRICT=1
 cargo fmt --manifest-path crates/Cargo.toml --all -- --check
+# Verify the portable compact input target without Keel or Linux shell services.
+cmake -S devices/rabbit/r1 -B build-compact -G Ninja -DBUILD_TESTING=ON
+cmake --build build-compact
+ctest --test-dir build-compact --no-tests=error --output-on-failure
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DMARATHON_REQUIRE_QMLLINT=ON
 cmake --build build
 ctest --test-dir build --output-on-failure

@@ -207,7 +207,8 @@ Item {
         readonly property real gap: Silica.Theme.paddingMedium
         readonly property real bannerHeight: Silica.Theme.iconSizeSmall + 2 * Silica.Theme.paddingSmall
         readonly property int columns: OverviewGrid.columns(width, Constants.scaleFactor)
-        readonly property int rowsPerPage: 2
+        readonly property int rowsPerPage: typeof DeviceProfile !== "undefined" && DeviceProfile.compact && height < 360 * Constants.scaleFactor ? 1 : 2
+        onRowsPerPageChanged: Qt.callLater(realignPage)
         readonly property int itemsPerPage: OverviewGrid.itemsPerPage(columns, rowsPerPage)
         readonly property int rows: Math.ceil(count / columns)
         readonly property int pages: OverviewGrid.pageCount(count, columns, rowsPerPage)

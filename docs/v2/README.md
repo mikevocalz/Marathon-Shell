@@ -8,6 +8,10 @@ Build a native MarathonOS that feels like BB10 and Sailfish had a baby: communic
 
 The product should make it unusually easy to read, reply, capture, search and resume. A beautiful demonstrator is not a qualified daily-driver release.
 
+## Small handhelds
+
+[Compact and Rabbit R1 profiles](../../devices/rabbit/r1/BRINGUP.md) cover the native v2 shell, Linux simulator, and standalone Qt input probe. Physical R1 and QNX bring-up remain unverified.
+
 ## Plan index
 
 - [Modernization programme](MODERNIZATION_PLAN.md): features, architecture, dependencies, delivery phases and release gates.

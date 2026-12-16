@@ -12,6 +12,10 @@ Item {
     id: bottomBar
 
     property int currentPage: 0
+    readonly property bool compact: typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact
+    // Leave both dock buttons accessible even with a single row of apps.
+    readonly property int indicatorCount: compact ? Math.min(totalPages, width < 420 ? 3 : 5) : totalPages
+    readonly property int firstIndicator: Math.max(0, Math.min(totalPages - indicatorCount, currentPage - Math.floor(indicatorCount / 2)))
     property int totalPages: 1
     property bool showNotifications: currentPage >= 0
     property bool showPageIndicators: true
@@ -123,7 +127,7 @@ Item {
         objectName: "pageIndicatorRow"
         anchors.horizontalCenter: parent.horizontalCenter
         y: bottomBar.rowCenter - height / 2
-        spacing: Silica.Theme.paddingLarge
+        spacing: bottomBar.compact ? Silica.Theme.paddingSmall : Silica.Theme.paddingLarge
         z: 1
         visible: bottomBar.showPageIndicators
 
@@ -148,13 +152,14 @@ Item {
         Repeater {
             id: appGridIndicators
 
-            model: bottomBar.totalPages
+            model: bottomBar.indicatorCount
 
             Rectangle {
                 id: pageIndicator
 
                 required property int index
-                readonly property bool active: index === bottomBar.currentPage
+                readonly property int page: bottomBar.firstIndicator + index
+                readonly property bool active: page === bottomBar.currentPage
 
                 anchors.verticalCenter: parent.verticalCenter
                 width: active ? Silica.Theme.paddingLarge * 2 : Silica.Theme.paddingLarge
@@ -163,7 +168,7 @@ Item {
                 color: active ? indicatorTone.accent : indicatorTone.secondary
 
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Page %1").arg(index + 1)
+                Accessible.name: qsTr("Page %1").arg(page + 1)
 
                 Behavior on width {
                     NumberAnimation {
@@ -185,7 +190,7 @@ Item {
         function pageAt(x) {
             const items = [[hubIndicator, -2], [framesIndicator, -1]];
             for (let i = 0; i < appGridIndicators.count; i++)
-                items.push([appGridIndicators.itemAt(i), i]);
+                items.push([appGridIndicators.itemAt(i), bottomBar.firstIndicator + i]);
             let best = -999;
             let bestDistance = Infinity;
             for (const [item, page] of items) {
