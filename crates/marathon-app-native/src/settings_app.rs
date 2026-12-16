@@ -285,6 +285,13 @@ pub mod qobject {
             pin: &QString,
             password: &QString,
         ) -> QString;
+        #[qsignal]
+        #[cxx_name = "performanceSampled"]
+        fn performance_sampled(self: Pin<&mut Self>, sample: &QMap_QString_QVariant);
+        #[qinvokable]
+        #[cxx_name = "samplePerformance"]
+        fn sample_performance(self: Pin<&mut SettingsController>);
+
         /// Where a computer reaches this phone over SSH: `{kind, address}`
         /// with kind "usb", "wifi" or "ethernet".
         #[qinvokable]
@@ -865,6 +872,7 @@ const BLUETOOTH: Service = Service::shell("Bluetooth");
 
 #[allow(clippy::struct_excessive_bools, reason = "dialog state properties")]
 pub struct SettingsControllerRust {
+    sampling: bool,
     notification_apps: QList<QVariant>,
     notification_apps_revision: i32,
     app_notif_map: HashMap<String, bool>,
@@ -991,6 +999,7 @@ impl Default for SettingsControllerRust {
             .unwrap_or_else(|| std::env::consts::ARCH.to_owned());
         let app_notif_map = HashMap::new();
         Self {
+            sampling: false,
             notification_apps: build_notification_apps(&app_notif_map),
             notification_apps_revision: 0,
             app_notif_map,
@@ -1383,6 +1392,26 @@ impl SettingsController {
         } else {
             QString::default()
         }
+    }
+
+    fn sample_performance(mut self: Pin<&mut Self>) {
+        if self.sampling {
+            return;
+        }
+        self.as_mut().rust_mut().sampling = true;
+        let qt = self.qt_thread();
+        io::spawn(async move {
+            let fields = blocking::unblock(crate::performance::sample).await;
+            qt.queue(move |mut obj| {
+                obj.as_mut().rust_mut().sampling = false;
+                let mut sample = QMap::<QMapPair_QString_QVariant>::default();
+                for (key, value) in fields {
+                    sample.insert(q(key), QVariant::from(&value));
+                }
+                obj.performance_sampled(&sample);
+            })
+            .ok();
+        });
     }
 
     fn remote_addresses(&self) -> QList<QVariant> {

@@ -25,6 +25,12 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATES = Path(__file__).with_name("capture_templates")
 SCENES = {
+    "settings": [
+        ("developer-r1-640x480", 640, 480, "R1 landscape with remote access disabled"),
+        ("developer-phone-320x640", 320, 640, "Narrow phone"),
+        ("developer-tablet-1280x800", 1280, 800, "Wide settings layout"),
+        ("developer-input-640x480", 640, 480, "Touch and wheel diagnostics"),
+    ],
     "email": [
         ("mail-inbox-320x640", 320, 640, "Inbox with long sender, preview and account context"),
         ("mail-source-720x720", 720, 720, "Keyboard-opened source message, with a duplicate-name decoy"),
@@ -187,6 +193,7 @@ def source_inputs(apps):
                       "git_tree": git_output("rev-parse", f"HEAD:{directory}")})
     files = [Path(__file__), ROOT / "packaging/packages/keel-silica/APKBUILD"]
     selected = {
+        "settings": ["SettingsApp.qml", "pages/DeveloperPage.qml", "pages/DeveloperInputPage.qml"],
         "email": ["EmailApp.qml", "pages/InboxPage.qml", "pages/MailMessagePage.qml"],
         "phone": ["PhoneApp.qml", "pages/IncomingCallPage.qml", "pages/PeopleTab.qml"],
         "notes": ["NotesApp.qml", "pages/NotesWorkspace.qml", "pages/TasksPage.qml", "pages/NoteEditorPage.qml"],
@@ -214,7 +221,7 @@ def review_report(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path,
-                        help="directory for eight PNGs plus provenance and native runtime evidence")
+                        help="directory for PNGs plus provenance and native runtime evidence")
     parser.add_argument("--runner", default=os.environ.get("QMLTESTRUNNER", "qmltestrunner"))
     parser.add_argument("--keel-qml", default=os.environ.get("KEEL_QML"), type=Path)
     parser.add_argument("--icons", default=os.environ.get("KEEL_THEME_ICON_DIRS"),

@@ -1,0 +1,34 @@
+import QtQuick
+import QtQuick.Window
+import QtTest
+import Sailfish.Silica 1.0
+import Marathon.Silica 1.0
+import Marathon.Platform 1.0
+import "@REPO@/apps/settings"
+
+TestCase {
+    id: testCase
+    name: "NativeReviewSettings"
+    when: windowShown
+    visible: true
+    width: 320
+    height: 640
+
+    Component { id: appComponent; SettingsApp {} }
+@HELPERS@
+
+    function test_capture() {
+        Security.reset();
+        Security.remoteConnection = "off";
+        const app = createTemporaryObject(appComponent, testCase, { width: 640, height: 480 });
+        verify(app);
+        tryVerify(() => app.pageStack.currentPage !== null && !app.pageStack.busy);
+        verify(app.openPage("developer", PageStackAction.Immediate));
+        capture(app, "developer-r1-640x480", 640, 480);
+        capture(app, "developer-phone-320x640", 320, 640);
+        capture(app, "developer-tablet-1280x800", 1280, 800);
+        findChild(app.pageStack.currentPage, "developerInput").clicked(null);
+        tryVerify(() => app.pageStack.currentPage.objectName === "developerInputPage");
+        capture(app, "developer-input-640x480", 640, 480);
+    }
+}

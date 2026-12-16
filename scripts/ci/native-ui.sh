@@ -22,6 +22,7 @@ if [ "${1:-}" != --build ]; then
         *) echo "Production Sail Sans font alias is unavailable" >&2; exit 1 ;;
     esac
     adduser -D ci
+    if [ -d /native-review ]; then chown ci:ci /native-review; fi
     cp -a /src /home/ci/src
     chown -R ci:ci /home/ci/src
     exec su ci -c 'cd /home/ci/src && exec sh scripts/ci/native-ui.sh --build'
@@ -104,6 +105,9 @@ cmake -S tests/native-ui/icons -B build-native-icons -G Ninja \
 cmake --install build-native-icons > build-native-icons-install.log
 export KEEL_THEME_PIXEL_RATIO=1
 export KEEL_THEME_ICON_DIRS="$PWD/build-native-icons-root/share/themes/sailfish-default/silica/z1.0/icons-monochrome"
+if [ -d /native-review ]; then
+    dbus-run-session -- python3 tools/native-ui-consistency/capture_native.py --app settings --output /native-review
+fi
 # Compile the exact production Rust capture transport with its checked-in
 # lock. This small client needs no compositor or platform-native build.
 cargo build --manifest-path tests/native-ui/notes-wire/Cargo.toml --locked \
