@@ -43,6 +43,11 @@ Rectangle {
     signal layoutChanged(string layout)
     signal dismissRequested
 
+    function switchLayout(layout) {
+        // ABC should restore the focused field's language or address layout.
+        currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
+    }
+
     function handleKeyPress(text) {
         var movedSpace = keyboard.autoSpaced && keyboard.weakSpacePunctuation.indexOf(text) !== -1 && inputContextInstance.replaceTextBeforeCursor(" ", text + " ");
         keyboard.autoSpaced = false;
@@ -414,7 +419,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
+                    keyboard.switchLayout(layout);
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -443,7 +448,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
+                    keyboard.switchLayout(layout);
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -469,7 +474,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
+                    keyboard.switchLayout(layout);
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -495,7 +500,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
+                    keyboard.switchLayout(layout);
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -521,7 +526,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
+                    keyboard.switchLayout(layout);
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -547,7 +552,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
+                    keyboard.switchLayout(layout);
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -573,7 +578,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
+                    keyboard.switchLayout(layout);
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -604,7 +609,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
+                    keyboard.switchLayout(layout);
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();
@@ -643,7 +648,7 @@ Rectangle {
                     keyboard.handleSpace();
                 }
                 onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout === "qwerty" || layout === "dynamic" ? inputContextInstance.recommendedLayout : layout;
+                    keyboard.switchLayout(layout);
                 }
                 onDismissClicked: {
                     keyboard.dismissRequested();

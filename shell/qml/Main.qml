@@ -31,6 +31,7 @@ Window {
     }
     readonly property var layoutInfo: foldPreview ? FoldLayout.simulate(width, height, posture, hingeGap) : FoldLayout.resolve(width, height, feature.value)
     readonly property rect primaryPane: layoutInfo.primary
+    readonly property rect typingPane: shell.typingTurn ? Qt.rect(0, 0, shell.width, shell.height) : primaryPane
     readonly property rect companionPane: layoutInfo.companion
 
     // Reflow the same shell. Never re-create a focused app during a fold.
@@ -46,6 +47,19 @@ Window {
         keyboardPane: window.companionPane
         clip: window.layoutInfo.split
         focus: true
+    }
+
+    Loader {
+        x: window.companionPane.x
+        y: window.companionPane.y
+        width: window.companionPane.width
+        height: window.companionPane.height
+        clip: true
+        active: window.layoutInfo.split && width > 0 && height > 0 && shell.keyboardOpen
+        sourceComponent: MLightField {
+            ground: MColors.night
+            accent: MColors.accent
+        }
     }
 
     // Only the input panel may leave the primary pane. The shell, client

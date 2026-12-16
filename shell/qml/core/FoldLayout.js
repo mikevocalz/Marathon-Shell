@@ -54,6 +54,8 @@ function resolve(width, height, raw) {
 // Grid pagination and Wayland rotation checks need the pane immediately,
 // before the debounced global screen metrics catch up.
 function viewport(win, fallback) {
+    if (win && win.typingPane !== undefined)
+        return win.typingPane;
     if (win && win.primaryPane !== undefined)
         return win.primaryPane;
     return win && win.width > 0 && win.height > 0 ? win : fallback;
