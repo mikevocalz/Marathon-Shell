@@ -43,6 +43,7 @@ Window {
         width: typingTurn ? window.primaryPane.height : window.primaryPane.width
         height: typingTurn ? window.primaryPane.width : window.primaryPane.height
         rotation: typingTurn ? -90 : 0
+        displayLayer: window.contentItem
         keyboardStage: window.layoutInfo.split && window.companionPane.width > 0 && window.companionPane.height > 0 ? spanningPanel : null
         keyboardPane: window.companionPane
         clip: window.layoutInfo.split

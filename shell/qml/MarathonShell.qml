@@ -9,6 +9,7 @@ import Sailfish.Silica 1.0 as Silica
 Item {
     id: shell
 
+    property Item displayLayer
     property Item keyboardStage
     property rect keyboardPane
     readonly property bool keyboardOpen: virtualKeyboard.active && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !showPinScreen
@@ -2885,8 +2886,10 @@ Item {
         z: Constants.zIndexPilotGlow
     }
 
-    // Above every surface and the chrome, below the panel's dither.
+    // Folded input and the companion pane are siblings of the shell.
+    // Apply the display passes once, above the entire window.
     NightLight {
+        parent: shell.displayLayer || shell
         anchors.fill: parent
         z: 900000
         temperature: SystemControlStore.isNightLightOn ? Display.nightLightTemperature : 6500
@@ -3168,6 +3171,7 @@ Item {
     // The panel shows fewer than 8 bits per channel and nothing below us
     // dithers: break gradient bands over everything, apps included.
     Image {
+        parent: shell.displayLayer || shell
         anchors.fill: parent
         // Ordered dither: an 8x8 Bayer threshold scaled to one step of the
         // panel's depth, so the panel's truncation rounds instead of bands.
@@ -3187,6 +3191,7 @@ Item {
     Rectangle {
         id: fpsOverlay
 
+        parent: shell.displayLayer || shell
         visible: typeof MARATHON_FPS_OVERLAY !== "undefined" && MARATHON_FPS_OVERLAY
         z: 999999
         anchors.top: parent.top
