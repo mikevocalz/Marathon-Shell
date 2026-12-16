@@ -235,7 +235,7 @@ Item {
             width: Math.floor(taskCard.coverSize.width)
             height: Math.floor(taskCard.coverSize.height)
             // Neutral dark glass: the highlight colours only mark text and state.
-            color: MColors.scrim(0.55)
+            color: MColors.inkGlass
             radius: Theme.paddingMedium
             antialiasing: true
             visible: !taskCard.docking
@@ -321,7 +321,7 @@ Item {
             radius: glass.radius - 1
             color: "transparent"
             border.width: 1
-            border.color: cardRoot.pressed ? Theme.highlightColor : Theme.rgba(Theme.primaryColor, 0.1)
+            border.color: cardRoot.pressed ? Theme.highlightColor : MColors.quietEdge
             visible: !taskCard.docking
         }
 
@@ -662,7 +662,13 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             height: taskCard.bannerHeight
-            color: "transparent"
+            color: cardRoot.pressed ? MColors.elev4 : MColors.inkGlass
+
+            Rectangle {
+                width: parent.width
+                height: Math.max(1, Theme.pixelRatio)
+                color: cardRoot.pressed ? MColors.accent : MColors.quietEdge
+            }
 
             MouseArea {
                 id: handleTapArea
@@ -701,16 +707,10 @@ Item {
                 }
             }
 
-            // The banner sits on the wallpaper, under the card.
-            WallpaperTone {
-                id: bannerTone
-
-                objectName: "bannerTone"
-                anchors.fill: parent
-            }
-
             Row {
                 anchors.fill: parent
+                anchors.leftMargin: Theme.paddingSmall
+                anchors.rightMargin: Theme.paddingSmall
                 spacing: Theme.paddingSmall
 
                 MAppIcon {
@@ -727,9 +727,9 @@ Item {
                     Label {
                         objectName: "bannerTitle"
                         text: taskCard.title
-                        color: bannerTone.glyph
-                        style: Text.Outline
-                        styleColor: bannerTone.halo
+                        color: MColors.textPrimary
+                        textFormat: Text.PlainText
+                        font.weight: MTypography.weightDemiBold
                         font.pixelSize: Theme.fontSizeExtraSmall
                         truncationMode: TruncationMode.Fade
                         width: parent.width
@@ -762,7 +762,7 @@ Item {
                             sourceSize.width: width
                             sourceSize.height: height
                             source: "image://theme/icon-m-close"
-                            color: bannerTone.target
+                            color: MColors.textPrimary
                             highlighted: closeButtonArea.pressed
                         }
 

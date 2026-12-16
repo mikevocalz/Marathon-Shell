@@ -281,6 +281,11 @@ Page {
         visible: root.isWide || !root.currentEditor
         clip: true
 
+        Rectangle {
+            anchors.fill: parent
+            visible: root.isWide
+            color: Theme.rgba(Theme.primaryColor, 0.04)
+        }
         PageStack {
             id: collectionStack
 
