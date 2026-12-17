@@ -326,6 +326,12 @@ add_test(NAME Shell_InputItemGeometry COMMAND test_shell_inputitemgeometry)
 set_tests_properties(Shell_InputItemGeometry PROPERTIES ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
+# The keyboard rect a text-input v2 client hears, in its own surface pixels
+add_executable(test_shell_clientkeyboardrect test_clientkeyboardrect.cpp)
+target_link_libraries(test_shell_clientkeyboardrect Qt6::Test Qt6::Gui)
+target_include_directories(test_shell_clientkeyboardrect PRIVATE ${CMAKE_SOURCE_DIR}/shell/src)
+add_test(NAME Shell_ClientKeyboardRect COMMAND test_shell_clientkeyboardrect)
+
 # A trackpad swipe read whole: its axis, the thumb's lift, the flick after
 add_executable(test_shell_trackpadgesture
     test_trackpadgesture.cpp

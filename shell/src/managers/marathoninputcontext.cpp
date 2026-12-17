@@ -11,8 +11,10 @@
 // unlike the qtvirtualkeyboard plugin that eglfs rejects.
 
 #include "marathoninputcontext.h"
+#include "clientkeyboardrect.h"
 
 #include <QGuiApplication>
+#include <QInputMethod>
 #include <QPointer>
 #include <QRectF>
 #include <qpa/qplatforminputcontext.h>
@@ -45,11 +47,16 @@ class MarathonInputContext : public QPlatformInputContext {
 
     // An app resized to make room for the keyboard isn't told it covers it;
     // one that makes room itself (Silica's ApplicationWindow) is, through
-    // text-input v2.
+    // text-input v2, in its own surface's coordinates.
     QRectF keyboardRect() const override {
         const QObject *focus = QGuiApplication::focusObject();
-        return focus && focus->inherits("QWaylandQuickItem") && !m_forClients ? QRectF() :
-                                                                                m_keyboardRect;
+        if (!focus || !focus->inherits("QWaylandQuickItem"))
+            return m_keyboardRect;
+        if (!m_forClients)
+            return QRectF();
+        const QInputMethod *inputMethod = QGuiApplication::inputMethod();
+        return clientKeyboardRect(m_keyboardRect, inputMethod->inputItemRectangle(),
+                                  inputMethod->inputItemTransform());
     }
 
     void setForClients(bool tell) {

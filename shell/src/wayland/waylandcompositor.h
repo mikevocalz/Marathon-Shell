@@ -137,6 +137,10 @@ class WaylandCompositor : public QWaylandCompositor {
     // An app that lays out for a desktop is sized to the panel in its own
     // pixels and scaled to fit.
     Q_INVOKABLE bool laysOutForDesktop(QWaylandSurface *surface) const;
+    // An app whose desktop entry says it lays itself out above the keyboard
+    // (X-Marathon-MakesRoomForKeyboard): it keeps its size and hears where
+    // the keyboard is, as the shell's own apps do.
+    Q_INVOKABLE bool makesRoomForKeyboard(QWaylandSurface *surface) const;
     // The shell took a gesture from item mid-touch: its client gets wl_touch.cancel.
     Q_INVOKABLE void     cancelTouch(QQuickItem *item);
     Q_INVOKABLE QObject *getSurfaceById(int surfaceId);
