@@ -1,0 +1,118 @@
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -6248,9 +6248,14 @@
+     }
+   }
+ 
+-  if (is_linux || is_chromeos) {
++  if (is_qnx) {
+     sources += [
+       "src/base/debug/stack_trace_posix.cc",
++      "src/base/platform/platform-qnx.cc",
++    ]
++  } else if (is_linux || is_chromeos) {
++    sources += [
++      "src/base/debug/stack_trace_posix.cc",
+       "src/base/platform/platform-linux.cc",
+       "src/base/platform/platform-linux.h",
+     ]
+--- a/src/base/platform/memory.h
++++ b/src/base/platform/memory.h
+@@ -23,9 +23,9 @@
+ #include <malloc.h>
+ #endif  // !V8_OS_DARWIN
+ 
+-#if (V8_OS_POSIX && !V8_OS_AIX && !V8_OS_SOLARIS) || V8_OS_WIN
++#if (V8_OS_POSIX && !V8_OS_AIX && !V8_OS_SOLARIS && !V8_OS_QNX) || V8_OS_WIN
+ #define V8_HAS_MALLOC_USABLE_SIZE 1
+-#endif  // (V8_OS_POSIX && !V8_OS_AIX && !V8_OS_SOLARIS) || V8_OS_WIN
++#endif  // (V8_OS_POSIX && !V8_OS_AIX && !V8_OS_SOLARIS && !V8_OS_QNX) || V8_OS_WIN
+ 
+ namespace v8::base {
+ 
+--- a/src/sandbox/external-pointer-table.h
++++ b/src/sandbox/external-pointer-table.h
+@@ -92,6 +92,10 @@
+   // containing a tag and marking bit together with the actual content (e.g. an
+   // external pointer).
+   struct Payload {
++#if V8_OS_QNX
++    // SDP libc++ constructs a temporary before its atomic load/exchange.
++    Payload() : encoded_word_(0) {}
++#endif
+     Payload(Address pointer, ExternalPointerTag tag)
+         : encoded_word_(Tag(pointer, tag)) {}
+ 
+--- a/src/base/platform/platform-posix.cc
++++ b/src/base/platform/platform-posix.cc
+@@ -62,13 +62,17 @@
+ #include <sys/prctl.h>  // for prctl
+ #endif
+ 
++#if V8_OS_QNX
++#include <sys/storage.h>  // for __tls() / _thread_local_storage (stack top)
++#endif
++
+ #if defined(V8_OS_FUCHSIA)
+ #include <zircon/process.h>
+ #else
+ #include <sys/resource.h>
+ #endif
+ 
+-#if !defined(_AIX) && !defined(V8_OS_FUCHSIA)
++#if !defined(_AIX) && !defined(V8_OS_FUCHSIA) && !V8_OS_QNX
+ #include <sys/syscall.h>
+ #endif
+ 
+@@ -571,6 +575,9 @@
+   if (ret != 0 && errno == EINVAL) {
+     ret = madvise(reinterpret_cast<caddr_t>(address), size, MADV_DONTNEED);
+   }
++#elif defined(V8_OS_QNX)
++  // QNX doesn't support madvise; treat as no-op success.
++  int ret = 0;
+ #else
+   int ret = madvise(address, size, MADV_DONTNEED);
+ #endif
+@@ -822,7 +829,7 @@
+   return static_cast<int>(thread_self());
+ #elif V8_OS_FUCHSIA
+   return static_cast<int>(zx_thread_self());
+-#elif V8_OS_SOLARIS
++#elif V8_OS_SOLARIS || V8_OS_QNX
+   return static_cast<int>(pthread_self());
+ #else
+   return static_cast<int>(reinterpret_cast<intptr_t>(pthread_self()));
+@@ -1322,6 +1329,24 @@
+ 
+ // static
+ Stack::StackSlot Stack::ObtainCurrentThreadStackStart() {
++#if defined(__QNX__)
++  // QNX doesn't support pthread_getattr_np. Returning nullptr here disables
++  // conservative stack scanning: cppgc/V8 then cannot keep raw on-stack
++  // GC pointers (e.g. CallbackInvokeHelper::callback_) alive across a GC that
++  // runs during a nested JS call, leading to use-after-free crashes (observed
++  // as null/garbage derefs in v8::Object::GetIsolate on heavy SPAs).
++  //
++  // The thread's TLS block sits at the very top (highest address) of the
++  // thread's stack (see the comment on struct _thread_local_storage in
++  // <sys/storage.h>). The stack grows down from there, so the address of the
++  // TLS block is a valid upper bound for the scan range. Add the struct size so
++  // the bound is at or above every real stack slot.
++  struct _thread_local_storage* tls = __tls();
++  if (!tls)
++    return nullptr;
++  return reinterpret_cast<void*>(reinterpret_cast<uint8_t*>(tls) +
++                                 sizeof(struct _thread_local_storage));
++#else
+   pthread_attr_t attr;
+   int error = pthread_getattr_np(pthread_self(), &attr);
+   if (error) {
+@@ -1351,6 +1376,7 @@
+   }
+ #endif  // !defined(V8_LIBC_GLIBC)
+   return stack_start;
++#endif  // !defined(__QNX__)
+ }
+ 
+ #endif  // !defined(V8_OS_FREEBSD) && !defined(V8_OS_DARWIN) &&

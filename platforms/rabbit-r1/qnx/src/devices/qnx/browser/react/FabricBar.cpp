@@ -1,0 +1,117 @@
+// Built with react-native-qnx's exact Fabric ABI. Keep React headers (which
+// require QT_NO_KEYWORDS) out of the Marathon shell's Q_OBJECT translation unit.
+#include "react-native-qnx/fabric/QtQuickMountingLayer.h"
+#include "react-native-qnx/fabric/QtTouchDispatcher.h"
+#include "react-native-qnx/fabric/ShadowViewMutationAdapter.h"
+#include "react-native-qnx/runtime/QtReactHost.h"
+#include "react-native-qnx/views/QtQuickItemFactory.h"
+#include <QFile>
+#include <QPointer>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QVariantMap>
+#include <stdexcept>
+#include <memory>
+
+namespace {
+namespace jsi=facebook::jsi;
+constexpr int surfaceId=11;
+class BrowserBar final : public QObject {
+    QPointer<QQuickWindow> window;
+    rnqnx::views::QtQuickItemFactory factory;
+    rnqnx::fabric::QtQuickMountingLayer layer;
+    rnqnx::fabric::ShadowViewMutationAdapter adapter;
+    rnqnx::fabric::QtTouchDispatcher touch;
+    std::unique_ptr<rnqnx::runtime::QtReactHost> host;
+    bool started=false;
+public:
+    BrowserBar(QQuickItem &root,QQmlEngine &engine)
+        : QObject(&root),window(root.window()),factory(engine),layer(factory,root,surfaceId),
+          adapter(layer),touch(layer,root) {
+        factory.registerType(QStringLiteral("View"),QByteArray(R"QML(import QtQuick
+Item {
+    id: view
+    property real radius: 0
+    property color backgroundColor: "transparent"
+    property color borderColor: "transparent"
+    property real borderWidth: 0
+    Rectangle {
+        anchors.fill: parent
+        color: view.backgroundColor
+        radius: view.radius
+        border.width: view.borderWidth
+        border.color: view.borderColor
+    }
+})QML"));
+        factory.registerType(QStringLiteral("Text"),QByteArray("import QtQuick\nText { textFormat: Text.PlainText }"));
+        adapter.mapComponent(QStringLiteral("View"),QStringLiteral("View"));
+        adapter.mapComponent(QStringLiteral("Paragraph"),QStringLiteral("Text"));
+        adapter.setTouchDispatcher(&touch);
+        host=std::make_unique<rnqnx::runtime::QtReactHost>(adapter);
+        host->delegate().setTouchDispatcher(&touch);
+        host->installTurboModuleBinding();
+        host->installComponentProvider();
+        host->installPlatformConstants();
+        host->installTimers();
+        QFile bundle(QStringLiteral("/qt/MarathonBrowser.hbc"));
+        if (!window || !bundle.open(QIODevice::ReadOnly) || bundle.size()<=0 || bundle.size()>2097152)
+            throw std::runtime_error("Marathon browser bundle unavailable");
+        auto &rt=host->runtime();
+        auto dispatch=jsi::Function::createFromHostFunction(rt,
+            jsi::PropNameID::forAscii(rt,"marathonBrowserAction"),1,
+            [item=QPointer<QQuickItem>(&root)](jsi::Runtime &runtime,const jsi::Value &,
+                    const jsi::Value *args,size_t count) {
+                if (item && count==1 && args[0].isString()) {
+                    const auto name=QString::fromStdString(args[0].asString(runtime).utf8(runtime));
+                    if (name=="back" || name=="next" || name=="save" || name=="saved" || name=="reload")
+                        QMetaObject::invokeMethod(item,"browserAction",Qt::QueuedConnection,Q_ARG(QVariant,QVariant(name)));
+                }
+                return jsi::Value::undefined();
+            });
+        rt.global().setProperty(rt,"marathonBrowserAction",std::move(dispatch));
+        if (!host->evaluate(bundle.readAll().toStdString(),bundle.fileName().toStdString()))
+            throw std::runtime_error(host->lastError().toStdString());
+        host->startSurface(surfaceId,"MarathonBrowser",root.width(),root.height());
+        started=true;
+        host->setWindowSize(root.width(),root.height(),window->devicePixelRatio());
+        window->installEventFilter(&touch);
+    }
+    void update(const QVariantMap &snapshot) {
+        // Updates enter through the framework scheduler so the Fabric
+        // transaction and React effects are flushed after the JSI call.
+        host->taskQueue()->runSync([&] {
+            auto &rt=host->runtime();
+            auto model=jsi::Object(rt);
+            for (auto key: {"back","next","marked","canSave","busy","page","saved"})
+                model.setProperty(rt,key,snapshot.value(QString::fromLatin1(key)).toBool());
+            rt.global().getPropertyAsFunction(rt,"marathonUpdateBrowser").call(rt,std::move(model));
+            rt.drainMicrotasks();
+        });
+    }
+    ~BrowserBar() override {
+        if (window) window->removeEventFilter(&touch);
+        if (started) host->stopSurface(surfaceId);
+        host.reset();
+    }
+};
+}
+QObject *mountMarathonBrowser(QQuickItem *root) {
+    if (!root || !qmlEngine(root) || !root->window() || root->width()<350) return nullptr;
+    try {
+        return new BrowserBar(*root,*qmlEngine(root));
+    } catch (const std::exception &error) {
+        qWarning("Marathon browser could not mount: %s",error.what());
+        return nullptr;
+    }
+}
+bool syncMarathonBrowser(QObject *bar,const QVariantMap &model) {
+    if (!bar) return false;
+    try {
+        static_cast<BrowserBar*>(bar)->update(model);
+        return true;
+    } catch (const std::exception &error) {
+        qWarning("Marathon browser update failed: %s",error.what());
+        return false;
+    }
+}

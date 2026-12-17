@@ -1,6 +1,8 @@
 #pragma once
 #include <QMouseEvent>
 #include <QQuickWindow>
+#include <QQuickItem>
+#include <QPointer>
 #include <QCoreApplication>
 #include <QVariant>
 
@@ -9,6 +11,8 @@
 class HomeGesture final : public QObject {
     QQuickWindow *window;
     QPointF start, last;
+    QPointer<QQuickItem> document;
+    bool panning = false;
     QString page;
     bool top = false, pending = false, replay = false, landscape = false, swiped = false;
     bool allowed() const {
@@ -37,13 +41,22 @@ public:
         auto *mouse = static_cast<QMouseEvent *>(event);
         const auto pos = mouse->position();
         if (type == QEvent::MouseButtonPress) {
-            pending = swiped = false;
+            pending = swiped = panning = false;
+            document.clear();
             page = window->property("page").toString();
             if (!allowed() || mouse->button()!=Qt::LeftButton) return false;
             landscape = window->property("typingTurn").toBool();
             const qreal edge = landscape ? window->width()-pos.x() : window->height()-pos.y();
             top = (landscape ? pos.x() : pos.y()) <= 70;
-            if (!top && (page.isEmpty() || edge < 0 || edge > 96)) return false;
+            // Let the document receive drags up to the Home indicator.
+            // Keep the larger swipe area over Calculator's bottom keys.
+            const qreal bottom = page == "Browser" && !landscape ? 24 : 96;
+            if (!top && edge > bottom && page == "Browser") {
+                auto *view = window->property("browserDocument").value<QQuickItem *>();
+                if (view && view->isVisible() && view->contains(view->mapFromScene(pos)))
+                    document = view;
+            }
+            if (!document && !top && (page.isEmpty() || edge < 0 || edge > bottom)) return false;
             start = last = pos;
             pending = true;
             return true;
@@ -53,6 +66,27 @@ public:
             landscape != window->property("typingTurn").toBool() ||
             pos.x()<0 || pos.y()<0 || pos.x()>=window->width() || pos.y()>=window->height()) {
             pending = false;
+            return true;
+        }
+        // R1 reports a sequence of absolute contacts. Convert movement to
+        // pixel deltas while preserving a stationary press for links and JS.
+        if (document) {
+            if (document != window->property("browserDocument").value<QQuickItem *>()) {
+                pending = false;
+                return true;
+            }
+            const auto motion = start - pos;
+            if (!panning && qAbs(motion.y()) >= 12 && qAbs(motion.y()) > qAbs(motion.x()))
+                panning = true;
+            if (panning && last.y() != pos.y()) {
+                QMetaObject::invokeMethod(document.data(), "pan", Q_ARG(QVariant, QVariant(last.y()-pos.y())));
+                last = pos;
+            }
+            if (type == QEvent::MouseButtonRelease) {
+                pending = false;
+                document.clear();
+                if (!panning && qAbs(motion.x()) < 12 && qAbs(motion.y()) < 12) tap();
+            }
             return true;
         }
         last = pos;

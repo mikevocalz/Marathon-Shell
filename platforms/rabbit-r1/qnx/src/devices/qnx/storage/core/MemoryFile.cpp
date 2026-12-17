@@ -52,9 +52,16 @@ File::File(MMKVPath_t path, OpenFlag flag) : m_path(std::move(path)), m_fd(-1), 
     open();
 }
 
+#    ifdef __QNXNTO__
+MemoryFile::MemoryFile(MMKVPath_t path, size_t expectedCapacity, bool readOnly, bool mayflyFD, bool lockOnReload)
+#    else
 MemoryFile::MemoryFile(MMKVPath_t path, size_t expectedCapacity, bool readOnly, bool mayflyFD)
+#    endif
     : m_diskFile(std::move(path), readOnly ? OpenFlag::ReadOnly : (OpenFlag::ReadWrite | OpenFlag::Create))
     , m_ptr(nullptr), m_size(0), m_readOnly(readOnly), m_isMayflyFD(mayflyFD)
+#    ifdef __QNXNTO__
+    , m_lockOnReload(lockOnReload)
+#    endif
 {
     reloadFromFile(expectedCapacity);
 }
@@ -271,7 +278,14 @@ void MemoryFile::reloadFromFile(size_t expectedCapacity) {
 
     if (openIfNeeded()) {
         FileLock fileLock(m_diskFile.m_fd);
+        auto *reloadLock = &fileLock;
+#    ifdef __QNXNTO__
+        // /dev/shmem lacks advisory file locks. In single-process mode
+        // MMKV's thread mutex already serializes the owner during reload.
+        if (!m_lockOnReload) reloadLock = nullptr;
+#    endif
         InterProcessLock lock(&fileLock, SharedLockType);
+        lock.m_enable = reloadLock != nullptr;
         SCOPED_LOCK(&lock);
 
         mmkv::getFileSize(m_diskFile.m_fd, m_size);
@@ -279,13 +293,14 @@ void MemoryFile::reloadFromFile(size_t expectedCapacity) {
         // round up to (n * pagesize)
         if (!m_readOnly && (m_size < expectedSize || (m_size % DEFAULT_MMAP_SIZE != 0))) {
             InterProcessLock exclusiveLock(&fileLock, ExclusiveLockType);
+            exclusiveLock.m_enable = reloadLock != nullptr;
             SCOPED_LOCK(&exclusiveLock);
 
             size_t roundSize = ((m_size / DEFAULT_MMAP_SIZE) + 1) * DEFAULT_MMAP_SIZE;;
             roundSize = std::max<size_t>(expectedSize, roundSize);
-            truncate(roundSize, &fileLock);
+            truncate(roundSize, reloadLock);
         } else {
-            mmapOrCleanup(&fileLock);
+            mmapOrCleanup(reloadLock);
         }
 #    ifdef MMKV_IOS
         if (!m_readOnly) {

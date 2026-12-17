@@ -129,6 +129,9 @@ class MemoryFile {
     size_t m_size;
     const bool m_readOnly;
     const bool m_isMayflyFD;
+#ifdef __QNXNTO__
+    const bool m_lockOnReload;
+#endif
 
     bool mmapOrCleanup(FileLock *fileLock);
 
@@ -138,7 +141,12 @@ class MemoryFile {
 
 public:
 #ifndef MMKV_ANDROID
+#ifdef __QNXNTO__
+    explicit MemoryFile(MMKVPath_t path, size_t expectedCapacity = 0, bool readOnly = false, bool mayflyFD = false,
+                        bool lockOnReload = true);
+#else
     explicit MemoryFile(MMKVPath_t path, size_t expectedCapacity = 0, bool readOnly = false, bool mayflyFD = false);
+#endif
 #else
     MemoryFile(MMKVPath_t path, FileType fileType, size_t expectedCapacity = 0, bool readOnly = false, bool mayflyFD = false);
     explicit MemoryFile(MMKVFileHandle_t ashmemFD);

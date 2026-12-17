@@ -1,0 +1,2 @@
+# An unchanged blank line in a unified diff has a leading space.
+*.patch whitespace=-blank-at-eol

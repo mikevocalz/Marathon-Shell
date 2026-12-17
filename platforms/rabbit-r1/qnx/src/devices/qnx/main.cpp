@@ -2,6 +2,10 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include "camera-client.h"
+#include "browser/PageReader.h"
+#ifdef R1_WEBENGINE
+#include <QtWebEngineQuick/qtwebenginequickglobal.h>
+#endif
 #include "audio-client.h"
 #include "network-client.h"
 #include <QFile>
@@ -13,6 +17,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QQuickWindow>
+#include <QQuickItem>
 #include <memory>
 #include <QLockFile>
 #include <QProcess>
@@ -32,12 +37,22 @@ extern "C" {
 #pragma pop_macro("slots")
 }
 #endif
+#ifdef R1_MARATHON_FABRIC
+QObject *mountMarathonBrowser(QQuickItem *);
+bool syncMarathonBrowser(QObject *,const QVariantMap &);
+#endif
+
 class Platform final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QStringList keyRows READ keyRows CONSTANT)
     Q_PROPERTY(QString system READ system CONSTANT)
     Q_PROPERTY(bool hasTerminal READ hasTerminal CONSTANT)
     Q_PROPERTY(bool testing READ testing CONSTANT)
+    Q_PROPERTY(bool fabricBrowser READ fabricBrowser CONSTANT)
+    QPointer<QObject> browserBar;
+    Q_PROPERTY(bool pageJs READ pageJs CONSTANT)
+    Q_PROPERTY(bool webEngine READ webEngine CONSTANT)
+    Q_PROPERTY(QString browserFixture READ browserFixture CONSTANT)
     QString path;
     Journal *journal=nullptr;
     ShellStore store{this};
@@ -117,6 +132,63 @@ public:
         return {{"camera",!test && probe.connectCamera()},{"scan",wireless},{"sound",state}};
     }
     bool testing() const { return test; }
+    bool fabricBrowser() const {
+#ifdef R1_MARATHON_FABRIC
+        return true;
+#else
+        return false;
+#endif
+    }
+    Q_INVOKABLE bool mountControls(QQuickItem *item) {
+#ifdef R1_MARATHON_FABRIC
+        if (browserBar) return false;
+        browserBar=mountMarathonBrowser(item);
+        return !browserBar.isNull();
+#else
+        Q_UNUSED(item);
+        return false;
+#endif
+    }
+    Q_INVOKABLE void releaseControls() {
+        delete browserBar.data();
+    }
+    Q_INVOKABLE bool updateControls(const QVariantMap &model) {
+#ifdef R1_MARATHON_FABRIC
+        return syncMarathonBrowser(browserBar.data(),model);
+#else
+        Q_UNUSED(model);
+        return false;
+#endif
+    }
+    bool pageJs() const {
+#ifdef R1_PAGE_JS
+        return true;
+#else
+        return false;
+#endif
+    }
+    bool webEngine() const {
+#ifdef R1_WEBENGINE
+        return true;
+#else
+        return false;
+#endif
+    }
+    Q_INVOKABLE bool webAddress(const QString &s) const {
+        return PageReader::allowed(QUrl(s,QUrl::StrictMode));
+    }
+    QString browserFixture() const {
+#ifndef Q_OS_QNX
+        if (test) {
+            const auto address=qEnvironmentVariable("R1_BROWSER_FIXTURE");
+            const QUrl url(address);
+            if (QCoreApplication::arguments().contains("--live-browser") &&
+                url.scheme()=="https" && webAddress(address)) return address;
+            if (url.host()=="127.0.0.1" && url.scheme()=="http" && webAddress(address)) return address;
+        }
+#endif
+        return {};
+    }
     QStringList keyRows() const {
         QFile layout(":/shell/qml/keyboard/Layouts/languages/en_US.json");
         if (!layout.open(QIODevice::ReadOnly))
@@ -150,9 +222,11 @@ public:
         const auto image = window->grabWindow();
         if (image.isNull())
             return false;
-        if (QCoreApplication::arguments().contains("--capture")
-            && !image.save(window->property("page").toString()=="Recent" ? "marathon-recent.png" : "marathon-home.png"))
-            return false;
+        if (QCoreApplication::arguments().contains("--capture")) {
+            static unsigned shot=0;
+            if (!image.save(QString("marathon-%1-%2.png").arg(++shot)
+                .arg(window->property("showTiles").toBool() ? "tiles" : window->property("page").toString()=="Browser" ? "browser" : "apps"))) return false;
+        }
         qInfo() << "Rendered" << image.size();
         return true;
     }
@@ -194,7 +268,11 @@ signals:
 #include "render.h"
 #include "home-gesture.h"
 int main(int argc, char **argv) {
+#ifdef R1_WEBENGINE
+    QtWebEngineQuick::initialize();
+#endif
     QGuiApplication app(argc, argv);
+    qmlRegisterType<PageReader>("Marathon.Reader",1,0,"PageReader");
     app.setApplicationName("Marathon");
 #ifdef Q_OS_QNX
     app.setFont(QFont("DejaVu Sans"));
@@ -202,7 +280,12 @@ int main(int argc, char **argv) {
     const bool test = app.arguments().contains("--self-test");
     std::unique_ptr<QTemporaryDir> isolated;
     QString dir="/dev/shmem";
-    if (test) {
+#ifdef Q_OS_QNX
+    const bool temporary=test;
+#else
+    const bool temporary=true;
+#endif
+    if (temporary) {
         isolated=std::make_unique<QTemporaryDir>();
         if (!isolated->isValid()) return 6;
         dir=isolated->path();
@@ -242,7 +325,9 @@ int main(int argc, char **argv) {
     new HomeGesture(qobject_cast<QQuickWindow *>(engine.rootObjects().first()));
     if (test)
         QTimer::singleShot(15000, &app, [] { QCoreApplication::exit(8); });
+#ifdef Q_OS_QNX
     if (!test) runPanel(qobject_cast<QQuickWindow*>(engine.rootObjects().first()));
+#endif
     return app.exec();
 }
 #include "main.moc"

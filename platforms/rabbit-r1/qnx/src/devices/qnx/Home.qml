@@ -3,6 +3,7 @@ import "Alarms.js" as Schedule
 import "storage/rn/createMMKV.mjs" as Storage
 import "storage/rn/platform.mjs" as StoragePlatform
 import QtQuick.Window
+import "browser" as Web
 import "../../shell/qml/core/FoldLayout.js" as Fold
 import "../../apps/gallery/GalleryModel.js" as Gallery
 import "../../shell/qml/ui" as Chrome
@@ -21,7 +22,7 @@ Window {
     minimumHeight: 360
     visible: true
     function launchAt(x, y) {
-        if (quickOpen || locked || alertShown || (page !== "" && page !== "Recent")) return
+        if (quickOpen || locked || alertShown || page !== "" || showTiles) return
         const pt = grid.mapFromItem(root.contentItem, x, y)
         const tile = grid.childAt(pt.x, pt.y)
         if (tile && tile.modelData && apps.includes(tile.modelData)) {
@@ -35,6 +36,7 @@ Window {
         homeClick.stop()
         cameraClick.stop()
         selectionUntil = -1
+        if (tileLoader.item) tileLoader.item.cursor = -1
         if (!locked && !(powerState & 15)) autoLock.restartIfEnabled()
     }
     function dial(step) {
@@ -72,6 +74,11 @@ Window {
             board.cursor(root, reverse ? step < 0 : step > 0)
             return
         }
+        if (page === "Browser" && browserView.item) {
+            if (step) browserView.item.wheel(reverse ? -step : step)
+            else browserView.item.select()
+            return
+        }
         if (step === 0) {
             if (page === "") {
                 if (board.monotonic() < selectionUntil) {
@@ -101,7 +108,7 @@ Window {
     }
     title: "Marathon"
     color: "#06121f"
-    readonly property var apps: ["Notes", "Calendar", "Calculator", "Clock", "Settings", "Camera", "Gallery"].concat(board.hasTerminal ? ["Terminal"] : [])
+    readonly property var apps: ["Notes", "Calendar", "Calculator", "Clock", "Settings", "Camera", "Gallery", "Browser"].concat(board.hasTerminal ? ["Terminal"] : [])
     property var photos: []
     property int preview: 0
     property int clockView: 0
@@ -136,6 +143,9 @@ Window {
     function snoozeAlarm() {
         if (alarmRinging && commit({snooze: now.getTime()+9*60000})) alertShown = false
     }
+    readonly property Item browserDocument: !locked && !quickOpen && !typingTurn && browserView.item
+        ? browserView.item.documentView : null
+    readonly property bool pageScrolling: !locked && !quickOpen && !!browserView.item && browserView.item.scrolling
     readonly property bool fastClock: stopwatch.live || countdown.live
     property bool frontCamera: false
     property bool cameraReady: false
@@ -172,28 +182,47 @@ Window {
         clearNotice.restart()
     }
     property string page: ""
-    property var recent: []
-    readonly property bool cleared: page === "Recent" && recent.length === 0
-    Timer {
-        id: returnAfterClear
-        interval: 1200
-        running: root.cleared && !root.quickOpen && !root.locked && !root.alertShown && !(root.powerState & 15)
-        onTriggered: if (root.cleared) root.goHome()
+    property string browserAddress: ""
+    property string browserTitle: ""
+    property var openApps: []
+    property bool appGrid: false
+    readonly property bool showTiles: !page && !appGrid && openApps.length > 0
+    function toggleHome() {
+        if (locked || quickOpen || alertShown || (powerState & 15)) return
+        if (page) { goHome(); return }
+        if (!openApps.length) return
+        appGrid = !appGrid
+        selectionUntil = -1
+        homeClick.stop()
     }
     readonly property var editor: notesView.item ? notesView.item.input : null
     readonly property var eventName: calendarView.item ? calendarView.item.input : null
     readonly property var readout: calculatorView.item ? calculatorView.item.displayItem : null
     property string draft: ""
     function dismiss(name) {
+        if (name === "Browser") { browserAddress = ""; browserTitle = "" }
         if (name === "Calculator") {
             calc.clear()
             calc.undoStack = []
             calc.lastAnswer = 0
         }
-        recent = recent.filter(entry => entry !== name)
+        if (name === "Camera") {
+            cameraClick.stop()
+            exposing = false
+            board.releaseCamera()
+            cameraReady = false
+        }
+        selectionUntil = -1
+        openApps = openApps.filter(entry => entry !== name)
+        if (!openApps.length) appGrid = false
     }
     function dismissAll() {
-        for (const name of recent.slice()) dismiss(name)
+        // Release the two apps with resources outside their view. Other views
+        // were unloaded when they left the foreground. Timers live in the shell.
+        for (const name of ["Calculator", "Camera", "Browser"]) if (openApps.includes(name)) dismiss(name)
+        openApps = []
+        appGrid = false
+        selectionUntil = -1
     }
     function goHome() {
         if (!locked && !alertShown && !(powerState & 15) && page) open("")
@@ -401,7 +430,7 @@ Window {
     }
     function open(name) {
         if (locked) return
-        if (name === "Recent" && !recent.length) return
+        if (name && !apps.includes(name)) return
         if (!saveNote())
             return
         if (name === "Terminal") {
@@ -409,14 +438,15 @@ Window {
                 error = "Terminal could not start."
             return
         }
-        if (name && name !== "Recent")
-            recent = [name].concat(recent.filter(x => x !== name))
+        selectionUntil = -1
+        if (name) openApps = [name].concat(openApps.filter(x => x !== name))
         if (page === "Calendar" && eventName) draft = eventName.text
         if (page === "Camera" && !exposing) board.releaseCamera()
         preview=0
         if (name === "Camera") { frontCamera = false; cameraReady = board.cameraAvailable() }
         if (name === "Clock") clockView = 0
         page = name
+        appGrid = false
         canvas.forceActiveFocus()
     }
     function addEvent(title) {
@@ -458,12 +488,13 @@ Window {
     }
     Shell.WheelNavigation {
         id: wheel
-        enabled: !root.locked && root.page === ""
+        enabled: !root.locked && !root.quickOpen && !root.alertShown && !(root.powerState & 15) && !root.page
         onStepped: direction => {
+            if (tileLoader.item) { tileLoader.item.step(direction); return }
             const i = GridLogic.wheelIndex(0, root.selection, root.apps.length, root.apps.length, direction)
             if (i >= 0) root.selection = i
         }
-        onActivated: root.open(root.apps[root.selection])
+        onActivated: tileLoader.item ? tileLoader.item.activate() : root.open(root.apps[root.selection])
     }
     Shortcut { sequence: "Esc"; enabled: !root.locked; onActivated: root.editing ? root.saveNote() : root.open("") }
     Shortcut { sequence: "Ctrl+S"; enabled: !root.locked && root.editing; onActivated: root.saveNote() }
@@ -480,13 +511,14 @@ Window {
             spacing: 10
             Action {
                 id: navigationButton
-                visible: !!root.page || root.recent.length > 0
-                label: root.page ? "Home" : "Recent"
-                onClicked: root.open(root.page ? "" : "Recent")
+                visible: !!root.page || root.openApps.length > 0
+                label: root.page ? "Home" : root.showTiles ? "Apps" : "Tiles"
+                primary: !!tileLoader.item && tileLoader.item.appsSelected
+                onClicked: root.toggleHome()
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.cleared ? "Marathon" : root.page || "Marathon"
+                text: root.page || "Marathon"
                 color: "white"
                 font.pixelSize: root.width < 410 ? 18 : 24
                 font.weight: Font.DemiBold
@@ -494,10 +526,21 @@ Window {
         }
         Action {
             x: 248; width: 80; label: "Snap"
-            visible: root.page !== "Camera" && root.page !== "Gallery"
+            visible: !root.showTiles && root.page !== "Camera" && root.page !== "Gallery"
             onClicked: root.saveScreen()
         }
+        Action {
+            id: closeAll
+            visible: root.showTiles
+            anchors.right: parent.right
+            width: 110; height: 44
+            label: "Close all"
+            useTapHandler: false
+            onClicked: root.dismissAll()
+            MouseArea { anchors.fill: parent; onClicked: parent.clicked() }
+        }
         Text {
+            visible: !root.showTiles
             anchors.right: parent.right
             y: 9
             color: root.mint
@@ -512,11 +555,11 @@ Window {
             anchors.bottomMargin: (root.error ? 42 : 0) + (keyboard.visible ? keyboard.height + 6 : 0)
             Grid {
                 id: grid
-                visible: !root.page
+                visible: !root.page && !root.showTiles
                 anchors.centerIn: parent
                 columns: 3
                 Repeater {
-                    model: root.page ? [] : root.apps
+                    model: grid.visible ? root.apps : []
                     delegate: Item {
                         required property string modelData
                         required property int index
@@ -551,51 +594,17 @@ Window {
                     }
                 }
             }
-            Column {
+            Loader {
+                id: tileLoader
                 anchors.fill: parent
-                visible: root.page === "Recent" && root.recent.length > 0
-                spacing: 6
-                Repeater {
-                    model: root.page === "Recent" ? root.recent : []
-                    delegate: Row {
-                        required property string modelData
-                        spacing: 8
-                        Rectangle {
-                            color: "#102436"
-                            width: body.width - 106
-                            height: 62
-                            radius: 12
-                            Image {
-                                x: 12; y: 10; width: 42; height: 42
-                                source: "../../apps/" + parent.parent.modelData.toLowerCase() + "/assets/icon.svg"
-                            }
-                            Text {
-                                x: 68; anchors.verticalCenter: parent.verticalCenter
-                                color: "white"; font.pixelSize: 19
-                                text: parent.parent.modelData
-                            }
-                            MouseArea { anchors.fill: parent; onClicked: root.open(parent.parent.modelData) }
-                        }
-                        Action {
-                            width: 98; height: 62; label: "Close"
-                            Accessible.name: "Close " + parent.modelData
-                            onClicked: root.dismiss(parent.modelData)
-                            MouseArea { anchors.fill: parent; onClicked: parent.clicked() }
-                        }
-                    }
-                }
-                Action {
-                    width: parent.width; height: 52; label: "Close all"
-                    onClicked: root.dismissAll()
-                    MouseArea { anchors.fill: parent; onClicked: parent.clicked() }
-                }
+                active: root.showTiles && !root.locked && !root.quickOpen && !root.alertShown && !(root.powerState & 15)
+                sourceComponent: TaskTiles { shell: root; calculator: calc; timer: countdown }
             }
-            Text {
-                anchors.centerIn: parent
-                visible: root.cleared
-                text: "All apps closed"
-                font.pixelSize: 22
-                color: "white"
+            Loader {
+                id: browserView
+                anchors.fill: parent
+                active: root.page === "Browser"
+                sourceComponent: Web.Browser { shell: root }
             }
             Loader {
                 id: notesView
@@ -1071,7 +1080,7 @@ Window {
             height: Math.min(180, Math.floor(parent.height * 0.47))
             anchors.bottom: parent.bottom
             anchors.bottomMargin: root.error ? 42 : 0
-            target: root.editor && root.editor.activeFocus && root.editing ? root.editor : root.eventName && root.eventName.activeFocus ? root.eventName : null
+            target: browserView.item && browserView.item.input.activeFocus ? browserView.item.input : root.editor && root.editor.activeFocus && root.editing ? root.editor : root.eventName && root.eventName.activeFocus ? root.eventName : null
         }
         Text {
             anchors.bottom: parent.bottom
@@ -1315,14 +1324,120 @@ Window {
         Action { x: 24; y: 510; width: 432; height: 74; label: power.mode === 4 ? "Back" : "Cancel"; primary: power.choice === 0 || power.choice === 6 }
     }
     Timer {
+        interval: 140; repeat: true
+        running: board.testing && !!board.browserFixture
+        property int phase: 0
+        onTriggered: {
+            try {
+                if (!phase) {
+                    root.locked = false
+                    root.open("Browser")
+                    if (board.webAddress("file:///tmp/test") || board.webAddress("javascript:void(0)")) throw Error("browser scheme")
+                    phase = 1
+                    return
+                }
+                const b = browserView.item
+                if (phase===1) {
+                    b.input.forceActiveFocus()
+                    if (!root.typingTurn) throw Error("browser keyboard")
+                    b.input.text = board.browserFixture
+                    b.enter()
+                    phase = 2
+                    return
+                }
+                if (b.message) throw Error(b.message)
+                if (b.busy || !b.location) return
+                if (board.browserFixture.startsWith("https://")) {
+                    if (phase===2) {
+                        if (!root.browserTitle || !board.checkFrame(root)) throw Error("live page not rendered")
+                        console.log("Live",b.engine,root.browserTitle,b.scrollOffset)
+                        for (let i=0;i<6;++i) root.dial(1)
+                        phase=3
+                        return
+                    }
+                    if (phase===3) {
+                        if (b.scrollOffset<300) return
+                        if (!board.checkFrame(root)) throw Error("scroll capture")
+                        console.log("Live scrolled",b.scrollOffset)
+                        for (let i=0;i<8;++i) root.dial(-1)
+                        phase=4
+                        return
+                    }
+                    if (b.scrollOffset!==0) return
+                    if (!board.checkFrame(root)) throw Error("return capture")
+                    console.log("PASS live",b.engine,root.browserTitle,"returned to top")
+                    stop()
+                    Qt.exit(0)
+                    return
+                }
+                if (phase===2) {
+                    if (root.typingTurn || root.browserTitle !== "R1 first") throw Error("browser result " + root.browserTitle)
+                    b.toggleSave()
+                    root.load()
+                    if (!b.marked || b.bookmarks.length!==1) throw Error("browser bookmark")
+                    phase = 3
+                    return
+                }
+                if (phase===3) {
+                    if (b.scrollOffset !== 0) throw Error("new page scroll position")
+                    board.drag(root,235,548,235,300)
+                    if (root.page !== "Browser") throw Error("page drag minimized browser")
+                    if (!board.webEngine) {
+                        if (b.scrollOffset !== 248) throw Error("touch did not scroll " + b.scrollOffset)
+                        board.drag(root,235,300,235,548)
+                        if (b.scrollOffset !== 0) throw Error("touch did not return to top")
+                        console.log("PASS lower page drag and reverse")
+                    }
+                    board.checkFrame(root)
+                    for (let i=0; i<4; ++i) root.dial(1)
+                    phase = 6
+                    return
+                }
+                if (phase===6) {
+                    if (b.scrollOffset < 265) return
+                    if (b.scrollOffset > 279) throw Error("unexpected scroll distance " + b.scrollOffset)
+                    board.checkFrame(root)
+                    console.log("PASS",b.engine,"wheel scrolled JS results",b.scrollOffset)
+                    for (let i=0; i<5; ++i) root.dial(-1)
+                    phase = 7
+                    return
+                }
+                if (phase===7) {
+                    if (b.scrollOffset !== 0) return
+                    console.log("PASS",b.engine,"reversed wheel and clamped at top")
+                    b.visit(board.browserFixture+"second")
+                    phase = 4
+                    return
+                }
+                if (phase===4) {
+                    if (b.current!==1 || root.browserTitle!=="R1 second") throw Error("browser next")
+                    b.visit(b.history[0],0)
+                    phase = 5
+                    return
+                }
+                if (b.current || root.browserTitle!=="R1 first") throw Error("browser back")
+                b.toggleSave()
+                if (b.bookmarks.length) throw Error("unsave")
+                const engine=b.engine
+                root.goHome()
+                if (browserView.item || root.openApps[0]!=="Browser") throw Error("browser retained")
+                root.dismiss("Browser")
+                if (root.browserAddress || root.browserTitle || root.showTiles) throw Error("close browser")
+                console.log("PASS",engine,"local pages, keyboard, MMKV bookmarks, history, close and privacy")
+                stop()
+                Qt.exit(0)
+            } catch(e) { console.error(e); stop(); Qt.exit(9) }
+        }
+    }
+    Timer {
         id: churn
         interval: 12
         repeat: true
         property int cycle: 0
         property int baseline: 0
         onTriggered: {
-            if (cycle === 2) baseline = board.itemCount(root)
-            if (cycle === 102) {
+            if (cycle === 12) baseline = board.itemCount(root)
+            if (cycle === 112) {
                 const end = board.itemCount(root)
                 console.log("Home objects, before and after 100 cycles",baseline,end)
                 stop()
@@ -1335,7 +1450,7 @@ Window {
     }
     Timer {
         interval: 450
-        running: board.testing
+        running: board.testing && !board.browserFixture
         onTriggered: {
             try {
                 if (!root.dataStore || root.error || navigationButton.visible) throw Error("initial state")
@@ -1343,7 +1458,7 @@ Window {
                 root.dial(1)
                 root.launchAt(380,185)
                 board.drag(root,240,550,360,520)
-                if (!root.locked || root.page || root.recent.length) throw Error("lock input leak")
+                if (!root.locked || root.page || root.openApps.length) throw Error("lock input leak")
                 board.drag(root,240,560,245,370)
                 if (root.locked) throw Error("unlock swipe")
                 board.drag(root,230,26,215,160)
@@ -1447,8 +1562,8 @@ Window {
                 root.dismiss("Calculator")
                 root.open("")
                 console.log("PASS boot, locked input, swipe, idle, side button and resume")
-                root.open("Recent")
-                if (root.page) throw Error("empty Recent opened")
+                root.toggleHome()
+                if (root.page || root.showTiles || tileLoader.item) throw Error("empty tiles opened")
                 if (root.formatTime(new Date(2026,0,1,0,5)) !== "12:05 AM"
                     || root.formatTime(new Date(2026,0,1,12,0)) !== "12:00 PM"
                     || root.formatTime(new Date(2026,0,1,23,59)) !== "11:59 PM") throw Error("AM/PM")
@@ -1489,6 +1604,9 @@ Window {
                 if (s.notes[0].content !== "First note\nQNX" || s.nextId !== 2 || s.format !== "12h"
                         || Dates.eventsOn(s.events, root.day)[0].title !== "Review") throw Error("reload")
                 root.open("")
+                if (!root.showTiles) throw Error("missing minimized covers")
+                navigationButton.clicked()
+                if (root.showTiles || !grid.visible) throw Error("launcher toggle")
                 wheel.stepped(1)
                 wheel.stepped(1)
                 wheel.activated()
@@ -1574,23 +1692,38 @@ Window {
                 settingsView.item.forceLayout()
                 if (settingsView.item.implicitHeight > settingsView.height) throw Error("controls overflow")
                 settingsView.item.controls = false
-                root.open("Recent")
-                if (!navigationButton.visible || root.recent.length !== 5 || !root.timeText || !board.system) throw Error("overview")
+                root.goHome()
+                if (!navigationButton.visible || root.openApps.length !== 5 || !root.timeText || !board.system ||
+                    !tileLoader.item || tileLoader.item.pages !== 2 || grid.visible) throw Error("overview")
                 if (notesView.item || calendarView.item || calculatorView.item || settingsView.item || clockViewLoader.item)
                     throw Error("inactive screen retained")
-                board.drag(root, 240, 635, 240, 609)
-                if (root.page !== "Recent") throw Error("short touch exited")
-                board.drag(root, 240, 576, 247, 513)
-                if (root.page) throw Error("edge swipe failed")
+                if (!board.checkFrame(root)) throw Error("active covers")
+                board.drag(root,330,602,330,602)
+                if (tileLoader.item.sheet !== 1) throw Error("tiles next")
+                board.drag(root,150,602,150,602)
+                if (tileLoader.item.sheet !== 0) throw Error("tiles previous")
+                root.locked = true
+                if (tileLoader.item || grid.visible) throw Error("locked tile content")
+                root.locked = false
+                board.checkFrame(root)
+                board.drag(root,95,117,95,117)
+                if (root.page !== "Settings") throw Error("tile reopen")
+                board.drag(root,240,635,240,609)
+                if (root.page !== "Settings") throw Error("short touch exited")
+                board.drag(root,240,576,247,513)
+                if (root.page || !root.showTiles) throw Error("edge swipe failed")
                 root.open("Calculator")
                 calc.clear()
                 board.drag(root, 180, 580, 180, 580)
                 if (root.page !== "Calculator" || calc.newNumber) throw Error("bottom row tap lost")
                 board.drag(root, 180, 580, 182, 516)
                 if (root.page || calc.newNumber) throw Error("bottom row drag mistyped")
-                root.open("Recent")
-                root.dismiss("Calculator")
-                if (!calc.isClear || calc.canUndo || root.recent.includes("Calculator")) throw Error("close calculator")
+                if (!root.showTiles) throw Error("swipe did not minimize")
+                root.dial(1)
+                root.dial(1)
+                if (tileLoader.item.cursor !== 1) throw Error("wheel close selection")
+                root.dial(0)
+                if (!calc.isClear || calc.canUndo || root.openApps.includes("Calculator")) throw Error("close calculator")
                 root.open("Calendar")
                 root.eventName.text = "draft"
                 root.eventName.forceActiveFocus()
@@ -1604,42 +1737,29 @@ Window {
                 root.goHome()
                 root.open("Camera")
                 root.goHome()
-                root.open("Recent")
+                if (!root.showTiles || !tileLoader.item) throw Error("missing tiles")
                 board.checkFrame(root)
-                board.drag(root, 413, 100, 413, 100)
-                if (root.recent.includes("Camera")) throw Error("close tap failed")
+                board.drag(root,207,286,207,286)
+                if (root.openApps.includes("Camera") || root.page || root.openApps[0] !== "Gallery") throw Error("close tap failed")
                 countdown.toggle(board.monotonic())
                 board.checkFrame(root)
-                board.drag(root, 212, 435, 212, 435)
+                board.drag(root,412,37,412,37)
                 if (!countdown.ticking) throw Error("timer lost")
                 countdown.reset()
-                if (root.recent.length || galleryView.item || cameraView.item || root.dataStore.notes.length !== 1)
-                    throw Error("close all")
-                if (!root.cleared || !returnAfterClear.running) throw Error("missing close delay")
+                if (root.openApps.length || galleryView.item || cameraView.item || root.dataStore.notes.length !== 1 ||
+                    tileLoader.item || !grid.visible || navigationButton.visible || closeAll.visible) throw Error("close all")
                 if (board.terminal()) throw Error("self-test launched a process")
                 root.open("Clock")
-                if (returnAfterClear.running) throw Error("stale timer")
-                root.open("Recent")
-                root.dismiss("Clock")
-                if (!root.cleared || !returnAfterClear.running) throw Error("last close")
-                afterClear.start()
-            } catch (e) {
-                console.error(e)
-                Qt.exit(9)
-            }
-        }
-    }
-    Timer {
-        id: afterClear
-        interval: 1450
-        onTriggered: {
-            try {
-                if (root.page || navigationButton.visible || returnAfterClear.running)
-                    throw Error("Recent remained after clear")
-                console.log("PASS empty Recent hidden, both close paths, return Home and cancelled delay")
-                root.open("Clock")
                 root.goHome()
-                if (!navigationButton.visible || navigationButton.label !== "Recent") throw Error("recent did not return")
+                if (!root.showTiles || navigationButton.label !== "Apps") throw Error("tile did not return")
+                root.dial(1)
+                root.dial(0)
+                if (root.page !== "Clock" || root.openApps.length !== 1) throw Error("wheel restore")
+                root.goHome()
+                board.checkFrame(root)
+                board.drag(root,206,311,206,311)
+                if (root.openApps.length || root.showTiles || !grid.visible || navigationButton.visible) throw Error("last tile close")
+                console.log("PASS live covers, paging, lock privacy, tap and wheel resume, individual close and close all")
                 if (!root.commit({delayIndex:2, reverse:true, dockedMode:true, doubleChoice:2, tripleChoice:4})) throw Error("MMKV settings write")
                 root.load()
                 if (!root.reverse || !root.dockedMode || root.delayIndex!==2 || root.doubleChoice!==2 || root.tripleChoice!==4) throw Error("MMKV restore")
@@ -1653,7 +1773,7 @@ Window {
                 root.load()
                 if (root.dataStore || root.commit({format:"24h"}) || storage.getString("state") !== '{"version":99}')
                     throw Error("future store protection")
-                console.log("PASS", board.system, "navigation, notes, calendar, preferences, calculator, clock, recent apps")
+                console.log("PASS", board.system, "navigation, notes, calendar, preferences, calculator, clock, active tiles")
                 churn.start()
             } catch (e) {
                 console.error(e)

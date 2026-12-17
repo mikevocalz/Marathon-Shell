@@ -80,8 +80,13 @@ MMKV::MMKV(const string &mmapID, const MMKVConfig &config)
     , m_dic(nullptr)
     , m_dicCrypt(nullptr)
     , m_expectedCapacity(std::max<size_t>(DEFAULT_MMAP_SIZE, roundUp<size_t>(config.expectedCapacity, DEFAULT_MMAP_SIZE)))
+#    ifdef __QNXNTO__
+    , m_file(new MemoryFile(m_path, m_expectedCapacity, isReadOnly(), true, isMultiProcess()))
+    , m_metaFile(new MemoryFile(m_crcPath, 0, isReadOnly(), !isMultiProcess(), isMultiProcess()))
+#    else
     , m_file(new MemoryFile(m_path, m_expectedCapacity, isReadOnly(), true))
     , m_metaFile(new MemoryFile(m_crcPath, 0, isReadOnly(), !isMultiProcess()))
+#    endif
     , m_metaInfo(new MMKVMetaInfo())
     , m_crypter(nullptr)
     , m_lock(new ThreadLock())

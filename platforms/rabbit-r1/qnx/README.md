@@ -35,6 +35,12 @@ cmake --build build/qnx
 
 The shell is `src/devices/qnx/marathon-screen` in the build tree. The clock service watches the network interface and attempts time synchronization after a usable IPv4 address appears. The board image separately needs io-sock, ntpdate, QNX Screen, Qt libraries and plugins including QtQuick.Window, a compatible startup, a session service and board handoff. A successful build alone does not supply a network interface.
 
+## Tiles and browser
+
+Swipe up to minimize an app. Select its tile to reopen it, tap × to close it or use Close all. Browser keeps its title and address for the tile and releases its page process when minimized. Reopening it reloads the URL. Closing it clears the tile metadata. Only saved bookmarks enter the shell's MMKV record. Unsaved forms and navigation history are session data.
+
+The [browser build](src/devices/qnx/browser/README.md) uses the React Native QNX Marathon target for navigation and bookmarks. The development image uses a separate QuickJS process for page scripts. See [Chromium port](chromium/README.md) for the separate Blink and V8 build.
+
 ## Hardware integration limits
 
 `libmarathon-r1.a` contains the native workers. `board-link` checks whole-archive symbol resolution. It does not start services. Start each worker only after the board owner supplies its verified resources. Keep grants pinned through worker shutdown and retain quarantined DMA allocations until recovery.

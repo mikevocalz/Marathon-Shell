@@ -17,8 +17,14 @@ static void runPanel(QQuickWindow *win) {
      win->setProperty("powerState",int(state));
    }
    unsigned r=READ(b->reader);
-   if(r==READ(b->writer) && idle>0){--idle;return;}
-   idle=r==READ(b->writer)?(win->property("fastClock").toBool()?5:39):2;
+   if(r==READ(b->writer) && idle>0){
+     if(!win->property("pageScrolling").toBool()){--idle;return;}
+     // While a page coasts, keep presenting frames without a new touch.
+     if(idle==1){--idle;return;}
+     idle=0;
+   }
+   idle=win->property("pageScrolling").toBool()?1:
+        r==READ(b->writer)?(win->property("fastClock").toBool()?5:39):2;
    win->setProperty("cable",int(READ(b->cable)));
    win->setProperty("batteryMv",int(READ(b->voltage)));
    while(r!=READ(b->writer)){
@@ -31,7 +37,7 @@ static void runPanel(QQuickWindow *win) {
      }
      if(!pressed && cmd.kind==1 && cmd.y>70 && !(state&15) && !win->property("alertShown").toBool()){
        const auto page=win->property("page").toString();
-       if(page.isEmpty() && !win->property("quickOpen").toBool() && !win->property("locked").toBool()){
+       if(page.isEmpty() && !win->property("showTiles").toBool() && !win->property("quickOpen").toBool() && !win->property("locked").toBool()){
          QMetaObject::invokeMethod(win,"launchAt",Q_ARG(QVariant,QVariant(cmd.x)),Q_ARG(QVariant,QVariant(cmd.y)));
          tile=true;
          continue;

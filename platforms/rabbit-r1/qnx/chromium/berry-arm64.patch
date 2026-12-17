@@ -1,0 +1,134 @@
+diff --git a/build/config/BUILDCONFIG.gn b/build/config/BUILDCONFIG.gn
+index 187832fbf..d0b561a61 100644
+--- a/build/config/BUILDCONFIG.gn
++++ b/build/config/BUILDCONFIG.gn
+@@ -269,7 +269,11 @@ if (target_os == "android") {
+ } else if (target_os == "zos") {
+   _default_toolchain = "//build/toolchain/zos:$target_cpu"
+ } else if (target_os == "qnx") {
+-  _default_toolchain = "//build/toolchain/qnx:qnx_arm"
++  if (target_cpu == "arm64") {
++    _default_toolchain = "//build/toolchain/qnx:qnx_arm64"
++  } else {
++    _default_toolchain = "//build/toolchain/qnx:qnx_arm"
++  }
+   host_toolchain = "//build/toolchain/linux:clang_$host_cpu"
+ } else {
+   assert(false, "Unsupported target_os: $target_os")
+diff --git a/build/config/qnx/BUILD.gn b/build/config/qnx/BUILD.gn
+index 29af84ca6..40ad8ae4f 100644
+--- a/build/config/qnx/BUILD.gn
++++ b/build/config/qnx/BUILD.gn
+@@ -5,6 +5,24 @@
+ 
+ import("//build/config/arm.gni")
+ 
++if (current_cpu == "arm64") {
++  config("system") {
++    defines = [ "_QNX_SOURCE" ]
++    libs = [ "m", "socket" ]
++  }
++  config("default_libs") {
++    libs = [ "m", "socket" ]
++  }
++  config("runtime_library") {
++    # q++ selects the C++ library and linker scripts from the active SDP.
++  }
++  config("executable_config") {
++    ldflags = [ "-pie" ]
++  }
++  config("shared_library_config") {
++    ldflags = [ "-shared" ]
++  }
++} else {
+ # QNX sysroot paths
+ qnx_sysroot = "/root/qnx800"
+ qnx_arm_sysroot = "${qnx_sysroot}/arm-blackberry-qnx8eabi"
+@@ -216,3 +234,5 @@ config("shared_library_config") {
+     "-shared",
+   ]
+ }
++
++}
+diff --git a/build/toolchain/gcc_toolchain.gni b/build/toolchain/gcc_toolchain.gni
+index 638d8a7ab..a0c381176 100644
+--- a/build/toolchain/gcc_toolchain.gni
++++ b/build/toolchain/gcc_toolchain.gni
+@@ -382,8 +382,12 @@ template("single_gcc_toolchain") {
+ 
+     tool("cc") {
+       depfile = "{{output}}.d"
++      depflags = "$md -MF $depfile"
++      if (is_qnx && current_cpu == "arm64") {
++        depflags = "-Wp,$md,$depfile"
++      }
+       precompiled_header_type = "gcc"
+-      command = "$cc $md -MF $depfile ${rebuild_string}{{defines}} {{include_dirs}} {{cflags}} {{cflags_c}}${extra_cppflags}${extra_cflags} -c {{source}} -o {{output}}"
++      command = "$cc ${depflags} ${rebuild_string}{{defines}} {{include_dirs}} {{cflags}} {{cflags_c}}${extra_cppflags}${extra_cflags} -c {{source}} -o {{output}}"
+       depsformat = "gcc"
+       description = "CC {{output}}"
+       outputs = [ "$object_subdir/{{source_name_part}}.o" ]
+@@ -391,8 +395,12 @@ template("single_gcc_toolchain") {
+ 
+     tool("cxx") {
+       depfile = "{{output}}.d"
++      depflags = "$md -MF $depfile"
++      if (is_qnx && current_cpu == "arm64") {
++        depflags = "-Wp,$md,$depfile"
++      }
+       precompiled_header_type = "gcc"
+-      command = "$cxx $md -MF $depfile ${rebuild_string}{{defines}} {{include_dirs}} {{cflags}} {{cflags_cc}}${extra_cppflags}${extra_cxxflags} -c {{source}} -o {{output}}"
++      command = "$cxx ${depflags} ${rebuild_string}{{defines}} {{include_dirs}} {{cflags}} {{cflags_cc}}${extra_cppflags}${extra_cxxflags} -c {{source}} -o {{output}}"
+       depsformat = "gcc"
+       description = "CXX {{output}}"
+       outputs = [ "$object_subdir/{{source_name_part}}.o" ]
+@@ -401,7 +409,11 @@ template("single_gcc_toolchain") {
+     tool("asm") {
+       # For GCC we can just use the C compiler to compile assembly.
+       depfile = "{{output}}.d"
+-      command = "$asm $md -MF $depfile ${rebuild_string}{{defines}} {{include_dirs}} {{asmflags}}${extra_asmflags} -c {{source}} -o {{output}}"
++      depflags = "$md -MF $depfile"
++      if (is_qnx && current_cpu == "arm64") {
++        depflags = "-Wp,$md,$depfile"
++      }
++      command = "$asm ${depflags} ${rebuild_string}{{defines}} {{include_dirs}} {{asmflags}}${extra_asmflags} -c {{source}} -o {{output}}"
+       depsformat = "gcc"
+       description = "ASM {{output}}"
+       outputs = [ "$object_subdir/{{source_name_part}}.o" ]
+diff --git a/build/toolchain/qnx/BUILD.gn b/build/toolchain/qnx/BUILD.gn
+index 48c7a0ddc..2a718a8f9 100644
+--- a/build/toolchain/qnx/BUILD.gn
++++ b/build/toolchain/qnx/BUILD.gn
+@@ -44,3 +44,20 @@ gcc_toolchain("qnx_arm_gcc") {
+     is_clang = false
+   }
+ }
++
++# QNX SDP 8 AArch64. The drivers supply the matching headers, libc++ and CRT.
++gcc_toolchain("qnx_arm64") {
++  cc = "qcc -Vgcc_ntoaarch64le"
++  cxx = "q++ -Vgcc_ntoaarch64le"
++  ar = "ntoaarch64-ar"
++  ld = cxx
++  readelf = "ntoaarch64-readelf"
++  nm = "ntoaarch64-nm"
++  strip = "ntoaarch64-strip"
++  toolchain_args = {
++    current_cpu = "arm64"
++    current_os = "qnx"
++    is_clang = false
++    use_remoteexec = false
++  }
++}
+diff --git a/third_party/zlib/BUILD.gn b/third_party/zlib/BUILD.gn
+index 6e75fb1f2..660247f41 100644
+--- a/third_party/zlib/BUILD.gn
++++ b/third_party/zlib/BUILD.gn
+@@ -72,6 +72,6 @@ if ((current_cpu == "arm" || current_cpu == "arm64") &&
+   # TODO(richard.townsend@arm.com): Optimizations temporarily disabled for
+   # Windows on Arm MSVC builds, see http://crbug.com/v8/10012.
+   if (arm_use_neon) {
+-    use_arm_neon_optimizations = true
++    use_arm_neon_optimizations = !is_qnx
+   }
+ }
