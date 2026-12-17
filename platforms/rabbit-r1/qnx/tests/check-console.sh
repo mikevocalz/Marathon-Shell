@@ -9,3 +9,5 @@ cc "${flags[@]}" usb-restart{,-test}.c -o "$tmp/restart"
 cc "${flags[@]}" -DR1_USB_CONSOLE usb-restart{,-test}.c usb-console.c -o "$tmp/console"
 "$tmp/console"
 python3 -B ../tests/console-test.py
+cc "${flags[@]}" usb-link-test.c -o "$tmp/link"
+"$tmp/link"

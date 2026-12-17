@@ -5,7 +5,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 
-/* Only the System input loop owns this ring. No open file descriptors,
+/* Only the USB service owns this ring. No open file descriptors,
  * concurrent USB polling, host-selected paths, keystrokes or browser logs. */
 static struct { uint32_t last; uint64_t ms; char lines[R1_CONSOLE_DEPTH][56]; } logbook;
 static void le32(uint8_t *p,uint32_t n) {
@@ -57,20 +57,19 @@ static void observe(void) {
     }
 }
 #endif
-void r1_console_tick(uint64_t ms) {
-    static uint64_t retry,next;
+enum r1_link r1_console_tick(uint64_t ms,int armed) {
+    static uint64_t next;
     static enum r1_link prior;
     logbook.ms=ms;
     if(ms>=next) {
-        if(!next) r1_console_log("Marathon QNX System input loop running");
+        if(!next) r1_console_log("Marathon QNX USB service running");
         next=ms+1000;
 #ifndef R1_USB_MODEL
         observe();
 #endif
     }
-    if(ms<retry) return;
-    enum r1_link link=r1_usb_poll(0);
-    retry=ms+(link<LINK_WAIT?250:1);
+    enum r1_link link=r1_usb_poll(armed);
+    if(link==LINK_REQUEST) return link;
     if(link!=prior) {
         static const char *const names[]={"off","clock gated","no peripheral VBUS",
             "controller busy","waiting for host","address assigned","configured"};
@@ -81,4 +80,5 @@ void r1_console_tick(uint64_t ms) {
         }
         prior=link;
     }
+    return link;
 }

@@ -54,6 +54,10 @@ enum { RX_READY=1, TX_READY=2, STALLED=4, END=8, SETUP_END=16,
 static struct {
   unsigned attached, power, index, address, pending, configured, queried;
 } port;
+void r1_usb_disarm(void) {
+  port.queried=0;
+  if(port.pending==R1_USB_RESTART) port.pending=0;
+}
 static int peripheral(void) {
   unsigned dev = read8(DEVCTL);
   return (dev & 0x9c) == 0x98; /* B device, valid VBUS, host mode clear */

@@ -17,4 +17,5 @@ enum r1_link { LINK_OFF, LINK_CLOCK, LINK_ROLE, LINK_BUSY, LINK_WAIT,
                LINK_CONNECTED, LINK_READY, LINK_REQUEST };
 enum r1_link r1_usb_poll(int allow_restart);
 void r1_usb_close(void);
+void r1_usb_disarm(void);
 #endif

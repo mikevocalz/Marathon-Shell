@@ -57,7 +57,7 @@ int main(void) {
   setup(0,9,1,0,0);
   assert(ack()==LINK_READY);
 #ifdef R1_USB_CONSOLE
-  r1_console_tick(12345);
+  r1_console_tick(12345,0);
   setup(0xc0,R1_CONSOLE_QUERY,0,0,64);
   assert(out==64 && tx[4]==12 && !memcmp(tx+8,R1_CONSOLE_ID,sizeof R1_CONSOLE_ID));
   assert(ack()==LINK_READY);
