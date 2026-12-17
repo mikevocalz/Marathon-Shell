@@ -1,0 +1,19 @@
+--- a/bsp_main.c
++++ b/bsp_main.c
+@@ -2,6 +2,8 @@
+ #include <startup.h>
+ #include <aarch64/gic.h>
+ #include <libfdt.h>
++#include <string.h>
++#include "radio-startup.h"
+ #include <hw/8250.h>
+ #include "board.h"
+ #include "bank.h"
+@@ -138,6 +140,7 @@
+   init_cacheattr();
+   init_cpuinfo();
+   init_hwinfo();
++  r1_report_emi(fdt,fdt_size);
+   const char *machine = "Rabbit R1 (experimental)";
+ #ifdef R1_RAM_POWEROFF
+   const char *power = r1_install_poweroff(fdt);

@@ -78,3 +78,11 @@ network={
 ```
 
 Capture the worker output and `slog2info` after four seconds in the same log. Run `sh tests/check-qwdi-guest.sh <log-path>` on the host. The test covers devctl, event delivery and the supplicant BSS cache. It does not exercise hardware, association, the external control socket or DHCP.
+
+## Read-only EMI startup check
+
+The external R1 BSP hook is in `physical/startup/emi-bsp.patch`. Apply it to the BSP source copy before linking startup. Include `physical/startup` in the header path and link `physical/startup/radio-emi.c` and `src/devices/qnx/radio/resources.c` with the same startup flags. Define `R1_EMI_STARTUP` only for the physical R1 startup objects. Leave it undefined in user processes and VM builds. Rebuild the entry wrapper for the resulting ELF entry address.
+
+The check follows the [MT6765 region read protocol](https://github.com/rabbit-hmi-oss/android_kernel_rabbit_mt6765/blob/8167c8c1087f057d2ef302fc93b47554291687ec/drivers/misc/mediatek/emi/submodule/mpu_v1.c#L72-L80). It does not set, clear or lock regions. Startup publishes the two observations in a private typed string. The read-only report prints them after the RAM check. The VM prints `EMI monitor skipped`. A missing entry provides no evidence of access.
+
+A match requires an exact locked carveout with AP and CONN access only. This conservative comparison excludes the general region 31 AP fallback. It cannot establish active ownership, interrupt exclusion, DMA safety or the correct policy for a different firmware version. Never use a historical startup result in place of a live protection grant.

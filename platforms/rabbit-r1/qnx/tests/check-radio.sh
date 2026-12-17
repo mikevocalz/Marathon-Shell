@@ -26,7 +26,7 @@ for prefix in "${FDT_PREFIX:-}" "${OPENSSL_PREFIX:-}"; do
 done
 phys=../../../../physical
 sources=({board-files,board-radio,conn-power,conn-io,domain,resources,btif,stp,pda,discovery,scan-service,scan,capability,startup,axi,join,download,gen4m,firmware-set,stage,r1-wmt,calibration,nvdata}.c
-         "$phys"/storage/{msdc,media}.c "$phys"/startup/boot_record.c)
+         "$phys"/storage/{msdc,media}.c "$phys"/startup/{boot_record,radio-emi}.c)
 objects=()
 for src in "${sources[@]}"; do
     obj="$out/$(basename "$src" .c).o"
@@ -47,4 +47,5 @@ check nvdata-test.c "$out/src/devices/qnx/radio"
 check "$phys/storage/factory-test.c" "$out/physical/storage"
 check conn-power-test.c "$out" "$tree"
 check conn-io-test.c "$out" "$tree"
+check "$phys/startup/radio-emi-test.c" "$out"
 check board-radio-test.c "$fw" "$tree" "$nv/64bit.img"
