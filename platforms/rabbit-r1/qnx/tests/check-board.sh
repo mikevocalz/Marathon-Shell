@@ -24,7 +24,16 @@ for fault in busy id bad timeout; do "$out/pmic" "$fault"; done
 cc -std=c11 -pthread -DR1_SIDEKEY_TEST -DR1_AUDIO_PMIC physical/{sidekey,sidekey-test}.c -o "$out/buttons"
 "$out/buttons"
 for fault in between map disabled uninit busy stale wrong-id timeout bad-data; do "$out/buttons" "$fault"; done
+# Exercise all six fixed-area reservations without a framebuffer or any
+# physical memory. A progress banner in the handoff now fails compilation.
+sed 's/^#define scratch .*/#define scratch local/' physical/private.h >"$out/private-test.h"
+cc "${flags[@]}" physical/{radio-layout-test,memory}.c -lfdt -o "$out/layout"
+"$out/layout" "$tree" "$out/placed.dtb"
 cd "$driver"
+cc "${flags[@]}" radio/{resources-test,resources}.c -lfdt -o "$out/resources"
+"$out/resources" "$out/placed.dtb"
+cc "${flags[@]}" radio/{domain-test,domain,resources}.c -lfdt -o "$out/domain"
+"$out/domain" "$tree" "$out/placed.dtb"
 cc "${flags[@]}" radio/{scan-test,scan,scan-service,axi}.c -o "$out/scan"
 "$out/scan"
 cc "${flags[@]}" audio/{afe-test,afe,sound}.c -o "$out/afe"

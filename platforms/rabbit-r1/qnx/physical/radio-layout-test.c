@@ -6,7 +6,7 @@
 #include "board.h"
 #define FB_BASE 0x7efe0000ULL
 #include "checks.h"
-#define band(...) ((void)0)
+/* Keep the framebuffer API unavailable. Normal placement must stay silent. */
 static _Alignas(8) unsigned char local[262144],input[262144];
 #include "private-test.h"
 int main(int argc,char **argv){

@@ -72,6 +72,5 @@ static int model(void *src,const struct placement *chosen) {
     fdt64_t reg[]={cpu_to_fdt64(pos),cpu_to_fdt64(r->size)};
     if(fdt_setprop(scratch,n,"reg",reg,sizeof(reg)))return 0;
   }
-  band((void*)FB_BASE,1,"CHECK RAM",0xff804329);
   return clear(0x40080000, 0x6800000) && clear(0x47880000, 0x200000);
 }
