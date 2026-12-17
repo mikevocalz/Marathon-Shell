@@ -1,0 +1,56 @@
+cmake_minimum_required(VERSION 3.21)
+project(MarathonRabbitR1 LANGUAGES C CXX ASM)
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "QNX")
+    option(MARATHON_HOST_TEST "Build the isolated R1 Qt test shell" ON)
+endif()
+enable_testing()
+add_subdirectory(src/devices/qnx)
+
+set(r1 src/devices/qnx)
+if(CMAKE_SYSTEM_NAME STREQUAL "QNX")
+    add_executable(sync-clock sync-clock.c)
+    target_compile_definitions(sync-clock PRIVATE _QNX_SOURCE)
+    target_link_libraries(sync-clock PRIVATE socket)
+endif()
+
+set(R1_AMP_PROFILE "" CACHE FILEPATH "Verified R1 aw87xxx_acf.bin for the board driver build")
+if(R1_AMP_PROFILE)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "QNX")
+        message(FATAL_ERROR "The physical drivers require the QNX AArch64 toolchain")
+    endif()
+    find_program(R1_PYTHON python3 REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+    set(generator "${CMAKE_CURRENT_SOURCE_DIR}/${r1}/audio/profile.py")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${generator}" "${R1_AMP_PROFILE}")
+    execute_process(COMMAND "${R1_PYTHON}" "${generator}" "${R1_AMP_PROFILE}"
+        OUTPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/profile.inc" COMMAND_ERROR_IS_FATAL ANY)
+    set(driver_sources
+        workers.c audio/board-audio.c audio/service.c audio/afe.c audio/amp-bus.c
+        audio/codec.c audio/amp.c audio/sound.c power/thermal.c
+        camera/motor-gpio.c camera/motor.c camera/channel.c camera/publisher.c
+        camera/preview.c camera/m4u-tables.c camera/m4u-service.c camera/m4u-range.c
+        camera/m4u-fault.c camera/board.c camera/bus.c camera/capture.c camera/dma.c
+        camera/irq.c camera/irq-fdt.c camera/power.c camera/power-fdt.c
+        camera/receiver.c camera/receiver-fdt.c radio/scan-service.c radio/firmware-set.c
+        radio/domain.c radio/stage.c radio/pda.c radio/stp.c radio/btif.c radio/gen4m.c
+        radio/download.c radio/axi.c radio/capability.c radio/scan.c radio/startup.c
+        radio/resources.c radio/calibration.c radio/nvdata.c radio/r1-wmt.c)
+    list(TRANSFORM driver_sources PREPEND "${r1}/")
+    add_library(marathon-r1 STATIC ${driver_sources} physical/storage/media.c
+        physical/storage/msdc.c physical/startup/boot_record.c physical/sidekey.c)
+    target_compile_definitions(marathon-r1 PRIVATE _QNX_SOURCE R1_NVDATA_READ=1
+        R1_CAMERA_BOARD R1_CAMERA_DMA R1_CAMERA_POWER R1_CAMSV_IRQ R1_CAM_I2C2
+        R1_CAMSV_CAPTURE R1_POWER_SAMPLES R1_SIDEKEY_PHYSICAL R1_AUDIO_PMIC)
+    target_compile_features(marathon-r1 PRIVATE c_std_11)
+    target_compile_options(marathon-r1 PRIVATE -Wall -Wextra -Werror)
+    target_include_directories(marathon-r1 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${r1}/camera"
+        "$ENV{QNX_TARGET}/usr/include/libfdt")
+    add_executable(board-link ${r1}/camera/link.c)
+    target_compile_definitions(board-link PRIVATE _QNX_SOURCE)
+    target_link_libraries(board-link PRIVATE -Wl,--whole-archive marathon-r1 -Wl,--no-whole-archive fdt z crypto)
+endif()
+
+if(NOT CMAKE_CROSSCOMPILING AND MARATHON_HOST_TEST)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(NAME UserdataImage COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/prepare-userdata.py" "$<TARGET_FILE:mmkv-reopen>")
+endif()

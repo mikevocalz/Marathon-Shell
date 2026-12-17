@@ -1,0 +1,248 @@
+#include "storage/shell-store.h"
+#include <QDir>
+#include <QElapsedTimer>
+#include "camera-client.h"
+#include "audio-client.h"
+#include "network-client.h"
+#include <QFile>
+#include <QGuiApplication>
+#include <QFont>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QQuickWindow>
+#include <memory>
+#include <QLockFile>
+#include <QProcess>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QSaveFile>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <sys/utsname.h>
+
+#include "storage/roll.h"
+#ifdef MARATHON_INTERNAL
+#pragma push_macro("slots")
+#undef slots
+extern "C" {
+#include "../../../physical/storage/internal.h"
+#pragma pop_macro("slots")
+}
+#endif
+class Platform final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QStringList keyRows READ keyRows CONSTANT)
+    Q_PROPERTY(QString system READ system CONSTANT)
+    Q_PROPERTY(bool hasTerminal READ hasTerminal CONSTANT)
+    Q_PROPERTY(bool testing READ testing CONSTANT)
+    QString path;
+    Journal *journal=nullptr;
+    ShellStore store{this};
+    Q_PROPERTY(bool persistent READ persistent NOTIFY storageChanged)
+    Q_PROPERTY(QString storageDetail READ storageDetail NOTIFY storageChanged)
+    int storageCode=0;
+    bool test;
+public:
+    CameraClient camera;
+    MarathonAudio audio;
+    NetworkClient wifi;
+    Q_INVOKABLE bool canScan() { return !test && wifi.available(); }
+    Q_INVOKABLE bool startScan() { return !test && wifi.begin(); }
+    Q_INVOKABLE QVariantMap scanResults() { return wifi.poll(); }
+    Q_INVOKABLE void releaseScan() { wifi.close(); }
+    Q_INVOKABLE int soundStatus() { return test ? 0 : (int)audio.status(); }
+    Q_INVOKABLE bool sound(int kind,int level) {
+        return !test && kind>=0 && kind<=R1_TIMER && level>=0 && level<=100 && audio.send(kind,level);
+    }
+    QElapsedTimer elapsed;
+    Q_INVOKABLE void releaseCamera() { camera.closeChannel(); }
+    Q_INVOKABLE int itemCount(QQuickWindow *window) const {
+        return test && window ? window->findChildren<QObject *>().size() : 0;
+    }
+    Q_INVOKABLE qint64 monotonic() const { return elapsed.elapsed(); }
+    Q_INVOKABLE bool cameraAvailable() { return camera.connectCamera(); }
+    Q_INVOKABLE bool takePhoto(bool front) { return camera.start(front); }
+    Q_INVOKABLE int readPhoto() {
+        QImage photo;
+        const int state = camera.poll(photo);
+        if (state <= 0) return state;
+        const int id = roll->add(photo);
+        return id ? id : -1;
+    }
+    Q_INVOKABLE void cursor(QQuickWindow *window, bool right) const {
+        if (!window) return;
+        const int key = right ? Qt::Key_Right : Qt::Key_Left;
+        QKeyEvent press(QEvent::KeyPress,key,Qt::NoModifier);
+        QKeyEvent release(QEvent::KeyRelease,key,Qt::NoModifier);
+        QCoreApplication::sendEvent(window,&press);
+        QCoreApplication::sendEvent(window,&release);
+    }
+    Roll *roll = new Roll;
+    Q_INVOKABLE int screenshot(QQuickWindow *win){return win?roll->add(win->grabWindow(),true):0;}
+    Q_INVOKABLE bool removePhoto(int id){return roll->erase(id);}
+    Q_INVOKABLE QVariantList savedPhotos() {return roll->index();}
+    Platform(QString file, bool testing, Journal *volume, int code)
+        : path(std::move(file)), journal(volume), storageCode(code), test(testing) {
+        elapsed.start();
+        if(journal) {
+            journal->observer=this;
+            journal->onFailure=[](void *ctx) { emit static_cast<Platform*>(ctx)->storageChanged(); };
+        }
+    }
+    QString storageDetail() const {
+        if (journal) return journal->healthy() ? tr("Internal journal active") : tr("Write failed. Storage paused.");
+        if (persistent()) return tr("Private data folder");
+        switch (storageCode) {
+        case 1: return tr("Boot record inaccessible");
+        case 2: return tr("Boot record missing or invalid");
+        case 3: return tr("Boot slot not eligible");
+        case 4: return tr("Storage controller inaccessible");
+        case 5: return tr("Card or volume check failed");
+        case 6: return tr("Journal recovery failed");
+        default: return tr("Session storage only");
+        }
+    }
+    // Inspect service publication only. No scan, movement, capture or playback.
+    Q_INVOKABLE QVariantMap deviceServices() const {
+        CameraClient probe;
+        auto *scan = test ? nullptr : scan_open(0);
+        const bool wireless = scan && scan_fresh(scan,scan_time());
+        if (scan) munmap(scan,sizeof(*scan));
+        auto *speaker = test ? nullptr : audio_open(0);
+        const int state = speaker ? int(audio_status(speaker,audio_ms())) : 0;
+        if (speaker) munmap(speaker,sizeof(*speaker));
+        return {{"camera",!test && probe.connectCamera()},{"scan",wireless},{"sound",state}};
+    }
+    bool testing() const { return test; }
+    QStringList keyRows() const {
+        QFile layout(":/shell/qml/keyboard/Layouts/languages/en_US.json");
+        if (!layout.open(QIODevice::ReadOnly))
+            return {};
+        QStringList rows;
+        const auto document = QJsonDocument::fromJson(layout.readAll());
+        for (const auto &row : document.object()["rows"].toArray()) {
+            QString letters;
+            for (const auto &key : row.toObject()["keys"].toArray())
+                letters += key.toObject()["char"].toString();
+            rows.append(letters);
+        }
+        return rows;
+    }
+    QString system() const {
+        struct utsname u {};
+        if (uname(&u) != 0)
+            return tr("System information unavailable");
+        return QString::fromLocal8Bit(u.sysname) + " " + u.release + "  /  " + u.machine;
+    }
+    bool hasTerminal() const {
+#ifdef Q_OS_QNX
+        return QFileInfo("/system/bin/st").isExecutable();
+#else
+        return false;
+#endif
+    }
+    Q_INVOKABLE bool checkFrame(QQuickWindow *window) const {
+        if (!test || !window)
+            return false;
+        const auto image = window->grabWindow();
+        if (image.isNull())
+            return false;
+        if (QCoreApplication::arguments().contains("--capture")
+            && !image.save(window->property("page").toString()=="Recent" ? "marathon-recent.png" : "marathon-home.png"))
+            return false;
+        qInfo() << "Rendered" << image.size();
+        return true;
+    }
+    Q_INVOKABLE void drag(QQuickWindow *win, int x, int y, int endX, int endY) const {
+        if (!test || !win) return;
+        for (auto type : {QEvent::MouseButtonPress, QEvent::MouseMove, QEvent::MouseButtonRelease}) {
+            QPointF pos = type == QEvent::MouseButtonPress ? QPointF(x,y) : QPointF(endX,endY);
+            QMouseEvent event(type,pos,pos,pos,type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,Qt::NoModifier);
+            QCoreApplication::sendEvent(win,&event);
+        }
+    }
+    Q_INVOKABLE void typeNote(QQuickWindow *window) const {
+        if (!test || !window)
+            return;
+        for (const auto ch : QStringLiteral("QNX")) {
+            QKeyEvent press(QEvent::KeyPress, ch.unicode(), Qt::NoModifier, QString(ch));
+            QKeyEvent release(QEvent::KeyRelease, ch.unicode(), Qt::NoModifier, QString(ch));
+            QCoreApplication::sendEvent(window, &press);
+            QCoreApplication::sendEvent(window, &release);
+        }
+    }
+    Q_INVOKABLE bool terminal() const {
+        return !test && hasTerminal() && QProcess::startDetached("/system/bin/st", QStringList{});
+    }
+    bool persistent() const { return !test && (journal ? journal->healthy() : path=="/marathon-data"); }
+    Q_INVOKABLE QObject *createMMKV(const QVariantMap &config) {
+        if (config.size()!=2 || config.value("id")!="marathon.shell" ||
+            !config.value("compareBeforeSet").toBool() || !store.open(path,journal)) return nullptr;
+        if (!roll->open(path,journal)) qWarning("Gallery storage unavailable");
+        return &store;
+    }
+signals:
+    void storageChanged();
+    void appStateChanged(QString state);
+    void memoryWarning();
+};
+
+#include "render.h"
+#include "home-gesture.h"
+int main(int argc, char **argv) {
+    QGuiApplication app(argc, argv);
+    app.setApplicationName("Marathon");
+#ifdef Q_OS_QNX
+    app.setFont(QFont("DejaVu Sans"));
+#endif
+    const bool test = app.arguments().contains("--self-test");
+    std::unique_ptr<QTemporaryDir> isolated;
+    QString dir="/dev/shmem";
+    if (test) {
+        isolated=std::make_unique<QTemporaryDir>();
+        if (!isolated->isValid()) return 6;
+        dir=isolated->path();
+    } else {
+        struct stat st{};
+        if (!lstat("/marathon-data",&st) && S_ISDIR(st.st_mode) &&
+            st.st_uid==geteuid() && !(st.st_mode&0077)) dir="/marathon-data";
+    }
+    Journal *volume=nullptr;
+    int storageCode=0;
+#ifdef MARATHON_INTERNAL
+    struct internal disk{};
+    Journal partition(&disk,[](void *ctx,quint32 n,void *dst) {
+        return internal_read(static_cast<struct internal*>(ctx),n,dst)!=0;
+    },[](void *ctx,quint32 n,const void *src) {
+        return internal_write(static_cast<struct internal*>(ctx),n,src)!=0;
+    });
+    if (!test && dir=="/dev/shmem") {
+        storageCode=internal_board(&disk);
+        if (!storageCode) {
+            if (partition.mount()) volume=&partition;
+            else storageCode=6;
+        }
+    }
+#endif
+    Platform platform(dir,test,volume,storageCode);
+    QObject::connect(&app,&QGuiApplication::applicationStateChanged,&platform,
+        [&platform](Qt::ApplicationState state) {
+            emit platform.appStateChanged(state==Qt::ApplicationActive?"active":"background");
+        });
+    QQmlApplicationEngine engine;
+    engine.addImageProvider("roll",platform.roll);
+    engine.rootContext()->setContextProperty("board", &platform);
+    engine.load(QUrl("qrc:/devices/qnx/Home.qml"));
+    if (engine.rootObjects().isEmpty())
+        return 5;
+    new HomeGesture(qobject_cast<QQuickWindow *>(engine.rootObjects().first()));
+    if (test)
+        QTimer::singleShot(15000, &app, [] { QCoreApplication::exit(8); });
+    if (!test) runPanel(qobject_cast<QQuickWindow*>(engine.rootObjects().first()));
+    return app.exec();
+}
+#include "main.moc"
