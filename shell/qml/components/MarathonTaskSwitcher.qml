@@ -11,6 +11,7 @@ Item {
     id: taskSwitcher
 
     readonly property bool haveWayland: typeof HAVE_WAYLAND !== "undefined" && HAVE_WAYLAND
+    readonly property bool shortPane: height < 800 * Constants.scaleFactor || Constants.isSquareScreen
     // TaskCard's cover corners.
     readonly property real coverRadius: Silica.Theme.paddingMedium
     // Whether this page is the one on screen. `visible` cannot answer that:
@@ -143,7 +144,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         // Matches MarathonLockScreen's clockColumn, compact rule included.
-        anchors.topMargin: (Constants.isSquareScreen || Constants.screenHeight < 800 ? Math.round(Constants.screenHeight * 0.14) : Math.round(190 * Constants.scaleFactor)) - Constants.statusBarHeight
+        anchors.topMargin: (taskSwitcher.shortPane ? Math.round(taskSwitcher.height * 0.14) : Math.round(190 * Constants.scaleFactor)) - Constants.statusBarHeight
         width: parent.width * 0.9
         spacing: Constants.spacingSmall
         visible: Tasks.taskCount === 0
@@ -156,8 +157,12 @@ Item {
             text: SystemStatusStore.timeString
             horizontalAlignment: Text.AlignHCenter
             fontSizeMode: Text.HorizontalFit
-            font.pixelSize: Math.round(Silica.Theme.fontSizeHuge * 1.9)
-            font.weight: Font.ExtraLight
+            font.pixelSize: Math.round(Math.min(Silica.Theme.fontSizeHuge * 2.18, taskSwitcher.height * 0.14))
+            font.weight: Font.Light
+            font.features: ({
+                    "tnum": 1
+                })
+            font.letterSpacing: -Silica.Theme.fontSizeHuge * 0.07
             color: clockTone.glyph
             style: Text.Outline
             styleColor: clockTone.halo
@@ -165,6 +170,7 @@ Item {
         Silica.Label {
             anchors.horizontalCenter: parent.horizontalCenter
             text: Qt.formatDate(taskSwitcher.today, "dddd")
+            font.weight: Font.DemiBold
             font.pixelSize: Silica.Theme.fontSizeLarge
             color: dateTone.glyph
             style: Text.Outline
@@ -207,7 +213,7 @@ Item {
         readonly property real gap: Silica.Theme.paddingMedium
         readonly property real bannerHeight: Silica.Theme.iconSizeSmall + 2 * Silica.Theme.paddingSmall
         readonly property int columns: OverviewGrid.columns(width, Constants.scaleFactor)
-        readonly property int rowsPerPage: typeof DeviceProfile !== "undefined" && DeviceProfile.compact && height < 360 * Constants.scaleFactor ? 1 : 2
+        readonly property int rowsPerPage: height < 360 * Constants.scaleFactor ? 1 : 2
         onRowsPerPageChanged: Qt.callLater(realignPage)
         readonly property int itemsPerPage: OverviewGrid.itemsPerPage(columns, rowsPerPage)
         readonly property int rows: Math.ceil(count / columns)

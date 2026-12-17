@@ -17,6 +17,7 @@ Rectangle {
     id: hub
 
     property bool isInPeekMode: false
+    readonly property bool showRail: !isInPeekMode && width >= Math.max(9 * Silica.Theme.itemSizeLarge, 36 * Silica.Theme.fontSizeMedium) && (NotificationService.count > 0 || sources.length > 0)
     // Peeking over the screen, what it frosts, bottom to top; empty, the ambience.
     property list<Item> backdrops
     property var agenda: []
@@ -166,8 +167,8 @@ Rectangle {
         id: ambience
 
         visible: hub.backdrops.length === 0
-        width: hub.Window.width
-        height: hub.Window.height
+        width: hub.width
+        height: hub.height
         wallpaper: AmbienceService.wallpaperUrl
         toneOpacity: 0.4
         light: AmbienceService.light
@@ -176,20 +177,121 @@ Rectangle {
     }
 
     Rectangle {
-        width: hub.Window.width
-        height: hub.Window.height
+        width: hub.width
+        height: hub.height
         visible: hub.backdrops.length > 0
         color: MColors.elev0
     }
     AppBackdropBlur {
-        width: hub.Window.width
-        height: hub.Window.height
+        width: hub.width
+        height: hub.height
         sources: hub.backdrops
         sourceRect: Qt.rect(0, 0, width, height)
         blurMax: MBlur.xl
         saturation: 0.8
         brightness: -0.05
-        tint: Qt.rgba(0, 0, 0, 0.5)
+        tint: Silica.Theme.rgba(MColors.night, 0.63)
+    }
+
+    // On a tablet the sources stay put while messages scroll. Both layouts
+    // use the same filters, list instance, reply fields and dismissal model.
+    Rectangle {
+        id: sourceRail
+        objectName: "hubSourceRail"
+        visible: hub.showRail
+        width: visible ? Math.min(hub.width * 0.32, Silica.Theme.itemSizeLarge * 4) : 0
+        height: parent.height
+        color: MColors.inkGlass
+
+        Flickable {
+            anchors.fill: parent
+            anchors.topMargin: Constants.statusBarHeight
+            anchors.bottomMargin: Constants.bottomBarHeight
+            contentHeight: sourceColumn.height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+
+            Column {
+                id: sourceColumn
+                width: sourceRail.width
+                topPadding: Silica.Theme.paddingLarge
+                spacing: Silica.Theme.paddingSmall
+                Silica.Label {
+                    x: Silica.Theme.horizontalPageMargin
+                    width: Math.max(0, parent.width - 2 * x)
+                    text: qsTr("Hub")
+                    font.pixelSize: MTypography.sizeTitle1
+                    font.weight: MTypography.weightDemiBold
+                    Accessible.role: Accessible.Heading
+                    wrapMode: Text.Wrap
+                }
+                Repeater {
+                    model: hub.showRail ? [
+                        {
+                            label: qsTr("All"),
+                            app: ""
+                        },
+                        {
+                            label: qsTr("Unread")
+                        }
+                    ].concat(hub.sources) : []
+                    delegate: Silica.BackgroundItem {
+                        id: sourceButton
+                        required property int index
+                        required property var modelData
+                        readonly property bool chosen: index === 1 ? hub.unreadOnly : hub.filterApp === modelData.app
+                        width: sourceColumn.width
+                        height: Math.max(Silica.Theme.itemSizeSmall, sourceName.implicitHeight + 2 * Silica.Theme.paddingMedium)
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.Button
+                        Accessible.name: unreadCount.visible ? sourceName.text + " " + unreadCount.text : sourceName.text
+                        Accessible.selected: chosen
+                        function selectSource() {
+                            if (index === 1)
+                                hub.unreadOnly = !hub.unreadOnly;
+                            else
+                                hub.filterApp = chosen ? "" : modelData.app;
+                        }
+                        onClicked: selectSource()
+                        Keys.onReturnPressed: selectSource()
+                        Keys.onSpacePressed: selectSource()
+                        Rectangle {
+                            anchors.fill: parent
+                            color: sourceButton.chosen ? MColors.selectionWash : "transparent"
+                            border.color: sourceButton.activeFocus ? MColors.accent : "transparent"
+                        }
+                        Rectangle {
+                            width: Silica.Theme.paddingSmall
+                            height: parent.height
+                            visible: sourceButton.chosen
+                            color: MColors.accent
+                        }
+                        Silica.Label {
+                            id: sourceName
+                            x: Silica.Theme.horizontalPageMargin
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(0, parent.width - 2 * x - (unreadCount.visible ? unreadCount.width + Silica.Theme.paddingSmall : 0))
+                            textFormat: Text.PlainText
+                            text: sourceButton.modelData.label
+                            font.weight: sourceButton.chosen ? Font.DemiBold : Font.Normal
+                            color: sourceButton.chosen ? MColors.accent : MColors.textPrimary
+                            wrapMode: Text.Wrap
+                        }
+                        Silica.Label {
+                            id: unreadCount
+                            anchors.right: parent.right
+                            anchors.rightMargin: Silica.Theme.horizontalPageMargin
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: sourceButton.modelData.unread > 0
+                            text: String(sourceButton.modelData.unread || "")
+                            font.pixelSize: Silica.Theme.fontSizeSmall
+                            font.weight: Font.DemiBold
+                            color: MColors.accent
+                        }
+                    }
+                }
+            }
+        }
     }
 
     Silica.SilicaListView {
@@ -197,6 +299,7 @@ Rectangle {
 
         objectName: "hubList"
         anchors.fill: parent
+        anchors.leftMargin: sourceRail.width
         clip: true
         model: shownNotifications
         spacing: 0
@@ -273,11 +376,23 @@ Rectangle {
 
             Silica.Label {
                 width: parent.width
+                visible: !hub.showRail
+                text: qsTr("Hub")
+                font.pixelSize: MTypography.sizeTitle1
+                font.weight: MTypography.weightDemiBold
+                Accessible.role: Accessible.Heading
+                wrapMode: Text.Wrap
+            }
+
+            Silica.Label {
+                width: parent.width
+                wrapMode: Text.Wrap
                 // Re-read when the date string turns over at midnight.
                 //: Qt date format pattern: keep the letters d, M, y; reorder or add separators only. Weekday, day and month for the date heading, e.g. Monday, 26 October
                 text: Qt.formatDate(SystemStatusStore.dateString ? new Date() : new Date(), qsTr("dddd, d MMMM"))
-                color: Silica.Theme.secondaryHighlightColor
-                font.pixelSize: Silica.Theme.fontSizeSmall
+                color: hub.showRail ? MColors.textPrimary : Silica.Theme.secondaryHighlightColor
+                font.pixelSize: hub.showRail ? MTypography.sizeTitle3 : Silica.Theme.fontSizeSmall
+                font.weight: hub.showRail ? Font.DemiBold : Font.Normal
             }
 
             HubWeather {
@@ -362,7 +477,7 @@ Rectangle {
                 flickableDirection: Flickable.HorizontalFlick
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
-                visible: hub.sources.length > 1 || NotificationService.count > 0
+                visible: !hub.showRail && (hub.sources.length > 1 || NotificationService.count > 0)
 
                 Row {
                     id: chips
@@ -463,7 +578,8 @@ Rectangle {
 
     // What scrolls up fades out under the status bar.
     Rectangle {
-        width: parent.width
+        x: list.x
+        width: list.width
         height: Constants.statusBarHeight + Silica.Theme.paddingLarge
         gradient: Gradient {
             GradientStop {
@@ -480,7 +596,8 @@ Rectangle {
 
     Rectangle {
         anchors.bottom: parent.bottom
-        width: parent.width
+        x: list.x
+        width: list.width
         height: Silica.Theme.itemSizeMedium + Silica.Theme.paddingLarge + (list.atYBeginning ? 0 : newestNotifications.height + Silica.Theme.paddingLarge)
         gradient: Gradient {
             GradientStop {
@@ -499,10 +616,10 @@ Rectangle {
         id: newestNotifications
 
         objectName: "newestNotifications"
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenter: list.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: (hub.isInPeekMode ? 0 : Silica.Theme.itemSizeMedium) + Silica.Theme.paddingLarge
-        width: Math.max(0, Math.min(implicitWidth, parent.width - 2 * Silica.Theme.horizontalPageMargin))
+        width: Math.max(0, Math.min(implicitWidth, list.width - 2 * Silica.Theme.horizontalPageMargin))
         visible: !hub.overlayOpen && list.count > 0 && !list.atYBeginning
         text: qsTr("Newest notifications")
         onClicked: {

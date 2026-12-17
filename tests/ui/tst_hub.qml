@@ -420,6 +420,26 @@ TestCase {
         compare(hub.sources[0].unread, 2);
     }
 
+    function test_tabletRailKeepsFilterAcrossFold() {
+        addNotification(1, "mail");
+        addNotification(2, "messages");
+        hub.filterApp = "messages";
+        hub.unreadOnly = true;
+        const list = findChild(hub, "hubList");
+        const rail = findChild(hub, "hubSourceRail");
+        const chips = findChild(hub, "hubFilters");
+        hubWindow.width = Math.ceil(Math.max(10 * Silica.Theme.itemSizeLarge, 40 * Silica.Theme.fontSizeMedium));
+        tryVerify(() => rail.visible && !chips.visible);
+        tryCompare(list, "count", 1);
+        compare(list.x, rail.width);
+        hubWindow.width = 320;
+        tryVerify(() => chips.visible && !rail.visible);
+        compare(hub.filterApp, "messages");
+        compare(hub.unreadOnly, true);
+        compare(list, findChild(hub, "hubList"));
+        compare(list.count, 1);
+    }
+
     function test_filterNarrowsToOneApp() {
         addNotification(1, "mail");
         addNotification(2, "messages");

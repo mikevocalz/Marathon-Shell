@@ -47,6 +47,7 @@ ListItem {
 
             objectName: "summaryText"
             width: parent.width
+            font.weight: root.description.length ? Font.DemiBold : Font.Normal
             text: root.text
             textFormat: Text.PlainText
             wrapMode: Text.Wrap

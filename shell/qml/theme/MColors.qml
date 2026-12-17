@@ -6,7 +6,11 @@ import Marathon.Silica 1.0 as NativeStyle
 QtObject {
     readonly property color contentBackground: NativeStyle.ContentStyle.mediaBackground
     readonly property color contentForeground: NativeStyle.ContentStyle.mediaForeground
-    readonly property color glassTint: Qt.rgba(0.05, 0.05, 0.055, 0.78)
+    readonly property color glassTint: Qt.rgba(0.035, 0.075, 0.10, 0.78)
+    readonly property color night: "#06121f"
+    readonly property color inkGlass: Silica.Theme.rgba(night, 0.82)
+    readonly property color selectionWash: Silica.Theme.rgba(marathonTeal, 0.10)
+    readonly property color quietEdge: onContent(0.12)
     readonly property color keyboardBackground: Qt.rgba(0.04, 0.04, 0.05, 0.97)
     readonly property color brandStart: "#1de9b6"
     readonly property color brandEnd: "#00bfa5"

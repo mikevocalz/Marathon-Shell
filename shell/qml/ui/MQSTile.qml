@@ -2,7 +2,7 @@ import QtQuick
 import MarathonOS.Shell
 import Sailfish.Silica 1.0 as Silica
 
-// Quick Settings switch: a glass ring lit with the ambience highlight when
+// Quick Settings switch: a glass key lit with the ambience highlight when
 // on, its label beneath. Sized from Silica's units, so it grows with
 // the density and the user's interface size.
 Item {
@@ -22,6 +22,15 @@ Item {
     implicitWidth: Silica.Theme.itemSizeExtraLarge
     implicitHeight: circle.height + Silica.Theme.paddingSmall + labelText.height
 
+    activeFocusOnTab: true
+    Keys.onReturnPressed: event => {
+        if (!event.isAutoRepeat)
+            tile.toggled();
+    }
+    Keys.onSpacePressed: event => {
+        if (!event.isAutoRepeat)
+            tile.toggled();
+    }
     Accessible.role: Accessible.Button
     Accessible.name: label
     Accessible.checkable: checkable
@@ -35,12 +44,12 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: Silica.Theme.itemSizeSmall
         height: width
-        radius: width / 2
-        scale: tileMouse.pressed ? 0.92 : 1.0
-        // A glass ring, filled with the highlight when on.
-        color: tile.on ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : Silica.Theme.rgba(Silica.Theme.primaryColor, tileMouse.pressed ? 0.12 : 0)
-        border.width: Math.max(1, Math.round(Silica.Theme.paddingSmall / 4))
-        border.color: tile.busy ? Silica.Theme.rgba(Silica.Theme.highlightColor, busyPulse.bright ? 1 : Silica.Theme.opacityLow) : tile.on ? Silica.Theme.highlightColor : Silica.Theme.rgba(Silica.Theme.primaryColor, 0.35)
+        radius: MRadius.xl
+        scale: tileMouse.pressed && !MMotion.reduceMotion ? 0.96 : 1.0
+        // The lower edge also identifies an enabled switch without color.
+        color: tile.on ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : Silica.Theme.rgba(Silica.Theme.primaryColor, tileMouse.pressed ? 0.16 : 0.06)
+        border.width: tile.activeFocus ? Math.max(2, Silica.Theme.pixelRatio * 2) : Math.max(1, Math.round(Silica.Theme.paddingSmall / 4))
+        border.color: tile.activeFocus ? MColors.textPrimary : tile.busy ? Silica.Theme.rgba(Silica.Theme.highlightColor, busyPulse.bright ? 1 : Silica.Theme.opacityLow) : tile.on ? Silica.Theme.highlightColor : MColors.quietEdge
 
         Behavior on border.color {
             enabled: tile.busy && !MMotion.reduceMotion
@@ -63,6 +72,14 @@ Item {
             }
         }
 
+        Rectangle {
+            visible: tile.on
+            width: parent.width / 3
+            height: Math.max(2, Silica.Theme.pixelRatio * 2)
+            color: Silica.Theme.highlightColor
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+        }
         GlyphIcon {
             anchors.centerIn: parent
             name: tile.iconName
@@ -79,6 +96,8 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: tile.width
         text: tile.label
+        textFormat: Text.PlainText
+        font.weight: tile.on ? MTypography.weightDemiBold : MTypography.weightNormal
         color: tile.on ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
         font.family: Silica.Theme.fontFamily
         font.pixelSize: Silica.Theme.fontSizeTiny

@@ -8,6 +8,7 @@ S.PageHeader {
     wrapMode: Text.Wrap
     descriptionWrapMode: Text.Wrap
     _titleItem.textFormat: Text.PlainText
+    _titleItem.font.weight: Font.DemiBold
     Accessible.role: Accessible.Heading
     Accessible.name: title
     Accessible.description: description
