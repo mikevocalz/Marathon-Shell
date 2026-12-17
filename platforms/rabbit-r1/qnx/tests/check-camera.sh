@@ -21,8 +21,8 @@ build() {
 }
 build board -DR1_CAMSV_MODEL -DR1_BOARD_MODEL -DR1_CAMSV_IRQ_MODEL -DR1_DMA_MODEL \
     -DR1_BOARD_SWIVEL_MODEL board-test.c board.c capture.c dma.c irq.c preview.c motor.c ../power/thermal.c
-for i in {0..12};do "$out/board" "$i"; done
-echo 'PASS 13 HI846 scenarios including initial home, fresh thermal sample, parking, refused lease and interrupted movement'
+for i in {0..13};do "$out/board" "$i"; done
+echo 'PASS 14 HI846 scenarios including initial home, fresh thermal sample, parking failure, refused lease and interrupted movement'
 build lens motor.c motor-test.c
 "$out/lens"
 build pins -DR1_GPIO_MODEL motor-gpio.c motor.c motor-gpio-test.c -lfdt

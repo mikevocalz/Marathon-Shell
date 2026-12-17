@@ -115,8 +115,14 @@ int r1_input_start(struct r1_audio_board *b,int consent){
 int r1_input_read(struct r1_audio_board *b,int16_t *out,unsigned frames){
     if(!b || !b->recording || b->retired) return -1;
     uint64_t now=board_time(b);
+    /* A cursor change after the deadline must not copy late microphone
+     * samples into the client, even if the ring has not wrapped. */
+    if(now<b->progress || now-b->progress>=20000){
+        (void)r1_input_stop(b);
+        return -1;
+    }
     int n=r1_stream_pump(&b->io,&b->output.stream,out,frames,now);
-    if(n<0 || now<b->progress || now-b->progress>=20000){
+    if(n<0){
         (void)r1_input_stop(b);
         return -1;
     }

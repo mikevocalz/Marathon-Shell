@@ -206,7 +206,10 @@ int internal_write(struct internal *d,uint32_t n,const void *src) {
   return src && block(d,n,NULL,src);
 }
 int internal_open(struct internal *d,const struct r1_bus *bus) {
-  if(!d || !bus || !bus->get || !bus->put || !bus->us) return 0;
+  if(!d) return 0;
+  /* A rejected reopen revokes the old controller before returning. */
+  d->valid=0;
+  if(!bus || !bus->get || !bus->put || !bus->us) return 0;
   *d=(struct internal){.bus=*bus};
   struct request r={&d->bus,&d->report,bus->us(bus->ctx)};
   uint8_t ext[512];

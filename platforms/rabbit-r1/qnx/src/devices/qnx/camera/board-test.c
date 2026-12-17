@@ -9,7 +9,7 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
-static enum { NORMAL, NO_TRIM, BEFORE_RESET, AFTER_RESET, RETIRED, LOST_DMA, TEARDOWN, STALE, FIRST_SHOT, STALE_HOME, FAILED_HOME, LOST_LEASE, NO_REFRESH } fault;
+static enum { NORMAL, NO_TRIM, BEFORE_RESET, AFTER_RESET, RETIRED, LOST_DMA, TEARDOWN, STALE, FIRST_SHOT, STALE_HOME, FAILED_HOME, LOST_LEASE, NO_REFRESH, FAILED_PARK } fault;
 static uint32_t c[1024], s[8192], pol[8], gic[1024], out[R1_WIDTH * R1_HEIGHT];
 static uint8_t data[R1_CAM_DMA];
 static int attached, mapped, freed, powered, reset, read_after_vsync, stopped;
@@ -119,7 +119,10 @@ static unsigned steps, checks;
 static int safe_move(void *ctx) {(void)ctx;return !powered;}
 static int motor_pin(void *ctx,enum motor_pin pin,int high) {
   (void)ctx;assert(!powered);
-  if(pin==STEP && high && ++steps==12 && fault==FAILED_HOME) return -1;
+  if(pin==STEP && high) {
+    ++steps;
+    if((steps==12 && fault==FAILED_HOME) || (steps==2161 && fault==FAILED_PARK)) return -1;
+  }
   return 0;
 }
 static int motor_wait(void *ctx,unsigned us){(void)ctx;assert(!powered && us);return 0;}
@@ -141,7 +144,7 @@ int r1_motor_bind(struct motor *m,struct r1_swivel_io *io,const void *tree,size_
 int main(int argc, char **argv) {
   assert(argc == 2);
   fault = atoi(argv[1]);
-  assert(fault<=NO_REFRESH);
+  assert(fault<=FAILED_PARK);
   pol[7] = 1u << 19;
   C(0x53c) = 0x100; C(0x10) = 0x40000000; C(0x20) = 2;
   struct r1_camera_board b = {
@@ -171,6 +174,10 @@ int main(int argc, char **argv) {
       if(fault==FIRST_SHOT) {
           assert(result==R1_CAM_OK && steps==2700 && checks==3 && lens.angle==90);
           assert(out[0]==UINT32_MAX && !b.quarantined);
+      } else if(fault==FAILED_PARK) {
+          assert(result==R1_CAM_QUARANTINED && b.quarantined && !lens.known && steps==2161);
+          assert(read_after_vsync==2);
+          for(size_t i=0;i<R1_WIDTH*R1_HEIGHT;i++) assert(!out[i]);
       } else if(fault==FAILED_HOME) {
           assert(result==R1_CAM_QUARANTINED && b.quarantined && !lens.known && steps==12);
       } else {

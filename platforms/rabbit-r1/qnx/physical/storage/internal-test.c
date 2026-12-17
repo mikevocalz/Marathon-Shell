@@ -44,6 +44,10 @@ int main(int argc,char **argv) {
     assert(internal_write(&d,4096,buf) && writes==1 && !memcmp(buf,payload,512));
     memset(buf,0,512);
     assert(internal_read(&d,4096,buf) && !memcmp(buf,payload,512));
+    assert(!internal_open(&d,NULL) && !internal_write(&d,4096,buf) && writes==1);
+    prepare(&f);assert(internal_open(&d,&bus));
+    struct r1_bus bad=bus;bad.us=NULL;
+    assert(!internal_open(&d,&bad) && !internal_read(&d,4096,buf) && !internal_write(&d,4096,buf));
     for(unsigned i=1;i<=n;i++){
         prepare(&f);f.fail=i;
         assert(!internal_open(&d,&bus) && !internal_write(&d,4096,buf));

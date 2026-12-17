@@ -141,6 +141,10 @@ enum r1_cam_result r1_board_capture(Board *b, uint32_t *out, size_t count) {
 #if defined(R1_CAMERA_BOARD) || defined(R1_BOARD_SWIVEL_MODEL)
   if (!b->quarantined && swivel(b->motor,90)) b->quarantined=1;
 #endif
+  /* Preview conversion precedes teardown and parking. A late failure
+   * invalidates the converted pixels just as it invalidates the lease. */
+  if (b->quarantined && result==R1_CAM_OK)
+    for (size_t i=0;i<R1_WIDTH*R1_HEIGHT;i++) out[i]=0;
   return b->quarantined ? R1_CAM_QUARANTINED : result;
 }
 #endif

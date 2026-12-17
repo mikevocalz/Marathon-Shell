@@ -50,6 +50,12 @@ int main(int argc,char **argv){
     assert(!r1_input_stop(&b) && !afe[4] && !b.retired);
     for(int j=0;j<4096;j++) assert(!sram[j]);
     assert(!r1_input_start(&b,1));
+    for(int j=0;j<480;j++) samples[j]=777;
+    afe[0x8c/4]=0x11221000+960;
+    st.now+=20000;
+    assert(r1_input_read(&b,samples,240)<0 && !b.recording && !afe[4]);
+    for(int j=0;j<480;j++) assert(samples[j]==777);
+    assert(!r1_input_start(&b,1));
     st.now+=30000;
     assert(r1_input_read(&b,samples,240)<0 && !b.recording && !afe[4]);
     assert(!r1_audio_end(&b.output));
