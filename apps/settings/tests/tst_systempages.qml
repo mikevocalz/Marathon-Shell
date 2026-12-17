@@ -524,9 +524,49 @@ TestCase {
         compare(child(pushed(s.app, s.page), "secretField").label, "System password");
     }
 
+    function openRemoteAccess() {
+        const s = open("developer");
+        const access = child(s.page, "developerAccess");
+        verify(access.enabled);
+        access.clicked(null);
+        s.page = pushed(s.app, s.page);
+        compare(s.page.objectName, "developerAccessPage");
+        return s;
+    }
+
+    function test_localDiagnosticsWithoutSsh() {
+        const s = open("developer");
+        const access = child(s.page, "developerAccess");
+        verify(!access.enabled);
+        access.clicked(null);
+        compare(s.app.pageStack.currentPage, s.page);
+        for (const name of ["Input", "Performance", "Runtime", "Log"]) {
+            const item = child(s.page, name === "Log" ? "developerLogs" : "developer" + name);
+            verify(item.enabled);
+            item.clicked(null);
+            const detail = pushed(s.app, s.page);
+            compare(detail.objectName, "developer" + name + "Page");
+            s.app.pageStack.pop(undefined, PageStackAction.Immediate);
+            back(s);
+        }
+        compare(Security.calls, []);
+        Security.remoteConnection = "off";
+        verify(access.enabled);
+    }
+
+    function test_remoteAccessLost() {
+        Security.remoteConnection = "off";
+        const s = openRemoteAccess();
+        Security.remoteConnection = "unavailable";
+        verify(!child(s.page, "remoteSwitch").enabled);
+        verify(!child(s.page, "passwordField").enabled);
+        child(s.page, "remoteSwitch").clicked(null);
+        compare(Security.calls, []);
+    }
+
     function test_remoteConnectionOffOffersAPassword() {
         Security.remoteConnection = "off";
-        const s = open("developer");
+        const s = openRemoteAccess();
         const remote = child(s.page, "remoteSwitch");
         verify(!remote.checked);
         compare(child(s.page, "passwordField").text, "abcd-efgh-jkmn");
@@ -538,7 +578,7 @@ TestCase {
 
     function test_remoteConnectionOnWithoutAPin() {
         Security.remoteConnection = "off";
-        const s = open("developer");
+        const s = openRemoteAccess();
         child(s.page, "remoteSwitch").clicked(null);
         compare(Security.calls, [["remote", true, "abcd-efgh-jkmn", ""]]);
         verify(child(s.page, "remoteSwitch").busy);
@@ -552,7 +592,7 @@ TestCase {
     function test_remoteConnectionAsksForThePin() {
         Security.remoteConnection = "off";
         Security.hasQuickPIN = true;
-        const s = open("developer");
+        const s = openRemoteAccess();
         child(s.page, "remoteSwitch").clicked(null);
         const dialog = pushed(s.app, s.page);
         verify(!dialog.canAccept);
@@ -577,7 +617,7 @@ TestCase {
                 address: "192.168.1.20"
             }
         ];
-        const s = open("developer");
+        const s = openRemoteAccess();
         compare(child(s.page, "passwordField").text, "");
         compare(child(s.page, "connectHint").text, "On the computer, run ssh user@172.16.42.1");
         child(s.page, "passwordField").text = "a-new-password";
@@ -588,7 +628,7 @@ TestCase {
 
     function test_remoteConnectionOff() {
         Security.remoteConnection = "on";
-        const s = open("developer");
+        const s = openRemoteAccess();
         child(s.page, "remoteSwitch").clicked(null);
         compare(Security.calls, [["remote", false, "", ""]]);
         compare(child(s.page, "connectHint").text, "Connect a USB cable or join a Wi-Fi network to get an address.");

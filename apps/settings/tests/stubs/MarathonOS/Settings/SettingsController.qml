@@ -54,6 +54,11 @@ QtObject {
     property bool bluetoothDialogPairing: false
     property string bluetoothDialogError: ""
 
+    signal performanceSampled(var sample)
+    function samplePerformance() {
+        performanceSampled({});
+    }
+
     property var remoteAddressList: []
     property var calls: []
 

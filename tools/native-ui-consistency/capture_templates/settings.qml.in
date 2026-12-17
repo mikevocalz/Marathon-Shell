@@ -1,0 +1,46 @@
+import QtQuick
+import QtQuick.Window
+import QtTest
+import Sailfish.Silica 1.0
+import Marathon.Silica 1.0
+import Marathon.Platform 1.0
+import "@REPO@/apps/settings"
+
+TestCase {
+    id: testCase
+    name: "NativeReviewSettings"
+    when: windowShown
+    visible: true
+    width: 320
+    height: 640
+
+    Component { id: appComponent; SettingsApp {} }
+@HELPERS@
+
+    function checkCompactHub(page) {
+        for (const name of ["developerAccess", "developerRuntime", "developerInput", "developerPerformance", "developerLogs"]) {
+            const row = findChild(page, name);
+            verify(row && row.visible, name);
+            const corner = row.mapToItem(page, row.width, row.height);
+            verify(corner.x <= page.width + 1 && corner.y <= page.height + 1, name + " extends beyond the screen");
+            compare(findChild(row, "summaryText").lineCount, 1, name);
+        }
+    }
+
+    function test_capture() {
+        Security.reset();
+        Security.remoteConnection = "off";
+        const app = createTemporaryObject(appComponent, testCase, { width: 640, height: 480 });
+        verify(app);
+        tryVerify(() => app.pageStack.currentPage !== null && !app.pageStack.busy);
+        verify(app.openPage("developer", PageStackAction.Immediate));
+        capture(app, "developer-r1-640x480", 640, 480);
+        checkCompactHub(app.pageStack.currentPage);
+        capture(app, "developer-phone-320x640", 320, 640);
+        checkCompactHub(app.pageStack.currentPage);
+        capture(app, "developer-tablet-1280x800", 1280, 800);
+        findChild(app.pageStack.currentPage, "developerInput").clicked(null);
+        tryVerify(() => app.pageStack.currentPage.objectName === "developerInputPage");
+        capture(app, "developer-input-640x480", 640, 480);
+    }
+}
