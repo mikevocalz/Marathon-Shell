@@ -21,6 +21,9 @@ python3 "$driver/audio/profile.py" "$amp" >"$out/profile.inc"
 cc "${flags[@]}" physical/{sidekey,audio-pmic-test}.c -o "$out/pmic"
 "$out/pmic"
 for fault in busy id bad timeout; do "$out/pmic" "$fault"; done
+cc "${flags[@]}" -DR1_RADIO_PMIC physical/{sidekey,radio-pmic-test}.c -o "$out/radio-pmic"
+"$out/radio-pmic"
+for fault in bad timeout; do "$out/radio-pmic" "$fault"; done
 cc -std=c11 -pthread -DR1_SIDEKEY_TEST -DR1_AUDIO_PMIC physical/{sidekey,sidekey-test}.c -o "$out/buttons"
 "$out/buttons"
 for fault in between map disabled uninit busy stale wrong-id timeout bad-data; do "$out/buttons" "$fault"; done

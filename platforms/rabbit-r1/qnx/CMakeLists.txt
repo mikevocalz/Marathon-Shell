@@ -42,7 +42,7 @@ if(R1_AMP_PROFILE)
         physical/storage/msdc.c physical/startup/boot_record.c physical/sidekey.c)
     target_compile_definitions(marathon-r1 PRIVATE _QNX_SOURCE R1_NVDATA_READ=1
         R1_CAMERA_BOARD R1_CAMERA_DMA R1_CAMERA_POWER R1_CAMSV_IRQ R1_CAM_I2C2
-        R1_CAMSV_CAPTURE R1_POWER_SAMPLES R1_SIDEKEY_PHYSICAL R1_AUDIO_PMIC)
+        R1_CAMSV_CAPTURE R1_POWER_SAMPLES R1_SIDEKEY_PHYSICAL R1_AUDIO_PMIC R1_RADIO_PMIC)
     target_compile_features(marathon-r1 PRIVATE c_std_11)
     target_compile_options(marathon-r1 PRIVATE -Wall -Wextra -Werror)
     target_include_directories(marathon-r1 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${r1}/camera"

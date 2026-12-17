@@ -110,6 +110,9 @@ struct r1_key_stats r1_key_stats(void) { return stats; }
 static int stopped;
 #ifdef R1_AUDIO_PMIC
 #include "audio-pmic.inc"
+#ifdef R1_RADIO_PMIC
+#include "radio-pmic.inc"
+#endif
 #endif
 static int sample_key(uint64_t ms) {
   /* A late response after timeout has ambiguous ownership. Stop until the
