@@ -72,6 +72,24 @@ int r1_run_camera(struct r1_worker_control *c,struct camera_worker *w){
 #ifdef R1_NVDATA_READ
 #ifdef __QNXNTO__
 #include "radio/qwdi-control.h"
+int r1_run_mapped_wifi(struct r1_worker_control *c,struct soc1_board *b,struct soc1_memory *m,
+                       const struct r1_bus *storage,const struct soc1_policy *policy,uint64_t end){
+    if(!c || !b || !m || !storage || !soc1_policy_valid(policy) ||
+       !b->dma.now || b->dma.now(b->dma.context)>=end ||
+       __atomic_load_n(&c->stop,__ATOMIC_ACQUIRE) || soc1_memory_open(m)) return -1;
+    if(soc1_memory_bind(m,b)) {
+        soc1_memory_close(m);
+        return -1;
+    }
+    /* The owner must already hold BTIF power, clocks and IRQ exclusion.
+     * Verify PIO mode before attempting a firmware transfer. */
+    if(!b->admit_wlan || !b->authorize_dma || !b->dma.owned ||
+       !b->domain.read32 || !b->domain.write32 || !b->domain.delay_us ||
+       __atomic_load_n(&c->stop,__ATOMIC_ACQUIRE) ||
+       btif_bind_mapped(&b->btif,m->btif,4096,end)) return -1;
+    /* Never unmap on worker exit. A failed start can leave DMA running. */
+    return r1_run_wifi(c,b,m->tree,m->bytes,storage,policy,end);
+}
 static int serve_control(void *ctx){return soc1_control_poll(ctx);}
 #endif
 /* Run on the board owner's worker. The owner must hold its grant until

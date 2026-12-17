@@ -4,7 +4,11 @@ The R1 uses the MT6765 integrated SOC1 E1 radio. Marathon can stage the six stoc
 
 ## Driver boundary
 
-Call `r1_run_wifi` on a joinable worker with the active loader tree, a fresh `soc1_board`, an idle storage grant, a verified regulatory policy and a monotonic deadline in microseconds. The owner must hold the power rails, clocks, reset, BTIF, Wi-Fi aperture, interrupt routing and both protected memory pools. The shared pool is 4 MiB and the DMA pool is 3 MiB. Keep the owner alive through shutdown. After an uncertain failure, quiesce the hardware before releasing any mappings or attempting another start.
+On AArch64 QNX, call `r1_run_mapped_wifi` on the board owner's joinable worker. Supply a fresh `soc1_board`, a zeroed `soc1_memory`, an idle storage grant, a verified regulatory policy and a monotonic deadline in microseconds. The owner must hold the power rails, clocks, reset, BTIF, interrupt routing and memory protection grants. Keep those grants and both objects alive through shutdown. Stop and join the worker, quiesce DMA and assert reset before calling `soc1_memory_close`. A failed close retains the mappings when the reset or protection check fails.
+
+The December 17 R1 boot report showed a 158842-byte tree with a 4 MiB shared region at `0xbf000000` and a 3 MiB Wi-Fi region at `0xbe000000`. Both were outside QNX system RAM. Each boot uses the live tree. The worker checks the physical extent of each uncached mapping, maps the device registers separately and checks BTIF mode. Reading the tree alone cannot establish that the radio may access the regions.
+
+The guest-only `qnx-memory-test` checks that QNX can map and release both regions and both register banks without touching their contents. Its reset and protection callbacks are simulated. Never install the test binary in a hardware image.
 
 The board worker verifies firmware and reads the factory Wi-Fi record before changing the controller. It publishes only the bounded ROM and N9 ranges and reads back each transfer. It checks the MCU handshake, requests host control through LPCTL, programs the AXI queue quotas, starts polling DMA, checks the N9 identity twice and restricts scans to the intersection of board policy, calibration and hardware support. The Settings endpoint appears only after startup succeeds. The discovery configuration prohibits initiating transmissions. Keep it in effect until a station owner installs an approved transmit policy.
 
