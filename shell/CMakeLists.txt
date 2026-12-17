@@ -100,6 +100,9 @@ endif()
 
 set(QML_FILES
     qml/Main.qml
+    qml/CompanionLauncher.qml
+    qml/ui/MFocusPlate.qml
+    qml/ui/MLightField.qml
     qml/MarathonShell.qml
     qml/components/AppBackdropBlur.qml
     qml/components/MarathonLockScreen.qml
@@ -221,6 +224,7 @@ set(QML_FILES
     qml/core/Weather.js
     qml/core/Clock.js
     qml/core/Scales.js
+    qml/core/FoldLayout.js
     qml/core/LauncherGrid.js
     qml/core/OverviewGrid.js
 )
@@ -292,7 +296,7 @@ foreach(singleton_file ${SINGLETON_FILES})
     )
 endforeach()
 # Imported by path; a qmldir entry makes the module ambiguous.
-set_source_files_properties(qml/ui/PhosphorGlyphs.js qml/core/Agenda.js qml/core/LauncherGrid.js qml/core/OverviewGrid.js
+set_source_files_properties(qml/ui/PhosphorGlyphs.js qml/core/Agenda.js qml/core/FoldLayout.js qml/core/LauncherGrid.js qml/core/OverviewGrid.js
     qml/core/BatteryWarning.js qml/core/Weather.js qml/core/Clock.js qml/core/Scales.js PROPERTIES
     QT_QML_SKIP_QMLDIR_ENTRY TRUE
 )

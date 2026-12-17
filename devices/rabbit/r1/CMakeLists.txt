@@ -8,6 +8,8 @@ get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 set(resources
     "${CMAKE_CURRENT_SOURCE_DIR}/Preview.qml"
     "${root}/shell/qml/core/LauncherGrid.js"
+    "${root}/shell/qml/ui/MFocusPlate.qml"
+    "${root}/shell/qml/ui/MLightField.qml"
     "${root}/shell/qml/components/WheelNavigation.qml")
 foreach(app phone messages email calendar camera gallery music clock notes maps calculator settings terminal)
     list(APPEND resources "${root}/apps/${app}/assets/icon.svg")

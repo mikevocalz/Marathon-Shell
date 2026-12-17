@@ -19,7 +19,7 @@ Item {
     readonly property real swipeTravel: height * 0.15
     // Short/square screens (HackberryPi, Q25) place by height, not design px.
     readonly property bool compactDevice: typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact
-    readonly property bool compactLayout: compactDevice || Constants.isSquareScreen || Constants.screenHeight < 800
+    readonly property bool compactLayout: compactDevice || Constants.isSquareScreen || height < 800 * Constants.scaleFactor
     // Honour Settings → Display & Brightness → Screen Timeout for the
     // lock screen too. SettingsManager.screenTimeout==0 means "Never"
     // (handled below in idleTimer.running). Falls back to the previous
@@ -117,6 +117,20 @@ Item {
             refreshNotifications(true);
         }
     }
+
+    // When the hinge moves again the stack can regain room for hidden rows.
+    Timer {
+        id: refit
+        interval: 120
+        onTriggered: if (lockScreen.visible) {
+            lockScreen.refreshNotifications();
+            Qt.callLater(lockScreen.fitNotifications);
+        }
+    }
+    onHeightChanged: if (visible)
+        refit.restart()
+    onWidthChanged: if (visible)
+        refit.restart()
 
     property int moreCount: 0
 
@@ -256,6 +270,14 @@ Item {
             anchors.fill: parent
             color: MColors.contentBackground
             visible: lockWallpaper.status !== Image.Ready
+        }
+        Loader {
+            anchors.fill: parent
+            active: lockWallpaper.status === Image.Error || lockWallpaper.status === Image.Null
+            sourceComponent: MLightField {
+                ground: MColors.night
+                accent: MColors.accent
+            }
         }
         Image {
             id: lockWallpaper
@@ -469,11 +491,7 @@ Item {
         }
 
         // ── Clock cluster ───────────────────────────────────
-        // Two layouts per the JSX: LockScreen() puts the clock at
-        // top:190 / 84 px / -2 tracking; LockMedia() shifts it up
-        // to top:170 / 76 px / -1.5 tracking so the media card at
-        // top:360 has breathing room. Switches automatically when
-        // MPRIS2Controller.hasActivePlayer flips.
+        // Reserve room for media and adapt to the available pane height.
         Column {
             id: clockColumn
 
@@ -512,8 +530,12 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 fontSizeMode: Text.HorizontalFit
                 readonly property real preferredSize: Silica.Theme.fontSizeHuge * (clockColumn.mediaActive ? 1.6 : 1.9)
-                font.pixelSize: Math.round(lockScreen.compactDevice ? Math.min(preferredSize, lockScreen.height * 0.13) : preferredSize)
-                font.weight: Font.ExtraLight
+                font.pixelSize: Math.round(lockScreen.compactLayout ? Math.min(preferredSize, lockScreen.height * 0.13) : Math.min(preferredSize * 1.15, lockScreen.height * 0.14))
+                font.weight: Font.Light
+                font.letterSpacing: -Silica.Theme.fontSizeHuge * 0.07
+                font.features: ({
+                        "tnum": 1
+                    })
                 color: clockTone.glyph
                 style: Text.Outline
                 styleColor: clockTone.halo
@@ -521,6 +543,10 @@ Item {
 
             Silica.Label {
                 objectName: "lockDay"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                fontSizeMode: Text.HorizontalFit
+                font.weight: Font.DemiBold
                 text: Qt.formatDate(clockColumn.today, "dddd")
                 anchors.horizontalCenter: parent.horizontalCenter
                 font.pixelSize: clockColumn.mediaActive ? Silica.Theme.fontSizeMedium : Silica.Theme.fontSizeLarge
@@ -531,6 +557,9 @@ Item {
             Silica.Label {
                 //: Qt date format pattern: keep the letters d, M, y; reorder or add separators only. Day and month for the lock screen date, e.g. 26 October
                 text: Qt.formatDate(clockColumn.today, qsTr("d MMMM"))
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                fontSizeMode: Text.HorizontalFit
                 anchors.horizontalCenter: parent.horizontalCenter
                 font.pixelSize: clockColumn.mediaActive ? Silica.Theme.fontSizeMedium : Silica.Theme.fontSizeLarge
                 color: dateTone.glyph
@@ -552,7 +581,7 @@ Item {
             anchors.leftMargin: Math.round(18 * Constants.scaleFactor)
             anchors.rightMargin: Math.round(18 * Constants.scaleFactor)
             anchors.top: parent.top
-            anchors.topMargin: lockScreen.compactLayout ? Math.round(lockScreen.height * 0.44) : Math.round(360 * Constants.scaleFactor)
+            anchors.topMargin: Math.max(clockColumn.y + clockColumn.height + Silica.Theme.paddingMedium, lockScreen.compactLayout ? Math.round(lockScreen.height * 0.44) : Math.round(360 * Constants.scaleFactor))
             visible: hasMedia
             z: 8
         }
@@ -565,8 +594,8 @@ Item {
 
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: Silica.Theme.horizontalPageMargin
-            anchors.rightMargin: Silica.Theme.horizontalPageMargin
+            anchors.leftMargin: Math.max(Silica.Theme.horizontalPageMargin, (parent.width - 7 * Silica.Theme.itemSizeLarge) / 2)
+            anchors.rightMargin: anchors.leftMargin
             anchors.top: lockScreenMediaPlayer.visible ? lockScreenMediaPlayer.bottom : clockColumn.bottom
             anchors.topMargin: Silica.Theme.paddingLarge * 2
             spacing: Silica.Theme.paddingMedium
@@ -595,6 +624,7 @@ Item {
                         anchors.fill: parent
                         backdrop: glassBackdrop.texture
                         pressed: notifArea.pressed
+                        radius: MRadius.xl
                     }
 
                     Row {

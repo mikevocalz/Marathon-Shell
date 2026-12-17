@@ -12,7 +12,7 @@ Item {
 
     readonly property real scaleFactor: Constants.scaleFactor || 1.0
     readonly property bool compactDevice: typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact
-    readonly property bool compactLayout: compactDevice || Constants.isSquareScreen || Constants.screenHeight < 800
+    readonly property bool compactLayout: compactDevice || Constants.isSquareScreen || maxHeight < 800 * Constants.scaleFactor
 
     // The shade's fully-open height, supplied by the shell. `height` grows
     // from 0 while the shade opens, so it cannot be used to decide whether
@@ -57,7 +57,7 @@ Item {
         blurMax: MBlur.xl
         saturation: 0.8
         brightness: -0.05
-        tint: MColors.scrim(0.5)
+        tint: Silica.Theme.rgba(MColors.night, 0.65)
     }
 
     // The drawn height: follows UIStore while a finger drags the shade and
@@ -394,9 +394,9 @@ Item {
         Column {
             id: content
 
-            x: Silica.Theme.horizontalPageMargin
+            x: (shadeScroll.width - width) / 2
             y: Silica.Theme.paddingMedium
-            width: shadeScroll.width - Silica.Theme.horizontalPageMargin * 2
+            width: Math.max(0, Math.min(shadeScroll.width - Silica.Theme.horizontalPageMargin * 2, 10 * Silica.Theme.itemSizeLarge))
             spacing: quickSettings.compactLayout ? Silica.Theme.paddingLarge : Silica.Theme.paddingLarge * 2
 
             layer.enabled: true
@@ -421,8 +421,9 @@ Item {
                     //: Qt date format pattern: keep the letters d, M, y; reorder or add separators only. Weekday, day and month for the quick settings date, e.g. Monday, 26 October
                     text: Qt.formatDate(SystemStatusStore.dateString ? new Date() : new Date(), qsTr("dddd, d MMMM"))
                     truncationMode: Silica.TruncationMode.Fade
-                    color: Silica.Theme.secondaryHighlightColor
-                    font.pixelSize: Silica.Theme.fontSizeSmall
+                    color: MColors.textPrimary
+                    font.pixelSize: Silica.Theme.fontSizeMedium
+                    font.weight: MTypography.weightDemiBold
                 }
                 Row {
                     id: headerButtons
@@ -447,13 +448,13 @@ Item {
                 }
             }
 
-            // ── Switches, four across ────────────────────────────
+            // Reflow the switches within the pane, including large text.
             Grid {
                 id: tileGrid
 
                 objectName: "tileGrid"
                 width: parent.width
-                columns: quickSettings.compactDevice ? Math.max(2, Math.min(4, Math.floor(width / (110 * quickSettings.scaleFactor)))) : 4
+                columns: Math.max(1, Math.min(6, Math.floor(width / Math.max(Silica.Theme.itemSizeSmall + Silica.Theme.paddingMedium, Silica.Theme.fontSizeTiny * 6))))
                 rowSpacing: quickSettings.compactLayout ? Silica.Theme.paddingMedium : Silica.Theme.paddingLarge
                 readonly property real cellWidth: width / columns
 

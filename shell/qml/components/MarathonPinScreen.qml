@@ -24,10 +24,10 @@ Item {
     // via Constants.isSquareScreen + a height-based fallback and shrink
     // the keypad to fit.
     readonly property bool compactDevice: typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact
-    readonly property bool compactLayout: compactDevice || Constants.isSquareScreen || Constants.screenHeight < 800
+    readonly property bool compactLayout: compactDevice || Constants.isSquareScreen || height < 800 * Constants.scaleFactor
     // Compact sizes target real screen pixels: the scale factor on these
     // screens varies with how the panel's size is reported.
-    readonly property real compactUnit: (compactDevice && height > 0 ? height : Constants.screenHeight) / 720 / Constants.scaleFactor
+    readonly property real compactUnit: Math.min(height > 0 ? height : Constants.screenHeight, width > 0 ? width * 2 : Infinity, 800 * Constants.scaleFactor) / 720 / Constants.scaleFactor
     readonly property real keyButtonSize: compactLayout ? Math.round(64 * compactUnit) : 56
     readonly property real keyCellPadding: compactLayout ? 6 * compactUnit : 12
     readonly property real keypadRowSpacing: compactLayout ? 6 * compactUnit : 12

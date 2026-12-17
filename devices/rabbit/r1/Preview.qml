@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import "../../../shell/qml/ui" as Chrome
 import "../../../shell/qml/components" as Shell
 import "../../../shell/qml/core/LauncherGrid.js" as Grid
 
@@ -85,13 +86,35 @@ Window {
         sequence: "Esc"
         onActivated: root.opened = ""
     }
+    Chrome.MLightField {
+        anchors.fill: parent
+        accent: "#5ef6de"
+        ground: "#06121f"
+    }
     Text {
-        x: 24
+        x: 26
         y: 24
-        text: "MARATHON   /   R1       •       INPUT PREVIEW"
-        font.letterSpacing: 2
-        font.pixelSize: 14
-        color: "#a3bbd5"
+        text: root.opened ? "Marathon" : "Apps"
+        font.pixelSize: 32
+        font.weight: Font.DemiBold
+        color: "white"
+    }
+    Row {
+        visible: !root.opened
+        anchors.right: parent.right
+        anchors.rightMargin: 28
+        y: 46
+        spacing: 6
+        Repeater {
+            model: Grid.pageCount(root.names.length, root.capacity)
+            Rectangle {
+                required property int index
+                width: index === root.page ? 24 : 6
+                height: 6
+                radius: height / 2
+                color: index === root.page ? "#5ef6de" : "#64808f"
+            }
+        }
     }
     Grid {
         visible: !root.opened
@@ -100,15 +123,20 @@ Window {
         columns: root.columns
         Repeater {
             model: Math.min(root.capacity, root.names.length - root.page * root.capacity)
-            delegate: Rectangle {
+            delegate: Item {
                 id: cell
                 required property int index
                 readonly property string label: root.names[root.page * root.capacity + index] || ""
                 width: (root.width - 40) / root.columns
                 height: 132
-                radius: 24
-                color: root.selected === index ? "#324054" : "transparent"
-                border.color: root.selected === index ? "#5ef6de" : "transparent"
+                Chrome.MFocusPlate {
+                    anchors.fill: parent
+                    anchors.margins: 3
+                    visible: root.selected === cell.index
+                    accent: "#5ef6de"
+                    corner: 14
+                    stroke: 2
+                }
                 Text {
                     visible: icon.status === Image.Error
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -130,6 +158,7 @@ Window {
                     y: 92
                     text: cell.label
                     font.pixelSize: 16
+                    font.weight: Font.DemiBold
                     color: "white"
                 }
                 TapHandler {
@@ -151,7 +180,7 @@ Window {
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.height - 60
         text: root.opened ? "Sample selection   •   Tap or Esc to return" : "↑ ↓ Browse    Return Select    R Rotate    " + (root.page + 1) + " / " + Grid.pageCount(root.names.length, root.capacity)
-        font.pixelSize: 17
+        font.pixelSize: 16
         color: "#b9cce4"
     }
     TapHandler {

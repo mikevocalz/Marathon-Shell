@@ -9,7 +9,10 @@ import Sailfish.Silica 1.0 as Silica
 Item {
     id: shell
 
+    readonly property bool allowCompanion: SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !showPinScreen && (state === "home" || state === "app") && !inputGate.overlayActive && !pageView.appEditing && !pageView.hubOverlayOpen && !UIStore.settingsOpen
+
     Comp.WheelNavigation {
+        id: inputGate
         readonly property bool homeActive: shell.state === "home" && SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !shell.showPinScreen && !UIStore.appWindowOpen && !UIStore.settingsOpen
         readonly property bool overlayActive: PermissionManager.promptActive || UIStore.searchOpen || UIStore.quickSettingsOpen || UIStore.clipboardManagerOpen || virtualKeyboard.active || confirmDialog.shown || powerMenu.showing || shareSheet.shown || filePicker.shown || keelDialogs.count > 0 || peekFlow.peekProgress > 0 || AlarmManagerCpp.hasActiveAlarm
 
@@ -1240,6 +1243,14 @@ Item {
         clip: true
         z: Constants.zIndexBackground
 
+        Loader {
+            anchors.fill: parent
+            active: !shell.wallpaperCovered && (wallpaperImage.status === Image.Error || wallpaperImage.status === Image.Null)
+            sourceComponent: MLightField {
+                ground: MColors.night
+                accent: MColors.accent
+            }
+        }
         Image {
             id: wallpaperImage
             width: shell.width

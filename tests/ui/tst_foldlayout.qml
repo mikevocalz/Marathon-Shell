@@ -1,0 +1,125 @@
+import QtQuick
+import QtTest
+import "../../shell/qml/core/FoldLayout.js" as FoldLayout
+
+TestCase {
+    name: "FoldLayout"
+
+    function feature() {
+        return {
+            windowWidth: 800,
+            windowHeight: 600,
+            orientation: "VERTICAL",
+            state: "FLAT",
+            isSeparating: true,
+            occlusionType: "FULL",
+            bounds: {
+                left: 365,
+                top: 0,
+                right: 399,
+                bottom: 600
+            }
+        };
+    }
+
+    function layout(f) {
+        return FoldLayout.resolve(800, 600, JSON.stringify(f));
+    }
+
+    function test_book() {
+        const split = layout(feature());
+        compare(split.primary, Qt.rect(0, 0, 365, 600));
+        compare(split.companion, Qt.rect(399, 0, 401, 600));
+        verify(split.split);
+    }
+
+    function test_tabletop() {
+        const f = feature();
+        f.orientation = "HORIZONTAL";
+        f.state = "HALF_OPENED";
+        f.bounds = {
+            left: 0,
+            top: 290,
+            right: 800,
+            bottom: 310
+        };
+        compare(layout(f).primary, Qt.rect(0, 0, 800, 290));
+        compare(layout(f).companion, Qt.rect(0, 310, 800, 290));
+    }
+
+    function test_crease() {
+        const f = feature();
+        f.state = "HALF_OPENED";
+        f.occlusionType = "NONE";
+        f.bounds.right = f.bounds.left;
+        compare(layout(f).companion.x, 365);
+        f.state = "FLAT";
+        f.isSeparating = false;
+        verify(!layout(f).split);
+    }
+
+    function test_invalidAndRotation() {
+        const f = feature();
+        verify(!FoldLayout.resolve(600, 800, JSON.stringify(f)).split);
+        for (const raw of ["", "{", "null", "{}"])
+            compare(FoldLayout.resolve(800, 600, raw).primary, Qt.rect(0, 0, 800, 600));
+        for (const edge of [-1, 0, 365.1, 399, 400, "365", null]) {
+            f.bounds.left = edge;
+            verify(!layout(f).split);
+        }
+        f.bounds.left = 365;
+        f.bounds.bottom = 599;
+        verify(!layout(f).split);
+    }
+
+    function test_viewport() {
+        const win = {
+            width: 800,
+            height: 600
+        };
+        compare(FoldLayout.viewport(win, null).width, 800);
+        win.primaryPane = layout(feature()).primary;
+        compare(FoldLayout.viewport(win, null).width, 365);
+    }
+
+    function test_simulator() {
+        const book = FoldLayout.simulate(1500, 1440, "book", 60);
+        compare(book.primary.width, 720);
+        compare(book.companion.x, 780);
+        const table = FoldLayout.simulate(1500, 1440, "tabletop", 60);
+        compare(table.primary.height, 690);
+        compare(table.companion.y, 750);
+        const crease = FoldLayout.simulate(813, 844, "crease", 32);
+        compare(crease.primary.width, crease.companion.x);
+        compare(crease.companion.x + crease.companion.width, 813);
+        verify(!FoldLayout.simulate(812, 844, "single", 32).split);
+    }
+
+    function test_edgeOcclusion() {
+        const f = feature();
+        f.bounds.left = 1;
+        f.bounds.right = 21;
+        compare(layout(f).primary, Qt.rect(21, 0, 779, 600));
+        compare(layout(f).companion.width, 0);
+        f.bounds.left = 770;
+        f.bounds.right = 798;
+        compare(layout(f).primary, Qt.rect(0, 0, 770, 600));
+    }
+
+    function test_tabletsAndCover() {
+        for (const size of [[320, 780], [768, 1024], [1280, 800], [1440, 960]]) {
+            const w = size[0], h = size[1];
+            const canvas = FoldLayout.resolve(w, h, "");
+            compare(canvas.primary, Qt.rect(0, 0, w, h));
+            verify(!canvas.split);
+            for (const gap of [0, 1, 25, 62]) {
+                const book = FoldLayout.simulate(w, h, "book", gap);
+                const table = FoldLayout.simulate(w, h, "tabletop", gap);
+                compare(book.companion.x - book.primary.width, gap);
+                compare(table.companion.y - table.primary.height, gap);
+                compare(book.companion.x + book.companion.width, w);
+                compare(table.companion.y + table.companion.height, h);
+            }
+        }
+    }
+}

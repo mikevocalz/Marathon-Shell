@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import MarathonOS.Shell
 import QtQuick
+import "../core/FoldLayout.js" as FoldLayout
 import Sailfish.Silica 1.0 as Silica
 import Marathon.Silica 1.0 as Silica
 import "../core/LauncherGrid.js" as LauncherGrid
@@ -9,7 +10,8 @@ import "../core/LauncherGrid.js" as LauncherGrid
 Item {
     id: pageViewContainer
 
-    readonly property bool compactLauncher: typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact
+    readonly property var viewport: FoldLayout.viewport(Window.window, Qt.size(Constants.screenWidth, Constants.screenHeight))
+    readonly property bool compactLauncher: (typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact) || (viewport.height > 0 && viewport.height < 540 * Silica.Theme.pixelRatio)
     property int selected: -1
     property string selectedId: ""
     property int selectedPage: -1
@@ -280,7 +282,7 @@ Item {
         // App-grid pages start at index 2 → currentPage 0, 1, 2…
         property int currentPage: currentIndex - 2
         property bool isGestureActive: false
-        property int itemsPerPage: LauncherGrid.columns(Window.width > 0 ? Window.width : Constants.screenWidth, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns, pageViewContainer.compactLauncher) * LauncherGrid.rows(Window.height > 0 ? Window.height : Constants.screenHeight, Silica.Theme.iconSizeLauncher, pageViewContainer.compactLauncher)
+        property int itemsPerPage: LauncherGrid.columns(pageViewContainer.viewport.width, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns, pageViewContainer.compactLauncher) * LauncherGrid.rows(pageViewContainer.viewport.height, Silica.Theme.iconSizeLauncher, pageViewContainer.compactLauncher)
         onItemsPerPageChanged: if (pageViewContainer.selectedId)
             Qt.callLater(pageViewContainer.reflowSelection)
         property int pageCount: LauncherGrid.pageCount(sharedAppModel.count, itemsPerPage)

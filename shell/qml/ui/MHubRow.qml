@@ -49,7 +49,9 @@ FocusScope {
     property real collapse: 1
     readonly property bool showCapture: canCreateTask && !replying
     readonly property real bodyHeight: Math.max(Silica.Theme.itemSizeLarge, avatar.height + Silica.Theme.paddingLarge * 2, textColumn.implicitHeight + Silica.Theme.paddingLarge * 2)
-    readonly property real fullHeight: bodyHeight + (showCapture ? captureAction.height + textColumn.spacing : 0)
+    // Keep enough reading width after the translated action and timestamp.
+    readonly property bool inlineCapture: showCapture && width >= 8 * Silica.Theme.itemSizeLarge && captureAction.implicitWidth < width / 4 && captureAction.height <= Silica.Theme.itemSizeLarge
+    readonly property real fullHeight: bodyHeight + (showCapture && !inlineCapture ? captureAction.height + textColumn.spacing : 0)
 
     signal activated
     signal actionInvoked(string key)
@@ -120,7 +122,15 @@ FocusScope {
 
         Rectangle {
             anchors.fill: parent
-            color: row.down ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : "transparent"
+            color: row.down ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : row.unread ? MColors.selectionWash : "transparent"
+            border.color: row.activeFocus ? MColors.accent : "transparent"
+        }
+        Rectangle {
+            x: textColumn.x
+            width: textColumn.width
+            height: Math.max(1, Silica.Theme.pixelRatio)
+            anchors.bottom: parent.bottom
+            color: MColors.quietEdge
         }
 
         Item {
@@ -145,13 +155,13 @@ FocusScope {
             objectName: "hubRowAvatar"
             width: Silica.Theme.iconSizeMedium
             height: width
-            radius: width / 2
+            radius: MRadius.xl
             anchors.left: parent.left
             anchors.leftMargin: Silica.Theme.horizontalPageMargin
             anchors.verticalCenter: bodyBounds.verticalCenter
             // Read rows step back, as BB10's monochrome icons did.
             opacity: row.unread || row.ongoing ? 1 : 0.55
-            color: "transparent"
+            color: picture.hasImage ? "transparent" : MColors.selectionWash
             // An app icon or a picture stands on its own; the ring frames a
             // monogram or a glyph.
             border.width: picture.hasImage ? 0 : Math.max(1, Math.round(Silica.Theme.paddingSmall / 4))
@@ -190,7 +200,7 @@ FocusScope {
             anchors.left: avatar.right
             anchors.leftMargin: Silica.Theme.paddingLarge
             anchors.right: parent.right
-            anchors.rightMargin: Silica.Theme.horizontalPageMargin
+            anchors.rightMargin: Silica.Theme.horizontalPageMargin + (row.inlineCapture ? captureAction.width + Silica.Theme.paddingMedium : 0)
             anchors.verticalCenter: bodyBounds.verticalCenter
             spacing: Math.round(Silica.Theme.paddingSmall / 2)
 
@@ -204,9 +214,10 @@ FocusScope {
                     anchors.right: timeText.left
                     anchors.rightMargin: Silica.Theme.paddingMedium
                     text: row.name
+                    textFormat: Text.PlainText
                     color: row.down ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
-                    font.pixelSize: Silica.Theme.fontSizeSmall
-                    font.weight: row.unread ? Font.DemiBold : Font.Normal
+                    font.pixelSize: Silica.Theme.fontSizeMedium
+                    font.weight: row.unread ? Font.Bold : Font.Medium
                     truncationMode: Silica.TruncationMode.Fade
                 }
                 Silica.Label {
@@ -225,8 +236,9 @@ FocusScope {
             Silica.Label {
                 width: parent.width
                 text: row.snippet
+                textFormat: Text.PlainText
                 color: row.down ? Silica.Theme.highlightColor : (row.unread ? Silica.Theme.primaryColor : Silica.Theme.secondaryColor)
-                font.pixelSize: Silica.Theme.fontSizeExtraSmall
+                font.pixelSize: Silica.Theme.fontSizeSmall
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
@@ -348,7 +360,7 @@ FocusScope {
             objectName: "hubRowCreateTask"
             anchors.right: parent.right
             anchors.rightMargin: Silica.Theme.horizontalPageMargin
-            y: row.bodyHeight - Silica.Theme.paddingLarge + textColumn.spacing
+            y: row.inlineCapture ? (row.bodyHeight - height) / 2 : row.bodyHeight - Silica.Theme.paddingLarge + textColumn.spacing
             implicitWidth: captureLabel.implicitWidth + Silica.Theme.paddingMedium * 2
             width: Math.min(implicitWidth, Math.max(0, row.width - Silica.Theme.horizontalPageMargin * 2))
             height: Math.max(Silica.Theme.itemSizeExtraSmall, captureLabel.implicitHeight + Silica.Theme.paddingMedium * 2)
@@ -356,6 +368,14 @@ FocusScope {
             Accessible.role: Accessible.Button
             Accessible.name: captureLabel.text
             onClicked: row.createTaskRequested()
+            Rectangle {
+                anchors.fill: parent
+                anchors.topMargin: Silica.Theme.paddingSmall
+                anchors.bottomMargin: Silica.Theme.paddingSmall
+                visible: row.inlineCapture
+                radius: MRadius.lg
+                color: MColors.selectionWash
+            }
 
             Silica.Label {
                 id: captureLabel

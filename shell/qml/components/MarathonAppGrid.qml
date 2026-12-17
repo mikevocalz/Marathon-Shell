@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import MarathonOS.Shell 1.0
 import QtQuick
+import "../core/FoldLayout.js" as FoldLayout
 import Sailfish.Silica 1.0 as Silica
 import Marathon.Silica 1.0 as Silica
 import "../core/LauncherGrid.js" as LauncherGrid
@@ -9,7 +10,8 @@ import "../core/LauncherGrid.js" as LauncherGrid
 Item {
     id: appGrid
 
-    readonly property bool compactLauncher: typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact
+    readonly property var viewport: FoldLayout.viewport(Window.window, Qt.size(Constants.screenWidth, Constants.screenHeight))
+    readonly property bool compactLauncher: (typeof DeviceProfile !== "undefined" && !!DeviceProfile.compact) || (viewport.height > 0 && viewport.height < 540 * Silica.Theme.pixelRatio)
     property int highlightedIndex: -1
 
     function activateCell(index, expectedId) {
@@ -22,8 +24,8 @@ Item {
     property int pageIndex: 0
     // The window's size, which is the screen's on a phone; LauncherGrid's
     // pager uses the same.
-    property int columns: LauncherGrid.columns(Window.width > 0 ? Window.width : Constants.screenWidth, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns, compactLauncher)
-    property int rows: LauncherGrid.rows(Window.height > 0 ? Window.height : Constants.screenHeight, Silica.Theme.iconSizeLauncher, compactLauncher)
+    property int columns: LauncherGrid.columns(appGrid.viewport.width, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns, compactLauncher)
+    property int rows: LauncherGrid.rows(appGrid.viewport.height, Silica.Theme.iconSizeLauncher, compactLauncher)
     property int itemsPerPage: columns * rows
     property real searchPullProgress: 0
     property bool searchGestureActive: false
@@ -194,14 +196,13 @@ Item {
             }
         }
 
-        Rectangle {
+        MFocusPlate {
             anchors.fill: parent
             anchors.margins: Silica.Theme.paddingSmall
-            radius: Math.min(Silica.Theme.paddingLarge, width / 5)
+            corner: MRadius.squircle
+            stroke: Math.max(1, Silica.Theme.pixelRatio)
             visible: appGrid.highlightedIndex === iconCell.index && !appGrid.editing
-            color: Silica.Theme.rgba(MColors.marathonTealBright, 0.14)
-            border.color: MColors.marathonTealBright
-            border.width: 2
+            accent: MColors.marathonTealBright
         }
 
         // The management tile, under the icon and its label.
@@ -267,7 +268,7 @@ Item {
                 id: iconBox
 
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: appGrid.compactLauncher ? Math.max(1, Math.min(Silica.Theme.iconSizeLauncher, iconCell.width - 8, iconCell.height - label.height - contentColumn.spacing - 8)) : Silica.Theme.iconSizeLauncher
+                width: Math.max(1, Math.min(Silica.Theme.iconSizeLauncher, iconCell.width - MSpacing.sm, iconCell.height - label.height - contentColumn.spacing - MSpacing.sm))
                 height: width
 
                 // Pressed: the icon itself dims.
@@ -289,6 +290,8 @@ Item {
                 width: iconCell.width - Silica.Theme.paddingSmall
                 horizontalAlignment: Text.AlignHCenter
                 text: iconCell.appData ? iconCell.appData.name : ""
+                textFormat: Text.PlainText
+                font.weight: MTypography.weightDemiBold
                 color: tone.glyph
                 style: Text.Outline
                 styleColor: tone.halo

@@ -1,5 +1,6 @@
 import MarathonOS.Shell 1.0
 import QtQuick
+import "../core/FoldLayout.js" as FoldLayout
 
 NativeSurfaceItem {
     id: surfaceItem
@@ -126,7 +127,8 @@ NativeSurfaceItem {
             Logger.debug("WaylandShellSurfaceItem", "sendSizeToApp skipped: invalid size " + areaWidth + "x" + areaHeight);
             return;
         }
-        var expectedWidth = (Constants && Constants.screenWidth > 0) ? Constants.screenWidth : areaWidth;
+        const pane = FoldLayout.viewport(surfaceItem.Window.window, surfaceItem);
+        const expectedWidth = pane.width > 0 ? pane.width : areaWidth;
         var minWidth = Math.max(1, expectedWidth * 0.6);
         if (areaWidth < minWidth) {
             Logger.debug("WaylandShellSurfaceItem", "sendSizeToApp skipped: width " + areaWidth + " is below minimum (" + Math.round(minWidth) + "px) - waiting for layout completion");

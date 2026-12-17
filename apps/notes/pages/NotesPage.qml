@@ -142,6 +142,12 @@ Page {
                     });
             }
 
+            Rectangle {
+                anchors.fill: parent
+                color: Theme.rgba(Theme.highlightColor, 0.1)
+                visible: item.Accessible.selected && !item.highlighted
+            }
+
             Column {
                 id: labels
 
@@ -163,6 +169,7 @@ Page {
                         id: titleLabel
 
                         objectName: "noteTitle"
+                        font.weight: Font.DemiBold
                         Layout.fillWidth: true
                         text: item.modelData.title || qsTr("Untitled")
                         textFormat: Text.PlainText
@@ -186,6 +193,9 @@ Page {
                 }
                 Label {
                     objectName: "noteDate"
+                    font.features: ({
+                            "tnum": 1
+                        })
                     width: parent.width
                     text: Store.when(item.modelData.timestamp, new Date())
                     textFormat: Text.PlainText
