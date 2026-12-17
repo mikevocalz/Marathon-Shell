@@ -13,9 +13,12 @@
 set -eu
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 SHDEV=${SHDEV:-/run/media/patrickquinn/marathon-build/q25/shdev}
-IMAGE=${SHDEV_IMAGE:-localhost/marathon-q25-shdev:qt6.11.1}
+qtver=$(sed -n 's/^pkgver=//p' "$REPO/packaging/packages/qt6-qtdeclarative/APKBUILD")
+: "${qtver:?Missing Qt version in qt6-qtdeclarative APKBUILD}"
+IMAGE=${SHDEV_IMAGE:-localhost/marathon-q25-shdev:qt$qtver}
 PODMAN=${PODMAN:-podman}
-NAME=marathon-q25-shdev
+NAME=marathon-q25-shdev-qt$qtver
+SHDEV=$SHDEV/qt$qtver
 BIN=$SHDEV/build/shell/marathon-shell-bin
 
 ssh_() {
@@ -34,6 +37,11 @@ build)
 			-v "$SHDEV/qmlls.ini:/src/shell/.qmlls.ini" -v "$SHDEV:/dev-root" "$IMAGE" sleep infinity >/dev/null
 	fi
 	[ "$($PODMAN inspect -f '{{.State.Running}}' "$NAME")" = true ] || $PODMAN start "$NAME" >/dev/null
+	actual=$($PODMAN exec "$NAME" sh -c 'PATH="$PATH:/usr/lib/qt6/bin" qtpaths6 --qt-version')
+	if [ "$actual" != "$qtver" ]; then
+		echo "shdev requires Qt $qtver, found $actual in $IMAGE" >&2
+		exit 1
+	fi
 	version=$(sed -n 's/^pkgver=//p' "$REPO/packaging/packages/marathon-shell/APKBUILD")-r$(sed -n 's/^pkgrel=//p' "$REPO/packaging/packages/marathon-shell/APKBUILD")
 	# The APKBUILD's build() flags.
 	$PODMAN exec "$NAME" sh -c "
