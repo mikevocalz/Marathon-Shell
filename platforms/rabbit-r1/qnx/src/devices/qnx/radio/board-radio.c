@@ -65,11 +65,18 @@ int soc1_board_start(struct soc1_board *b,const void *tree,size_t bytes,
     struct soc1_domain *d=&b->domain;
     struct soc1_axi *a=&b->dma;
     struct btif_port *t=&b->btif;
+    if(b->cold_btif) {
+#if defined(__QNXNTO__) && defined(__aarch64__)
+        if(t->base || b->power.domain!=d || b->power.state!=SOC1_COLD ||
+           b->power.now!=a->now || !b->power.rails) return -1;
+#else
+        return -1;
+#endif
+    } else if(!t->base || !t->status || !t->put || !t->get || !t->now) return -1;
     if(d->retired || d->ready || a->lpctl || !soc1_axi_valid(a) ||
        !d->held_in_reset || !d->protected_pool || !d->delay_us ||
        !d->read32 || !d->write32 || !a->owned || !a->now || d->ctx!=a->context ||
        !b->admit_wlan || !b->authorize_dma ||
-       !t->base || !t->status || !t->put || !t->get || !t->now ||
        !b->wifi || b->aperture!=WINDOW || ((uintptr_t)b->wifi&3) ||
        a->pdma!=b->wifi+0x4000/4 || a->register_bytes<0x588 ||
        !a->pool || a->bytes!=DMA_BYTES || a->physical!=r.wifi ||
@@ -93,6 +100,10 @@ int soc1_board_start(struct soc1_board *b,const void *tree,size_t bytes,
        a->now(a->context)>=end) goto done;
 
     b->attempted=1;
+#if defined(__QNXNTO__) && defined(__aarch64__)
+    if(b->cold_btif && (soc1_power_on(&b->power,tree,bytes,end) ||
+       btif_bind_mapped(t,b->cold_btif,4096,end))) goto done;
+#endif
     if(soc1_domain_prepare(d,tree,bytes) || r.shared!=d->resources.shared ||
        r.wifi!=d->resources.wifi) goto done;
     /* Rabbit wmt_ic_soc.c: ROM downloads use the low 24 bits of the

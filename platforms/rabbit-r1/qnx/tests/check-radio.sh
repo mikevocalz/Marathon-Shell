@@ -25,7 +25,7 @@ for prefix in "${FDT_PREFIX:-}" "${OPENSSL_PREFIX:-}"; do
     if [[ -n "$prefix" ]]; then flags+=(-I"$prefix/include" -L"$prefix/lib"); fi
 done
 phys=../../../../physical
-sources=({board-files,board-radio,domain,resources,btif,stp,pda,discovery,scan-service,scan,capability,startup,axi,join,download,gen4m,firmware-set,stage,r1-wmt,calibration,nvdata}.c
+sources=({board-files,board-radio,conn-power,domain,resources,btif,stp,pda,discovery,scan-service,scan,capability,startup,axi,join,download,gen4m,firmware-set,stage,r1-wmt,calibration,nvdata}.c
          "$phys"/storage/{msdc,media}.c "$phys"/startup/boot_record.c)
 objects=()
 for src in "${sources[@]}"; do
@@ -45,4 +45,5 @@ for test in calibration discovery firmware-set pda; do check "$test-test.c" "$fw
 check test.c "$fw"
 check nvdata-test.c "$out/src/devices/qnx/radio"
 check "$phys/storage/factory-test.c" "$out/physical/storage"
+check conn-power-test.c "$out" "$tree"
 check board-radio-test.c "$fw" "$tree" "$nv/64bit.img"

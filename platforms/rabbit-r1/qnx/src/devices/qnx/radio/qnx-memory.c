@@ -117,6 +117,8 @@ int soc1_memory_close(struct soc1_memory *m) {
     if(!m || !m->tree) return EINVAL;
     struct soc1_board *b=m->bound;
     if(b) {
+        if(b->power.state==SOC1_TRANSITION || b->power.state==SOC1_POWERED)
+            return EBUSY;
         if(b->wifi!=m->wifi || (b->btif.base && b->btif.base!=m->btif) ||
            b->shared!=m->shared || b->dma.pool!=m->dma || !held(b,&m->radio))
             return EBUSY;
@@ -124,7 +126,7 @@ int soc1_memory_close(struct soc1_memory *m) {
         b->dma.pool=NULL;b->dma.bytes=b->dma.physical=0;
         b->wifi=NULL;b->aperture=0;
         b->dma.pdma=NULL;b->dma.register_bytes=0;b->dma.lpctl=NULL;
-        b->btif=(struct btif_port){0};
+        b->cold_btif=NULL;b->btif=(struct btif_port){0};
         m->bound=NULL;
     }
     if(m->btif && munmap_device_memory(m->btif,BTIF)) return errno;

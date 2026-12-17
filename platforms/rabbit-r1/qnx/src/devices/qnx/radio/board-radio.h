@@ -1,5 +1,6 @@
 #pragma once
 #include "btif.h"
+#include "conn-power.h"
 #include "discovery.h"
 struct r1_bus;
 
@@ -20,6 +21,10 @@ struct soc1_board {
     uint64_t shared_phys;
     int (*admit_wlan)(void *,uint64_t);
     int (*authorize_dma)(void *,uint64_t);
+    /* The mapped QNX path owns a cold power cycle. Other BSPs may
+     * supply a pre-powered controller and an already bound PIO port. */
+    struct soc1_power power;
+    void *cold_btif;
     int attempted;
 };
 /* Read calibration from the inherited idle eMMC controller. Firmware must

@@ -72,6 +72,7 @@ int r1_run_camera(struct r1_worker_control *c,struct camera_worker *w){
 #ifdef R1_NVDATA_READ
 #ifdef __QNXNTO__
 #include "radio/qwdi-control.h"
+#include "../../../physical/radio-pmic.h"
 int r1_run_mapped_wifi(struct r1_worker_control *c,struct soc1_board *b,struct soc1_memory *m,
                        const struct r1_bus *storage,const struct soc1_policy *policy,uint64_t end){
     if(!c || !b || !m || !storage || !soc1_policy_valid(policy) ||
@@ -81,12 +82,14 @@ int r1_run_mapped_wifi(struct r1_worker_control *c,struct soc1_board *b,struct s
         soc1_memory_close(m);
         return -1;
     }
-    /* The owner must already hold BTIF power, clocks and IRQ exclusion.
-     * Verify PIO mode before attempting a firmware transfer. */
+    /* Supply the power sequence but defer it until calibration and every
+     * firmware digest have been checked. BTIF clocks remain BSP-owned. */
     if(!b->admit_wlan || !b->authorize_dma || !b->dma.owned ||
        !b->domain.read32 || !b->domain.write32 || !b->domain.delay_us ||
-       __atomic_load_n(&c->stop,__ATOMIC_ACQUIRE) ||
-       btif_bind_mapped(&b->btif,m->btif,4096,end)) return -1;
+       b->power.state!=SOC1_COLD || b->dma.context!=b->domain.ctx ||
+       __atomic_load_n(&c->stop,__ATOMIC_ACQUIRE)) return -1;
+    b->power=(struct soc1_power){.domain=&b->domain,.now=b->dma.now,.rails=r1_radio_rails};
+    b->cold_btif=m->btif;
     /* Never unmap on worker exit. A failed start can leave DMA running. */
     return r1_run_wifi(c,b,m->tree,m->bytes,storage,policy,end);
 }

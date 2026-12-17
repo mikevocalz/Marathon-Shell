@@ -29,6 +29,11 @@ int main(void) {
     assert(b.shared && b.dma.pool && b.shared_size==4194304 && b.dma.bytes==3145728);
     assert(m.btif && b.wifi && b.aperture==1048576 && b.dma.pdma==b.wifi+4096);
     assert(soc1_memory_bind(&m,&b)==EINVAL);
+    b.power.state=SOC1_TRANSITION;
+    assert(soc1_memory_close(&m)==EBUSY && b.shared && b.dma.pool);
+    b.power.state=SOC1_POWERED;
+    assert(soc1_memory_close(&m)==EBUSY && b.shared && b.dma.pool);
+    b.power.state=SOC1_STOPPED;
     reset=0;
     assert(soc1_memory_close(&m)==EBUSY && b.shared && b.dma.pool);
     reset=1;
