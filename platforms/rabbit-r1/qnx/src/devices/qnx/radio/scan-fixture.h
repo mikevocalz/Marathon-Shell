@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 static _Alignas(16) uint8_t pool[0x300000];
-static uint32_t regs[1024];
+static uint32_t regs[0x4000/4];
 static unsigned dual;
 static struct scan_endpoint *cancel;
 static unsigned ticks,tx,rx,fault,stream,remaining,pending_token;

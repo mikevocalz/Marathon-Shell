@@ -41,6 +41,10 @@ int main(void) {
     assert(!soc1_axi_start_polling(&bus,100));
     assert(reg[0x300/4]==0xbe241000 && reg[0x304/4]==256);
     assert(soc1_tx_frame(&bus,&sta,frame,60)<0);
+    assert(soc1_tx_available(&bus)==1);
+    reg[0x30c/4]=1;
+    assert(!soc1_tx_available(&bus));
+    reg[0x30c/4]=0;
     sta.port=SOC1_AUTHENTICATING;
     assert(soc1_tx_frame(&bus,&sta,frame,60)<0 && !q.pending);
     frame[12]=0x88;frame[13]=0x8e;frame[14]=2;frame[15]=1;
@@ -59,7 +63,7 @@ int main(void) {
         assert(soc1_tx_frame(&bus,&sta,frame,60)==1);
         done(i);
     }
-    assert(q.pending==256 && !soc1_tx_frame(&bus,&sta,frame,60));
+    assert(q.pending==256 && !soc1_tx_available(&bus) && !soc1_tx_frame(&bus,&sta,frame,60));
     uint8_t pair[]={16,0,2,192,0,0,1,0,0,0,9,0,0,0,9,0};
     assert(soc1_tx_report(&bus,pair,sizeof pair)<0 && q.pending==256 && q.busy[0]);
     pair[12]=1;pair[14]=8;

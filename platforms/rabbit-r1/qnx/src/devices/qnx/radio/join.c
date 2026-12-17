@@ -1,5 +1,7 @@
 #include "join.h"
 #include <string.h>
+#include <errno.h>
+#include <unistd.h>
 
 /* Infrastructure station, open-system 802.11 authentication followed by
  * WPA2-PSK/CCMP. Only public association IEs cross this boundary. */
@@ -149,4 +151,41 @@ int soc1_join_poll(struct soc1_axi *a,struct soc1_join *j,
     int result=soc1_join_reply(j,record+off,len-off,record[5],a->now(a->context));
     if(result==1 && soc1_join_send(a,j,granted)) return -1;
     return result;
+}
+
+/* Keep the supplicant's raw socket on wlan0. Do not forward IP, redirected
+ * frames, or another AP's handshake while the data port is closed. */
+static int eapol_size(const uint8_t *p,size_t n) {
+    if(n<18 || n>1514 || p[12]!=0x88 || p[13]!=0x8e || !p[14] || p[14]>3) return 0;
+    unsigned bytes=18u+256u*p[16]+p[17];
+    return bytes<=n?(int)bytes:0;
+}
+int soc1_join_eapol(struct soc1_axi *a,const struct soc1_join *j,int fd,uint64_t until) {
+    if(fd<0 || !a || !a->now || !a->data || !soc1_axi_owned(a) || a->poisoned ||
+       !j || j->phase!=JOIN_EAPOL || j->station.port!=SOC1_AUTHENTICATING ||
+       !j->aid || j->aid>2007 || !j->ap.channel || (j->ap.mac[0]&1) ||
+       !memcmp(j->ap.mac,(uint8_t[6]){0},6) || !memcmp(j->ap.mac,j->station.local,6) ||
+       a->now(a->context)>=until) return -1;
+    uint8_t p[1518];
+    size_t n;
+    int rc=soc1_rx_frame(a,&j->station,p,sizeof p,&n);
+    if(rc<0) return -1;
+    int rx_bytes=rc==SOC1_RX_EAPOL?eapol_size(p,n):0;
+    if(rx_bytes && !memcmp(p,j->station.local,6) &&
+       !memcmp(p+6,j->ap.mac,6)) {
+        if(a->now(a->context)>=until || write(fd,p,rx_bytes)!=rx_bytes) return -1;
+    }
+    /* Leave the packet in io-sock until a TX slot is available. No
+     * user-space handshake queue can survive a channel or peer change. */
+    int available=soc1_tx_available(a);
+    if(available<0) return -1;
+    if(!available) return rc!=SOC1_RX_EMPTY;
+    ssize_t count=read(fd,p,sizeof p);
+    if(count<0 && (errno==EINTR || errno==EAGAIN || errno==EWOULDBLOCK))
+        return rc!=SOC1_RX_EMPTY;
+    if(count<=0) return -1;
+    int bytes=eapol_size(p,(size_t)count);
+    if(!bytes || memcmp(p,j->ap.mac,6) || memcmp(p+6,j->station.local,6)) return 1;
+    if(a->now(a->context)>=until || soc1_tx_frame(a,&j->station,p,bytes)!=1) return -1;
+    return 1;
 }

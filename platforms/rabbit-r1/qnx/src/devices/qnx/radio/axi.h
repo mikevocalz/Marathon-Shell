@@ -44,6 +44,8 @@ struct soc1_station {
     uint8_t local[6], wlan, own_mac, queue;
 };
 int soc1_tx_management(struct soc1_axi *,const struct soc1_station *,const uint8_t *,size_t,uint64_t);
+/* Serialized worker only. Check before dequeuing a supplicant packet. */
+int soc1_tx_available(struct soc1_axi *);
 /* Submit a single Ethernet II frame. 1 queued, 0 backpressure, -1 rejected. */
 int soc1_tx_frame(struct soc1_axi *,const struct soc1_station *,const uint8_t *,size_t);
 /* RX0 delivers translated frames and token reports. The caller must pass

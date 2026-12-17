@@ -17,3 +17,13 @@ if grep -Eq 'invalid event|QWDI (open|poll) failed|CTRL-EVENT-(SCAN-FAILED|CONNE
     exit 1
 fi
 echo "PASS QNX 2.11 passive scan and three simulated BSS records"
+grep -Fq 'PASS QWDI EAPOL guest RX and expired grant rejection' "$log" ||
+    { echo "Missing EAPOL grant check" >&2; exit 1; }
+# The two injected frames have different sources. Only the selected peer
+# should be visible at the real supplicant's raw socket.
+if [ "$(grep -Fc 'wlan0: RX EAPOL from ' "$log" || true)" != 1 ] ||
+    ! grep -Fq 'wlan0: RX EAPOL from 02:00:00:00:00:01 ' "$log"; then
+    echo "Unexpected EAPOL delivery" >&2
+    exit 1
+fi
+echo "PASS QNX supplicant received only the selected simulated peer's EAPOL request"

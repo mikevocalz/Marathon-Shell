@@ -26,7 +26,7 @@ The QNX Wi-Fi Driver Integration (QWDI) adapter accepts passive requests on perm
 
 Supply a separate, zero-initialized `soc1_tx_queue` in `soc1_axi.data` before DMA setup to reserve TX0. The owner must keep it alive and unchanged through teardown. A null pointer preserves scan-only operation. Serialize access to RX0. Stop the scan worker before starting a join. Do not drain outstanding transmit completions as scan results.
 
-The QWDI adapter checks the requested BSSID, binary SSID, frequency and WPA2-PSK/CCMP selection against a complete scan record. The station owner must program the BSS, station and channel in firmware first. Only then may it grant the channel to `soc1_join_send` and `soc1_join_poll`. A successful association enables EAPOL only. Feed EAPOL frames to the supplicant and keep the IP interface closed until key installation and port authorization succeed. The current code does not perform that handshake. The adapter rejects unsupported security modes.
+The QWDI adapter checks the requested BSSID, binary SSID, frequency and WPA2-PSK/CCMP selection against a complete scan record. The station owner must program the BSS, station and channel in firmware first. Only then may it grant the channel to `soc1_join_send` and `soc1_join_poll`. A successful association enables EAPOL only. After the AP accepts the association, the serialized station owner can call `soc1_control_eapol` with the same live channel and peer. It passes addressed EAPOL frames between RX0, the nonblocking TAP and TX0. The owner must retire the TAP before changing peers. Keep IP closed until key installation and port authorization succeed. The current code does not perform that handshake. The adapter rejects unsupported security modes.
 
 The data path uses Rabbit's [TX descriptor append](https://github.com/rabbit-hmi-oss/android_kernel_modules_rabbit_mt6765/blob/0afdf059a0dfa17becc4bbe47363280a42224c2f/connectivity/wlan/core/gen4m/chips/common/cmm_asic_connac.c#L393-L422) and [version 1 completion reports](https://github.com/rabbit-hmi-oss/android_kernel_modules_rabbit_mt6765/blob/0afdf059a0dfa17becc4bbe47363280a42224c2f/connectivity/wlan/core/gen4m/os/linux/hif/common/hal_pdma.c#L1394-L1417). A descriptor completing does not release its payload. The radio must also return the token. Translation expects single Ethernet II frames with no VLAN or aggregation. It depends on firmware for decryption and replay checks.
 
@@ -77,7 +77,7 @@ network={
 }
 ```
 
-Capture the worker output and `slog2info` after four seconds in the same log. Run `sh tests/check-qwdi-guest.sh <log-path>` on the host. The test covers devctl, event delivery and the supplicant BSS cache. It does not exercise hardware, association, the external control socket or DHCP.
+Capture the worker output and `slog2info` after four seconds in the same log. Run `sh tests/check-qwdi-guest.sh <log-path>` on the host. The test covers devctl, event delivery, the supplicant BSS cache and delivery of one synthetic EAP Request/Identity from the selected peer. A second simulated sender must be filtered out. The guest supplicant can log a packet filter warning and defer the received frame while unassociated. Reception alone does not prove authentication. It does not exercise hardware, association, the external control socket or DHCP.
 
 ## Read-only EMI startup check
 

@@ -273,18 +273,27 @@ static int protocol(const uint8_t *p,size_t n) {
     if(n<18 || 256u*p[16]+p[17]>n-18) return -1;
     return SOC1_RX_EAPOL;
 }
-int soc1_tx_frame(struct soc1_axi *a,const struct soc1_station *s,
-                  const uint8_t *frame,size_t n) {
-    if(!a || !a->data || !station_valid(s) || !frame || !live(a)) return -1;
-    int kind=protocol(frame,n);
-    if(kind<0 || memcmp(frame+6,s->local,6) ||
-       (s->port==SOC1_AUTHENTICATING && kind!=SOC1_RX_EAPOL)) return -1;
+int soc1_tx_available(struct soc1_axi *a) {
+    if(!a || !a->data || !live(a)) return -1;
     struct soc1_tx_queue *q=a->data;
     unsigned i=q->next;
     if(i>=COUNT || q->pending>COUNT) return stop(a);
     unsigned next=(i+1)%COUNT;
     volatile uint32_t *d=(volatile uint32_t *)(a->pool+DATA_DESC+i*16);
     if(q->busy[i] || next==a->pdma[DATA+3] || !(d[1]&DONE)) return 0;
+    return 1;
+}
+int soc1_tx_frame(struct soc1_axi *a,const struct soc1_station *s,
+                  const uint8_t *frame,size_t n) {
+    if(!a || !a->data || !station_valid(s) || !frame || !live(a)) return -1;
+    int kind=protocol(frame,n);
+    if(kind<0 || memcmp(frame+6,s->local,6) ||
+       (s->port==SOC1_AUTHENTICATING && kind!=SOC1_RX_EAPOL)) return -1;
+    int available=soc1_tx_available(a);
+    if(available!=1) return available;
+    struct soc1_tx_queue *q=a->data;
+    unsigned i=q->next,next=(i+1)%COUNT;
+    volatile uint32_t *d=(volatile uint32_t *)(a->pool+DATA_DESC+i*16);
     barrier();
     unsigned off=DATA_POOL+i*SLOT;
     uint8_t *p=a->pool+off;

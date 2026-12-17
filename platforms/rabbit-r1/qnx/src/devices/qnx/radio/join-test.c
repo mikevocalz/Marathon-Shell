@@ -1,6 +1,8 @@
 #include "join.h"
 #include <assert.h>
 #include <stdio.h>
+#include <unistd.h>
+#include <fcntl.h>
 #include <string.h>
 static _Alignas(16) uint8_t pool[0x300000];
 static uint32_t reg[0x4000/4];
@@ -79,5 +81,25 @@ int main(void) {
     inject(&a,response);
     assert(soc1_join_poll(&a,&j,grant)==2 && j.aid==7 && j.phase==JOIN_EAPOL);
     assert(j.station.port==SOC1_AUTHENTICATING && !q.pending);
+    int fd[2];
+    assert(!pipe(fd) && !fcntl(fd[0],F_SETFL,O_NONBLOCK));
+    uint8_t pkt[60]={2,1,1,1,1,2,2,3,4,5,6,7,0x88,0x8e,2,1};
+    for(unsigned i=0;i<4;i++) {
+        const unsigned idx[]={5,6,12,16};
+        pkt[idx[i]]^=1;
+        assert(write(fd[1],pkt,sizeof pkt)==sizeof pkt);
+        assert(soc1_join_eapol(&a,&j,fd[0],10)==1 && !q.pending);
+        pkt[idx[i]]^=1;
+    }
+    assert(write(fd[1],pkt,sizeof pkt)==sizeof pkt);
+    assert(soc1_join_eapol(&a,&j,fd[0],1)<0 && !q.pending);
+    reg[0x30c/4]=1;
+    assert(!soc1_join_eapol(&a,&j,fd[0],10) && !q.pending);
+    reg[0x30c/4]=0;
+    assert(soc1_join_eapol(&a,&j,fd[0],10)==1 && q.pending==1);
+    assert(!memcmp(pool+0x242000+64,pkt,18) && pool[0x242000+44]==18);
+    assert(!soc1_join_eapol(&a,&j,fd[0],10) && q.pending==1);
+    close(fd[0]);close(fd[1]);
+    puts("PASS EAPOL peer, source, IP, length, deadline, TX backpressure and padding");
     puts("PASS SOC1 TX15/RX0 auth and association, grant loss, RSN downgrade, wrong channel, AP refusal, deadline and AID");
 }

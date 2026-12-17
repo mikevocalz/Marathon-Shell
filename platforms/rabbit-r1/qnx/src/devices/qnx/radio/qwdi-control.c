@@ -264,3 +264,13 @@ int soc1_control_poll(struct soc1_control *s) {
     if(dispatch_handler(c)>=0) return 1;
     return errno==ETIMEDOUT || errno==EINTR?0:-1;
 }
+
+int soc1_control_eapol(struct soc1_control *s,const struct soc1_join *j) {
+    if(!s || !s->initialized || !s->owner || !j ||
+       memcmp(j->station.local,s->tap.local,6)) return -1;
+    const struct soc1_channel *ch=s->radio->channel;
+    if(!s->radio->radio.ready || !s->radio->radio.channel_active || !ch ||
+       !ch->active || ch->number!=j->ap.channel || ch->own_mac!=j->station.own_mac)
+        return -1;
+    return soc1_join_eapol(s->radio->radio.bus,j,s->tap.fd,ch->until);
+}

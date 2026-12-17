@@ -24,3 +24,6 @@ int soc1_join_send(struct soc1_axi *,struct soc1_join *,
  * target AP accepts authentication and the channel grant is renewed. */
 int soc1_join_poll(struct soc1_axi *,struct soc1_join *,
                    int (*channel_granted)(void *,unsigned,const uint8_t *));
+/* One turn on a nonblocking packet descriptor. The station worker owns
+ * the descriptor and the granted channel through this call. */
+int soc1_join_eapol(struct soc1_axi *,const struct soc1_join *,int fd,uint64_t until);
