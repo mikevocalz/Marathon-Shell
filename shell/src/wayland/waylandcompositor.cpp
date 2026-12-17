@@ -1363,6 +1363,11 @@ bool WaylandCompositor::laysOutForDesktop(QWaylandSurface *surface) const {
     return surface && laysOutForDesktop(flatpakAppId(surface->client()));
 }
 
+bool WaylandCompositor::makesRoomForKeyboard(QWaylandSurface *surface) const {
+    return surface &&
+        marathon::desktop::makes_room_for_keyboard(surface->property("appId").toString());
+}
+
 qreal WaylandCompositor::configureScale(QWaylandSurface *surface) const {
     return laysOutForDesktop(surface) ? 1.0 :
                                         m_nativeClientScale->scaleFor(surface->client()->client());

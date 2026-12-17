@@ -35,6 +35,9 @@ mod ffi {
         fn is_keel_hosted(command: &QString) -> bool;
         /// The app lays out for a desktop: an Electron Flatpak.
         fn lays_out_for_desktop(app_id: &QString) -> bool;
+        /// The app lays itself out above the on-screen keyboard: its
+        /// desktop entry says `X-Marathon-MakesRoomForKeyboard=true`.
+        fn makes_room_for_keyboard(app_id: &QString) -> bool;
     }
 }
 
@@ -281,6 +284,31 @@ pub(crate) fn is_keel_hosted(command: &QString) -> bool {
 fn lays_out_for_desktop(app_id: &QString) -> bool {
     let id = app_id.to_string();
     !id.is_empty() && crate::tasks::launch::is_electron_flatpak(&id)
+}
+
+// A window keeps its size while the keyboard is up and is told, through
+// text-input v2, which part the keyboard covers, as Marathon's own apps are.
+// The app id is the client's: a path in it finds no entry.
+fn makes_room_for_keyboard(app_id: &QString) -> bool {
+    let id = app_id.to_string();
+    !id.is_empty()
+        && !id.contains('/')
+        && !id.starts_with('.')
+        && find(&id).is_some_and(|path| says_it_makes_room_for_keyboard(&path))
+}
+
+fn says_it_makes_room_for_keyboard(path: &Path) -> bool {
+    fs::read(path)
+        .ok()
+        .and_then(|bytes| Entry::parse(bytes).ok())
+        .and_then(|entry| {
+            entry
+                .section("Desktop Entry")?
+                .attr("X-Marathon-MakesRoomForKeyboard")
+                .last()
+                .map(|v| v.eq_ignore_ascii_case("true"))
+        })
+        .unwrap_or(false)
 }
 
 fn scan_apps<'a>(paths: &'a [PathBuf], icons: &'a mut Icons) -> impl Iterator<Item = App> + 'a {
@@ -558,6 +586,31 @@ mod tests {
         let path = dir.join(file);
         fs::write(&path, text).unwrap();
         path
+    }
+
+    #[test]
+    fn an_app_says_it_makes_room_for_the_keyboard() {
+        let dir = tempfile::tempdir().unwrap();
+        let says =
+            |text: &str| says_it_makes_room_for_keyboard(&entry(dir.path(), "a.desktop", text));
+        assert!(says(
+            "[Desktop Entry]\nType=Application\nName=A\nExec=a\nX-Marathon-MakesRoomForKeyboard=true\n"
+        ));
+        assert!(says(
+            "[Desktop Entry]\nName=A\nExec=a\nX-Marathon-MakesRoomForKeyboard=True\n"
+        ));
+        assert!(!says("[Desktop Entry]\nName=A\nExec=a\n"));
+        assert!(!says(
+            "[Desktop Entry]\nName=A\nExec=a\nX-Marathon-MakesRoomForKeyboard=false\n"
+        ));
+        assert!(!says(
+            "[Desktop Entry]\nName=A\nExec=a\n\n[Desktop Action B]\nX-Marathon-MakesRoomForKeyboard=true\n"
+        ));
+        assert!(!says_it_makes_room_for_keyboard(Path::new(
+            "/nonexistent/a.desktop"
+        )));
+        assert!(!makes_room_for_keyboard(&QString::from("../../etc/a")));
+        assert!(!makes_room_for_keyboard(&QString::from("")));
     }
 
     #[test]

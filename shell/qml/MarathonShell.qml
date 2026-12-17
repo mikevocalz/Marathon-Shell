@@ -3389,10 +3389,13 @@ Item {
     readonly property bool appKeyboardInsetByClient: RemoteTextInput.appIdPrefix !== "" && appWindow.appId.startsWith(RemoteTextInput.appIdPrefix)
     // Marathon's own apps keep their size too, as on Sailfish: told where the
     // keyboard is, Silica's window lays its pages out above it. A resize made
-    // the app draw a few broken frames as the keyboard came up.
+    // the app draw a few broken frames as the keyboard came up. A native app
+    // whose desktop entry says it does the same (React Native's
+    // KeyboardAvoidingView) is treated alike: resized and told, it would
+    // make room twice.
     readonly property bool appMakesRoomForKeyboard: {
         const s = UIStore.appWindowOpen && appWindow.waylandSurface ? (appWindow.waylandSurface.surface || appWindow.waylandSurface) : null;
-        return s !== null && shell.compositor !== null && shell.compositor.isFirstParty(s);
+        return s !== null && shell.compositor !== null && (shell.compositor.isFirstParty(s) || shell.compositor.makesRoomForKeyboard(s));
     }
     readonly property real appKeyboardInset: appKeyboardInsetByClient || appMakesRoomForKeyboard ? 0 : virtualKeyboard.reservedHeight
 

@@ -11,6 +11,7 @@ Deepak’s guideline: **only implement what we need**, keep perf-sensitive glue 
 - **`xdg-shell`**: Modern standard for application windows (most clients).
 - **`wp_viewporter`**: Needed by Firefox/GTK clients for destination sizing and correct rendering under scaling.
 - **`zwp_text_input_manager_v2`** (Qt: `QWaylandTextInputManager`): Needed for on-screen keyboard / text input integration with Wayland apps.
+  - While the keyboard is up, an app's window is resized clear of it and its `input_panel_state` rectangle is empty. Marathon's own apps, and a native app whose desktop entry has `X-Marathon-MakesRoomForKeyboard=true`, keep their size and get the part of the window the keyboard covers, in their own surface coordinates, so they can move content out of its way themselves (React Native's `KeyboardAvoidingView` reads it through `QInputMethod::keyboardRectangle`).
 - **`zwp_idle_inhibit_manager_v1`**: Used by media apps to prevent screen blanking during playback.
 
 All of the “Always enabled” protocols above are **enabled by default**, but can be disabled for debugging/minimal builds via env vars:
