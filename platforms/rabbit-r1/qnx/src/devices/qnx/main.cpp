@@ -64,6 +64,11 @@ public:
     CameraClient camera;
     MarathonAudio audio;
     NetworkClient wifi;
+    Q_INVOKABLE QString radioReport() const {
+        QFile report(QStringLiteral("/dev/shmem/r1-wifi-report"));
+        if (!report.open(QIODevice::ReadOnly)) return {};
+        return QString::fromLatin1(report.read(256)).trimmed();
+    }
     Q_INVOKABLE bool canScan() { return !test && wifi.available(); }
     Q_INVOKABLE bool startScan() { return !test && wifi.begin(); }
     Q_INVOKABLE QVariantMap scanResults() { return wifi.poll(); }

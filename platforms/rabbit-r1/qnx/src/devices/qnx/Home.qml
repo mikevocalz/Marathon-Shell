@@ -1042,6 +1042,14 @@ Window {
                             text: wireless.available ? wireless.message || "Scan for nearby networks" : "Wi-Fi scanning unavailable"
                             color: "#b9cce4"; font.pixelSize: 18
                         }
+                        Text {
+                            width: parent.width
+                            visible: !wireless.available && text.length > 0
+                            text: board.radioReport()
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: "#e3f1fa"; font.pixelSize: 18; lineHeight: 1.25
+                        }
                         ListView {
                             id: networkList
                             width: parent.width; height: 368; clip: true; spacing: 8
