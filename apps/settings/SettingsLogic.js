@@ -102,7 +102,7 @@ const sections = [
             { page: "updates", title: qsTr("Software updates"), icon: "image://theme/icon-m-update", keywords: "upgrade version release channel" },
             { page: "about", title: qsTr("About device"), icon: "image://theme/icon-m-about", keywords: "device name version model kernel build licenses legal terms privacy" },
             { app: "terminal", title: qsTr("Terminal"), icon: "image://theme/icon-m-terminal", keywords: "shell command console" },
-            { page: "developer", title: qsTr("Developer tools"), icon: "image://theme/icon-m-developer-mode", keywords: "developer mode remote connection ssh usb login" },
+            { page: "developer", title: qsTr("Developer tools"), icon: "image://theme/icon-m-developer-mode", keywords: "developer mode remote connection ssh usb login bridge metro react native fast refresh logs performance diagnostics battery cpu gpu frame memory touch wheel camera recovery rollback momentics" },
             { page: "erase", title: qsTr("Erase all content"), icon: "image://theme/icon-m-delete", keywords: "factory reset wipe delete everything restore sell" }
         ]
     }

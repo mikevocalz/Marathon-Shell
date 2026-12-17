@@ -48,8 +48,16 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Require all native apps, shared controls and focused shell UI
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" docker.io/library/alpine:edge \
+          mkdir -p "$RUNNER_TEMP/native-review"
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/native-review:/native-review" docker.io/library/alpine:edge \
             /src/scripts/ci/native-ui.sh
+      - name: Save native Settings screenshots and test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: developer-tools-native
+          path: ${{ runner.temp }}/native-review
+          retention-days: 14
 
   # Release notes are generated from commit subjects (cliff.toml), so every
   # commit a pull request adds must be a Conventional Commit of a known type.

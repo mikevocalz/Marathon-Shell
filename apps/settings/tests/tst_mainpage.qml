@@ -98,10 +98,10 @@ TestCase {
         compare(findChild(app.pageStack.currentPage, "airplaneSwitch").description, "Turns off Wi-Fi and Bluetooth");
     }
 
-    function test_developerToolsOnlyWithSsh() {
+    function test_localDeveloperToolsWithoutSsh() {
         const app = makeApp();
         entry(app, "about");
-        compare(findChild(app.pageStack.currentPage, "entry-developer"), null);
+        compare(valueOf(entry(app, "developer")), "Developer tools");
         Security.remoteConnection = "on";
         compare(valueOf(entry(app, "developer")), "Developer tools, Remote connection on");
     }

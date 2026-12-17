@@ -18,9 +18,9 @@ Page {
 
     // No mobile network entry on devices without a modem, no erasing
     // where the image can't erase itself, no Android apps without Android,
-    // no developer tools without SSH and no assistant key without the key.
+    // and no assistant key without the key. Local diagnostics work without SSH.
     function present(entries) {
-        return entries.filter(e => (e.page !== "cellular" || Modem.available) && (e.page !== "erase" || Security.canEraseAllContent) && (e.page !== "android" || AndroidApps.available) && (e.page !== "developer" || Security.remoteConnection !== "unavailable") && (e.page !== "assistkey" || Power.hasAssistKey) && (e.page !== "trackpad" || Power.hasTrackpad));
+        return entries.filter(e => (e.page !== "cellular" || Modem.available) && (e.page !== "erase" || Security.canEraseAllContent) && (e.page !== "android" || AndroidApps.available) && (e.page !== "assistkey" || Power.hasAssistKey) && (e.page !== "trackpad" || Power.hasTrackpad));
     }
 
     function summary(name) {
