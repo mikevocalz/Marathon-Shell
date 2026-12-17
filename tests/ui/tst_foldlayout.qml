@@ -122,4 +122,68 @@ TestCase {
             }
         }
     }
+
+    function test_keyboardPosture() {
+        verify(FoldLayout.rotateForTyping(true, true, 480, 640));
+        verify(!FoldLayout.rotateForTyping(true, false, 480, 640));
+        verify(!FoldLayout.rotateForTyping(true, true, 640, 480));
+        verify(!FoldLayout.rotateForTyping(false, true, 390, 844));
+        verify(!FoldLayout.keyBanks(360, 1, 0, 0, false, false).split);
+        verify(!FoldLayout.keyBanks(720, 1, 0, 0, true, false).split);
+        verify(!FoldLayout.keyBanks(1080, 2, 0, 0, false, false).split);
+        for (const width of [768, 884, 1280, 1600]) {
+            const banks = FoldLayout.keyBanks(width, 1, 0, 0, false, false);
+            verify(banks.split && banks.optional);
+            compare(banks.first, banks.second);
+            verify(banks.first + banks.second < width);
+            verify(!FoldLayout.keyBanks(width, 1, 0, 0, false, true).split);
+        }
+    }
+
+    function test_innerKeyboardIndependentOfTabletWidth() {
+        for (const width of [360, 412, 600, 634, 672]) {
+            const cover = FoldLayout.simulate(width, 860, "single", 0);
+            const flat = FoldLayout.simulate(width, 860, "flat", 0);
+            verify(!flat.split && !cover.split);
+            compare(flat.primary.width, width);
+            verify(!FoldLayout.keyBanks(width, 1, 0, 0, false, false, cover.foldPoint).split);
+            const banks = FoldLayout.keyBanks(width, 1, 0, 0, false, false, flat.foldPoint);
+            verify(banks.split && banks.optional);
+            verify(banks.first + banks.second < width);
+            verify(!FoldLayout.keyBanks(width, 1, 0, 0, false, true, flat.foldPoint).split);
+            verify(FoldLayout.keyBanks(width, 1, 0, 0, false, false, Qt.point(0, 430)).split);
+        }
+        const f = feature();
+        f.isSeparating = false;
+        f.occlusionType = "NONE";
+        f.bounds.right = f.bounds.left;
+        const flat = layout(f);
+        compare(flat.foldPoint.x, 365);
+        const banks = FoldLayout.keyBanks(800, 1, 0, 0, false, false, flat.foldPoint);
+        verify(banks.first < 365 && 800 - banks.second > 365);
+        verify(!FoldLayout.resolve(600, 800, JSON.stringify(f)).foldPoint);
+        f.bounds.left = 2;
+        f.bounds.right = 2;
+        verify(!layout(f).foldPoint);
+    }
+
+    function test_keyboardAvoidsHinge() {
+        for (const edges of [[365, 399], [360, 360], [480, 505], [290, 310]]) {
+            const banks = FoldLayout.keyBanks(800, 1, edges[0], edges[1], false, true);
+            verify(banks.split && !banks.optional);
+            verify(banks.first < edges[0]);
+            verify(800 - banks.second > edges[1]);
+        }
+    }
+
+    function test_keyboardRows() {
+        for (const row of ["qwertyuiop", "asdfghjkl", "zxcvbnm", "йцукенгшщзх", "ضصثقفغعهخحج"]) {
+            const keys = row.split("");
+            const first = FoldLayout.thumbRow(keys, true, false);
+            const last = FoldLayout.thumbRow(keys, true, true);
+            compare(first.length, last.length);
+            compare(first.concat(last.slice(keys.length % 2)).join(""), row);
+            compare(FoldLayout.thumbRow(keys, false, false).join(""), row);
+        }
+    }
 }

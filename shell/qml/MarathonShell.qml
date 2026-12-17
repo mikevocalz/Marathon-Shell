@@ -9,6 +9,12 @@ import Sailfish.Silica 1.0 as Silica
 Item {
     id: shell
 
+    property Item displayLayer
+    property Item keyboardStage
+    property rect keyboardPane
+    property point flatFold
+    readonly property bool keyboardOpen: virtualKeyboard.active && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !showPinScreen
+
     readonly property bool allowCompanion: SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !showPinScreen && (state === "home" || state === "app") && !inputGate.overlayActive && !pageView.appEditing && !pageView.hubOverlayOpen && !UIStore.settingsOpen
 
     Comp.WheelNavigation {
@@ -2667,9 +2673,12 @@ Item {
     VirtualKeyboard {
         id: virtualKeyboard
 
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        parent: shell.keyboardOpen && shell.keyboardStage ? shell.keyboardStage : shell
+        pane: parent === shell.keyboardStage ? shell.keyboardPane : Qt.rect(0, 0, 0, 0)
+        primaryWidth: shell.width
+        flatFold: shell.flatFold
+        rabbit: typeof DeviceProfile !== "undefined" && !!DeviceProfile.rabbitR1
+        wheelEnabled: rabbit && shell.keyboardOpen && !PermissionManager.promptActive && !powerMenu.showing && !AlarmManagerCpp.hasActiveAlarm
 
         // The keyboard sits above the lock screen: put it away on locking.
         Connections {
@@ -2854,7 +2863,7 @@ Item {
         id: keyboardDismissArea
 
         anchors.fill: parent
-        anchors.bottomMargin: virtualKeyboard.height
+        anchors.bottomMargin: virtualKeyboard.tabletop ? 0 : virtualKeyboard.height
         z: Constants.zIndexKeyboard - 1
         visible: virtualKeyboard.active
         enabled: virtualKeyboard.active
@@ -2879,8 +2888,10 @@ Item {
         z: Constants.zIndexPilotGlow
     }
 
-    // Above every surface and the chrome, below the panel's dither.
+    // Folded input and the companion pane are siblings of the shell.
+    // Apply the display passes once, above the entire window.
     NightLight {
+        parent: shell.displayLayer || shell
         anchors.fill: parent
         z: 900000
         temperature: SystemControlStore.isNightLightOn ? Display.nightLightTemperature : 6500
@@ -3162,6 +3173,7 @@ Item {
     // The panel shows fewer than 8 bits per channel and nothing below us
     // dithers: break gradient bands over everything, apps included.
     Image {
+        parent: shell.displayLayer || shell
         anchors.fill: parent
         // Ordered dither: an 8x8 Bayer threshold scaled to one step of the
         // panel's depth, so the panel's truncation rounds instead of bands.
@@ -3181,6 +3193,7 @@ Item {
     Rectangle {
         id: fpsOverlay
 
+        parent: shell.displayLayer || shell
         visible: typeof MARATHON_FPS_OVERLAY !== "undefined" && MARATHON_FPS_OVERLAY
         z: 999999
         anchors.top: parent.top

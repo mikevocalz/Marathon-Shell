@@ -18,6 +18,8 @@ Item {
             xScale: field.width / art.width
             yScale: field.height / art.height
         }
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
         onPaint: {
             const ctx = getContext("2d");
             ctx.reset();

@@ -11,7 +11,7 @@ QtObject {
     readonly property color inkGlass: Silica.Theme.rgba(night, 0.82)
     readonly property color selectionWash: Silica.Theme.rgba(marathonTeal, 0.10)
     readonly property color quietEdge: onContent(0.12)
-    readonly property color keyboardBackground: Qt.rgba(0.04, 0.04, 0.05, 0.97)
+    readonly property color keyboardBackground: Silica.Theme.rgba(night, 0.97)
     readonly property color brandStart: "#1de9b6"
     readonly property color brandEnd: "#00bfa5"
     readonly property color brandGlow: "#1dbfa5"
