@@ -11,4 +11,6 @@ export QT_QPA_FONTDIR=/usr/share/fonts/dejavu
 export QT_QPA_PLATFORM_PLUGIN_PATH=$qt/plugins/platforms
 export QT_QUICK_BACKEND=software
 export QML_DISABLE_DISK_CACHE=1
+# QNX sh treats an empty "$@" as unset under nounset.
+set +u
 exec "$d/bin/marathon-screen" "$@"
