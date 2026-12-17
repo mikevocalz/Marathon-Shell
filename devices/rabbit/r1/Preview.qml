@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Window
 import "../../../shell/qml/ui" as Chrome
 import "../../../shell/qml/components" as Shell
 import "../../../shell/qml/core/LauncherGrid.js" as Grid
@@ -9,14 +8,21 @@ Window {
     id: root
     visible: true
     property bool portrait: true
-    width: portrait ? 480 : 640
-    height: portrait ? 640 : 480
+    readonly property bool selfTest: Qt.application.arguments.indexOf("--self-test") >= 0
+    readonly property int requestedWidth: portrait ? 480 : 640
+    readonly property int requestedHeight: portrait ? 640 : 480
+    width: requestedWidth
+    height: requestedHeight
     title: "Marathon • R1 input preview"
     color: "#10151e"
 
     readonly property var names: ["Phone", "Messages", "Email", "Calendar", "Camera", "Gallery", "Music", "Clock", "Notes", "Maps", "Calculator", "Settings", "Terminal"]
-    readonly property int columns: Grid.columns(width, 0.8, 0, true)
-    readonly property int capacity: columns * Grid.rows(height, 69, true)
+    // QNX Screen may constrain a mapped window between timer ticks.
+    // Exercise the two reference grids independently of the desktop bounds.
+    readonly property int gridWidth: selfTest ? requestedWidth : width
+    readonly property int gridHeight: selfTest ? requestedHeight : height
+    readonly property int columns: Grid.columns(gridWidth, 0.8, 0, true)
+    readonly property int capacity: columns * Grid.rows(gridHeight, 69, true)
     // Keep the global index stable while the window and its bindings resize.
     property int selectedApp: -1
     readonly property int selected: selectedApp < 0 ? -1 : selectedApp % capacity
@@ -35,9 +41,12 @@ Window {
     Timer {
         interval: 100
         repeat: true
-        running: Qt.application.arguments.indexOf("--self-test") >= 0
+        running: root.selfTest
         property int phase: 0
         onTriggered: {
+            if (phase === 2)
+                stop();
+            console.log("Compact grid", root.gridWidth, root.gridHeight, "capacity", root.capacity);
             if (phase === 0) {
                 for (let i = 0; i < 13; ++i)
                     wheel.stepped(1);
@@ -55,7 +64,7 @@ Window {
                 root.portrait = true;
             } else {
                 wheel.activated();
-                if (root.page !== 0 || root.opened !== "Settings")
+                if (root.capacity !== 12 || root.page !== 0 || root.opened !== "Settings")
                     return Qt.exit(5);
                 console.log("Compact navigation passed");
                 Qt.quit();
@@ -119,7 +128,8 @@ Window {
         y: 92
         columns: root.columns
         Repeater {
-            model: Math.min(root.capacity, root.names.length - root.page * root.capacity)
+            // Page and capacity bindings can update in separate passes on rotation.
+            model: Math.max(0, Math.min(root.capacity, root.names.length - root.page * root.capacity))
             delegate: Item {
                 id: cell
                 required property int index
