@@ -24,7 +24,7 @@ struct r1_nav {
   int awaiting_lift, power_error;
   uint64_t last_touch, press_ms;
 };
-enum { R1_VISIBLE = 5, R1_ROW = 49 };
+enum { R1_VISIBLE = 5, R1_ROW = 49, R1_CHOICE_IDLE_MS = 15000 };
 
 /* Keep selection distinct from the first row on screen. The middle
  * of the physical panel is occupied by the bootloader overlay. */
@@ -228,7 +228,7 @@ static inline enum r1_nav_action r1_menu(struct r1_nav *n, enum r1_nav_action a,
     n->focus = R1_NONE;
     n->wheel_menu = 0;
     n->dialog = R1_CHOOSE;
-    n->deadline = ms + 15000;
+    n->deadline = ms + R1_CHOICE_IDLE_MS;
   } else if (n->dialog == R1_CHOOSE && (a == R1_REBOOT || (a == R1_OFF && available))) {
     n->requested = a;
     n->focus = R1_NONE;

@@ -56,6 +56,7 @@ static int fixture_panel(uint64_t ms, struct r1_touch *t, int *steps) {
     if (!injected) return 0;
   }
   if (!injected) return r1_sensors(ms,t,steps);
+  if (injected < 0) { injected = 0; return -1; }
   injected=0;
   *t=panel_event;
   return 1;

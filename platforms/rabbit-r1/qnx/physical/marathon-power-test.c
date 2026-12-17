@@ -63,6 +63,59 @@ int main(void){
     assert(nav.dialog==R1_CHOOSE && !shutdowns && !restarts);
     touch_at(240,550);
     assert(!nav.dialog);
+    // A failed sensor read must not look like tapping Cancel. Require a
+    // clean lift before trying again. Never infer a tap from the error.
+    refresh_frame();
+    SEND(mb->showPower,1);
+    run(50);
+    send_point(125,209);
+    injected=-1;
+    run(10);
+    assert(nav.dialog==R1_CHOOSE && nav.blocked && !nav.down && !nav.requested);
+    send_point(125,209);
+    send_point(-1,0);
+    assert(nav.dialog==R1_CHOOSE && !nav.blocked);
+    touch_at(125,209);
+    assert(nav.dialog==R1_VERIFY && nav.requested==R1_REBOOT);
+    // A spurious trailing interrupt must not dismiss a valid selection.
+    injected=-1;
+    run(10);
+    assert(nav.dialog==R1_VERIFY && nav.blocked && !nav.down);
+    send_point(240,437);
+    send_point(-1,0);
+    assert(nav.dialog==R1_VERIFY && !nav.blocked && !restarts);
+    touch_at(240,550);
+    assert(!nav.dialog && !shutdowns && !restarts);
+    // The Power menu used to give up when an in-bounds tap straddled
+    // the inactivity deadline. The confirmation must still time out.
+    refresh_frame();
+    SEND(mb->showPower,1);
+    run(50);
+    nav.deadline=now+15;
+    send_point(124,207);
+    send_point(-1,0);
+    assert(nav.dialog==R1_VERIFY && nav.requested==R1_REBOOT);
+    run(10050);
+    assert(!nav.dialog && !shutdowns && !restarts);
+    puts("PASS Settings power sensor fault, lift barrier, deadline tap and confirmation timeout");
+    // A corrupt report on the destructive button or during the delay
+    // must disarm the operation, even if the next report is a clean up.
+    for(int delay=0; delay<=1; ++delay){
+        refresh_frame();
+        SEND(mb->showPower,1);
+        run(50);
+        touch_at(125,209);
+        send_point(240,437);
+        if(delay) send_point(-1,0);
+        assert(nav.dialog==(delay?R1_DELAY:R1_VERIFY));
+        injected=-1;
+        run(10);
+        assert(!nav.dialog && !nav.requested && nav.blocked);
+        send_point(-1,0);
+        run(3600);
+        assert(!nav.blocked && !restarts && !shutdowns);
+    }
+    puts("PASS confirmation and countdown abort on sensor faults");
     for(unsigned off=0;off<=1;off++){
         refresh_frame();
         SEND(mb->showPower,1);

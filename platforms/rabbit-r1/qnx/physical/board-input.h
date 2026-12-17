@@ -158,7 +158,15 @@ static int poll_buttons(struct r1_nav *n, uint64_t ms) {
 #endif
   uint64_t quiet = ms - n->last_touch;
   unsigned limit = dialog == R1_VERIFY ? 300 : 1000;
-  if (status < 0 || (n->down && quiet > limit)) {
+  /* A bad panel read is not Back. Drop an unfocused contact
+   * and wait for a real lift. A fault with a key selection, a confirmation
+   * press, a USB request or a countdown must still abort the operation. */
+  if (status < 0 && !n->focus && (dialog == R1_CHOOSE || (dialog == R1_VERIFY && !n->down))) {
+    n->down = n->drag = 0;
+    n->blocked = 1;
+    n->target = n->focus = R1_NONE;
+    ++cancelled_touches;
+  } else if (status < 0 || (n->down && quiet > limit)) {
     r1_interrupt(n);
     if (status >= 0) {
       ++cancelled_touches;
@@ -172,7 +180,14 @@ static int poll_buttons(struct r1_nav *n, uint64_t ms) {
       emergency = (struct restart_input){0};
     }
     action = r1_touch_report(n, &sample, quiet);
-    if (!down && n->down) n->press_ms = ms;
+    if (!down && n->down) {
+      n->press_ms = ms;
+      /* Let a choice begun before the idle deadline finish. Never
+       * extend the confirmation, USB or shutdown timers. */
+      if (n->dialog == R1_CHOOSE && ms < n->deadline &&
+          (n->target == R1_REBOOT || n->target == R1_OFF))
+        n->deadline = ms + R1_CHOICE_IDLE_MS;
+    }
   }
   /* A lift can act immediately. Bound the wait for reversible actions
    * from the first sample, even if the panel keeps reporting a hold. */
