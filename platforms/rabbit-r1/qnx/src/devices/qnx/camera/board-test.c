@@ -3,11 +3,13 @@
 #include "board.h"
 #ifdef R1_BOARD_SWIVEL_MODEL
 #include "motor.h"
+#include "motor-gpio.h"
 #include "../power/thermal.h"
 #endif
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
-static enum { NORMAL, NO_TRIM, BEFORE_RESET, AFTER_RESET, RETIRED, LOST_DMA, TEARDOWN } fault;
+static enum { NORMAL, NO_TRIM, BEFORE_RESET, AFTER_RESET, RETIRED, LOST_DMA, TEARDOWN, STALE, FIRST_SHOT, STALE_HOME, FAILED_HOME, LOST_LEASE, NO_REFRESH } fault;
 static uint32_t c[1024], s[8192], pol[8], gic[1024], out[R1_WIDTH * R1_HEIGHT];
 static uint8_t data[R1_CAM_DMA];
 static int attached, mapped, freed, powered, reset, read_after_vsync, stopped;
@@ -117,15 +119,29 @@ static unsigned steps, checks;
 static int safe_move(void *ctx) {(void)ctx;return !powered;}
 static int motor_pin(void *ctx,enum motor_pin pin,int high) {
   (void)ctx;assert(!powered);
-  if(pin==STEP && high) ++steps;
+  if(pin==STEP && high && ++steps==12 && fault==FAILED_HOME) return -1;
   return 0;
 }
 static int motor_wait(void *ctx,unsigned us){(void)ctx;assert(!powered && us);return 0;}
-static uint64_t check_time(void) { return ++checks==2 && fault==7 ? 3000 : 100; }
+static uint64_t check_time(void) {
+  ++checks;
+  return (fault==STALE && checks==2) || (fault>=FIRST_SHOT && checks>=2) ? 3000 : 100;
+}
+static int sample(void *ctx,struct r1_thermal *t) {
+  assert(ctx==&checks && !powered);
+  return r1_temperature(t,checks && fault!=STALE_HOME?2990:10,23000,34000,55000);
+}
+int r1_motor_bind(struct motor *m,struct r1_swivel_io *io,const void *tree,size_t n) {
+  assert(!m->known && io && tree==data && n==1 && !powered);
+  if(fault==LOST_LEASE) return -1;
+  *m=(struct motor){NULL,safe_move,motor_pin,motor_wait,0,0};
+  return 0;
+}
 #endif
 int main(int argc, char **argv) {
   assert(argc == 2);
-  fault = argv[1][0] - '0';
+  fault = atoi(argv[1]);
+  assert(fault<=NO_REFRESH);
   pol[7] = 1u << 19;
   C(0x53c) = 0x100; C(0x10) = 0x40000000; C(0x20) = 2;
   struct r1_camera_board b = {
@@ -140,11 +156,32 @@ int main(int argc, char **argv) {
   struct motor lens={NULL,safe_move,motor_pin,motor_wait,90,1};
   struct r1_thermal thermal={0};
   assert(!r1_temperature(&thermal,10,23000,34000,55000));
+  struct r1_swivel_io io={0};
+  if(fault>=FIRST_SHOT) {
+    lens=(struct motor){0}; b.initial_io=&io;
+    if(fault!=NO_REFRESH) b.sample_thermal=sample;
+    b.thermal_ctx=&checks;
+  }
   b.motor=&lens;b.facing=fault%2?0:180;b.temperatures=&thermal;b.monotonic_ms=check_time;
 #endif
   enum r1_cam_result result = r1_board_capture(&b, out, R1_WIDTH * R1_HEIGHT);
 #ifdef R1_BOARD_SWIVEL_MODEL
-  if(fault==7) {
+  if(fault>=FIRST_SHOT) {
+      assert(b.used && !powered && !mapped);
+      if(fault==FIRST_SHOT) {
+          assert(result==R1_CAM_OK && steps==2700 && checks==3 && lens.angle==90);
+          assert(out[0]==UINT32_MAX && !b.quarantined);
+      } else if(fault==FAILED_HOME) {
+          assert(result==R1_CAM_QUARANTINED && b.quarantined && !lens.known && steps==12);
+      } else {
+          assert(result==R1_CAM_DISABLED && !b.quarantined);
+          assert(fault==STALE_HOME ? steps==1620 && lens.angle==90 : !steps);
+      }
+      unsigned before=steps;
+      assert(r1_board_capture(&b,out,R1_WIDTH*R1_HEIGHT)!=R1_CAM_OK && before==steps);
+      return 0;
+  }
+  if(fault==STALE) {
       assert(result==R1_CAM_DISABLED && !powered && !mapped && lens.angle==90 && steps==1080);
       return 0;
   }

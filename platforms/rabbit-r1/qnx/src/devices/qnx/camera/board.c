@@ -1,5 +1,6 @@
 #include "board.h"
 #include "motor.h"
+#include "motor-gpio.h"
 #include "../power/thermal.h"
 
 #if !defined(R1_CAMERA_BOARD) && !defined(R1_BOARD_MODEL)
@@ -91,21 +92,45 @@ static int sync_cpu(void *ctx) {
   Board *b = ctx;
   return r1_irq_fence(&b->irq) || r1_dma_sync(&b->dma);
 }
+#if defined(R1_CAMERA_BOARD) || defined(R1_BOARD_SWIVEL_MODEL)
+static int camera_allowed(Board *b) {
+  struct r1_thermal current={0};
+  const struct r1_thermal *sample=b->temperatures;
+  if (b->sample_thermal) {
+    if (b->sample_thermal(b->thermal_ctx,&current)) return 0;
+    sample=&current;
+  }
+  return b->monotonic_ms && r1_limits(sample,b->monotonic_ms()).camera_allowed;
+}
+#endif
 enum r1_cam_result r1_board_capture(Board *b, uint32_t *out, size_t count) {
   if (!b || !out || count < R1_WIDTH * R1_HEIGHT) return R1_CAM_INVALID;
   if (b->quarantined) return R1_CAM_QUARANTINED;
   if (b->used) return R1_CAM_BUSY;
 #if defined(R1_CAMERA_BOARD) || defined(R1_BOARD_SWIVEL_MODEL)
-  if (!b->monotonic_ms || !r1_limits(b->temperatures,b->monotonic_ms()).camera_allowed ||
-      !b->motor || !b->motor->known || (b->facing!=0 && b->facing!=180))
+  if (!b->motor || (b->facing!=0 && b->facing!=180) || !camera_allowed(b))
     return R1_CAM_DISABLED;
+  b->used=1;
+  if (b->initial_io) {
+    /* The two-second settling interval outlives a thermal sample.
+     * Never move a pre-referenced lens through the home stop again. */
+    if (b->motor->known || !b->sample_thermal ||
+        r1_motor_bind(b->motor,b->initial_io,b->route.tree,b->route.tree_bytes))
+      return R1_CAM_DISABLED;
+    if (swivel_home(b->motor)) {
+      b->quarantined=1;
+      return R1_CAM_QUARANTINED;
+    }
+    if (!camera_allowed(b)) return R1_CAM_DISABLED;
+  }
+  if (b->motor->known!=1) return R1_CAM_DISABLED;
   if (swivel(b->motor,b->facing)) {
     b->quarantined=1;
     return R1_CAM_QUARANTINED;
   }
   /* The turn takes hundreds of milliseconds. Check the temperature again
    * before powering the sensor, and park on a clean refusal. */
-  if (!r1_limits(b->temperatures,b->monotonic_ms()).camera_allowed) {
+  if (!camera_allowed(b)) {
     if (swivel(b->motor,90)) b->quarantined=1;
     return b->quarantined ? R1_CAM_QUARANTINED : R1_CAM_DISABLED;
   }

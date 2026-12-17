@@ -56,8 +56,7 @@ int r1_run_camera(struct r1_worker_control *c,struct camera_worker *w){
     }while(rc>0);
     /* The process that owns the device grant must retain it after a DMA
      * fault. The client mapping only contains a copied preview. */
-    camera_put(&e->state,CAMERA_STOP);
-    camera_put(&e->magic,0);
+    camera_stop_worker(e);
     if(shm_unlink(CAMERA_NODE)) rc=-1;
     if(munmap(e,sizeof(*e))) rc=-1;
     return rc;

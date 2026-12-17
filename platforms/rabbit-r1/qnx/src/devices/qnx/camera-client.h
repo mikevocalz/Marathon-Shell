@@ -10,6 +10,9 @@ class CameraClient {
     camera_channel *channel = nullptr;
     QElapsedTimer deadline;
     uint32_t generation = 0;
+    // A cold start adds motor homing and two seconds of settling to
+    // the sensor, DMA and parking deadline.
+    static constexpr qint64 captureLimitMs=7500;
 public:
     CameraClient() = default;
     CameraClient(const CameraClient &) = delete;
@@ -17,7 +20,7 @@ public:
     ~CameraClient() { closeChannel(); }
     void closeChannel() {
         if (!channel) return;
-        if (deadline.isValid() && channel->generation==generation) camera_abandon(channel);
+        if (deadline.isValid() && camera_get(&channel->generation)==generation) camera_abandon(channel);
         deadline.invalidate();
         munmap(channel,sizeof(*channel));
         channel=nullptr;
@@ -51,11 +54,12 @@ public:
         return true;
     }
     bool start(bool front) {
-        if (!connectCamera() || camera_get(&channel->state)!=CAMERA_IDLE) return false;
-        generation=channel->generation+1;
-        channel->generation=generation;
+        if (deadline.isValid() || !connectCamera() ||
+            !camera_claim(&channel->state,CAMERA_IDLE,CAMERA_RESERVING)) return false;
+        generation=camera_get(&channel->generation)+1;
+        camera_put(&channel->generation,generation);
         channel->front=front?1u:0u;
-        if (!camera_claim(&channel->state,CAMERA_IDLE,CAMERA_REQUEST)) return false;
+        if (!camera_claim(&channel->state,CAMERA_RESERVING,CAMERA_REQUEST)) return false;
         deadline.start();
         return true;
     }
@@ -65,22 +69,26 @@ public:
         if (!channel || !deadline.isValid()) return -1;
         const auto state=camera_get(&channel->state);
         if (state==CAMERA_STOP || camera_get(&channel->magic)!=CAMERA_MAGIC ||
-            channel->generation!=generation) {
+            camera_get(&channel->generation)!=generation) {
             closeChannel();
             return -1;
         }
         if (state==CAMERA_REQUEST || state==CAMERA_CAPTURE) {
-            if (deadline.elapsed()<3500) return 0;
+            if (deadline.elapsed()<captureLimitMs) return 0;
             camera_abandon(channel);
             deadline.invalidate();
             return -1;
         }
-        if (state!=CAMERA_READY && state!=CAMERA_FAILED) return -1;
-        if (state==CAMERA_READY && !channel->result && deadline.elapsed()<3500)
+        if ((state!=CAMERA_READY && state!=CAMERA_FAILED) ||
+            !camera_claim(&channel->state,state,CAMERA_READING)) {
+            deadline.invalidate();
+            return -1;
+        }
+        if (state==CAMERA_READY && !channel->result && deadline.elapsed()<captureLimitMs)
             image=QImage(reinterpret_cast<const uchar *>(channel->pixels),R1_WIDTH,R1_HEIGHT,
                          R1_WIDTH*4,QImage::Format_RGBA8888).copy();
         // A concurrent worker shutdown is terminal. Never change STOP back to IDLE.
-        if (!camera_claim(&channel->state,state,CAMERA_IDLE)) image=QImage();
+        if (!camera_release_frame(channel)) image=QImage();
         deadline.invalidate();
         return image.isNull() ? -1 : 1;
     }

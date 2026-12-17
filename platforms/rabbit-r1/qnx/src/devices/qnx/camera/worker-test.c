@@ -45,5 +45,16 @@ int main(void) {
         assert(!camera_service_request(&c,&other) && !c.pixels[0]);
     }
     assert(released==102);
+    c.pixels[0]=55;
+    camera_put(&c.state,CAMERA_READY);
+    camera_stop_worker(&c);
+    assert(!c.magic && c.state==CAMERA_STOP && !c.pixels[0]);
+    camera_put(&c.magic,CAMERA_MAGIC);
+    c.pixels[0]=77;
+    camera_put(&c.state,CAMERA_READING);
+    camera_stop_worker(&c);
+    assert(!c.magic && c.state==CAMERA_STOP && c.pixels[0]==77);
+    assert(!camera_release_frame(&c) && c.state==CAMERA_STOP && !c.pixels[0]);
+    puts("PASS camera stop clears pending pixels and leaves an active reader exclusive ownership");
     puts("PASS 100 fresh captures, cancelled acquire, busy, capture and teardown quarantine");
 }

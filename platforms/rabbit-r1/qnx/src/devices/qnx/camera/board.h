@@ -15,7 +15,13 @@
  * release the domain (including digital reset) even on a clean failure. */
 struct r1_camera_board {
   struct motor *motor;
+  /* Supply initial_io only on the first lease after acquiring the pins.
+   * Keep the motor and pin lease alive between shots or discard both.
+   * A partial move is terminal until independent board recovery. */
+  struct r1_swivel_io *initial_io;
   const struct r1_thermal *temperatures;
+  int (*sample_thermal)(void *,struct r1_thermal *);
+  void *thermal_ctx;
   uint64_t (*monotonic_ms)(void);
   int facing;
   struct r1_power_owner supply;

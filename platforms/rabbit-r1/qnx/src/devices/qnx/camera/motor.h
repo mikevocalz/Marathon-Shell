@@ -2,7 +2,7 @@
 enum motor_pin {VM, ENN, DIR, STEP, PDN, MS1, MS2};
 struct motor {
     void *ctx;
-    int (*safe)(void *); /* exclusive pins, motor supply safe, sensor off */
+    int (*safe)(void *); /* exactly 1 for exclusive pins, motor supply safe, sensor off */
     int (*pin)(void *,enum motor_pin,int);
     int (*delay)(void *,unsigned);
     int angle,known;
