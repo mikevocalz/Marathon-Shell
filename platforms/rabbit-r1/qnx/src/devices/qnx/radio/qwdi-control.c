@@ -174,19 +174,34 @@ static int release_client(resmgr_context_t *c,void *reserved,RESMGR_OCB_T *o) {
     }
     return iofunc_close_ocb_default(c,reserved,o);
 }
+static void clear_key_payload(io_devctl_t *m,size_t prefix,size_t bytes) {
+    volatile uint8_t *q=(volatile uint8_t *)m+prefix;
+    for(size_t i=0;i<bytes;i++) q[i]=0;
+}
 static int command(resmgr_context_t *c,io_devctl_t *m,RESMGR_OCB_T *o) {
     int rc=iofunc_devctl_default(c,m,o);
     if(rc!=_RESMGR_DEFAULT) return rc;
     if(m->i.dcmd!=DCMD_QWDI_CMD) return ENOTTY;
     QwdiMsgHeader_t h;
     size_t prefix=sizeof m->i+sizeof h;
-    if(c->info.srcmsglen<(long)prefix || c->info.srcmsglen>c->info.msglen ||
-       c->info.dstmsglen<(long)(sizeof m->o+sizeof h)) return EINVAL;
+    if(c->info.srcmsglen<(long)prefix || c->info.msglen<(long)prefix) return EINVAL;
     memcpy(&h,(char *)m+sizeof m->i,sizeof h);
-    if(h.msg_size!=(size_t)c->info.srcmsglen-prefix) return EINVAL;
+    /* Wipe even rejected key requests. Bound the scrub by bytes actually
+     * received, never by a caller-supplied length or reply capacity. */
+    size_t received=(size_t)(c->info.srcmsglen<c->info.msglen?
+        c->info.srcmsglen:c->info.msglen)-prefix;
     struct soc1_control *s=(struct soc1_control *)o->attr;
+    int error=0;
+    if(c->info.srcmsglen>c->info.msglen || h.msg_size!=received ||
+       c->info.dstmsglen<(long)(sizeof m->o+sizeof h) ||
+       (size_t)c->info.dstmsglen>sizeof m->o+sizeof h+sizeof(QwdiGetHwFeatureDataRsp_t))
+        error=EINVAL;
+    else if(s->owner && s->owner!=o) error=EBUSY;
+    if(error) {
+        if(h.command_id==QWDI_CMD_SET_KEY) clear_key_payload(m,prefix,received);
+        return error;
+    }
     size_t cap=(size_t)c->info.dstmsglen-sizeof m->o-sizeof h;
-    if(cap>sizeof(QwdiGetHwFeatureDataRsp_t)) return EINVAL;
     size_t n=0;
     void *out=(char *)m+sizeof m->o+sizeof h;
     const void *in=(char *)m+prefix;
@@ -196,13 +211,9 @@ static int command(resmgr_context_t *c,io_devctl_t *m,RESMGR_OCB_T *o) {
     if(h.command_id==QWDI_CMD_INIT && h.msg_size==sizeof init) {
         memcpy(&init,in,sizeof init);in=&init;
     }
-    if(s->owner && s->owner!=o) return EBUSY;
     rc=handle(s,&h,in,out,cap,&n);
     if(!rc && s->initialized) s->owner=o;
-    if(h.command_id==QWDI_CMD_SET_KEY) {
-        volatile uint8_t *q=(volatile uint8_t *)m+prefix;
-        for(size_t i=0;i<h.msg_size;i++) q[i]=0;
-    }
+    if(h.command_id==QWDI_CMD_SET_KEY) clear_key_payload(m,prefix,received);
     if(rc) n=0;
     h.msg_size=n;
     memset(&m->o,0,sizeof m->o);m->o.ret_val=rc;m->o.nbytes=n+sizeof h;
