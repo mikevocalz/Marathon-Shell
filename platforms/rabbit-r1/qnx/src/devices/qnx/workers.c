@@ -72,13 +72,19 @@ int r1_run_camera(struct r1_worker_control *c,struct camera_worker *w){
 #ifdef R1_NVDATA_READ
 #ifdef __QNXNTO__
 #include "radio/qwdi-control.h"
+#include "radio/conn-io.h"
 #include "../../../physical/radio-pmic.h"
 int r1_run_mapped_wifi(struct r1_worker_control *c,struct soc1_board *b,struct soc1_memory *m,
                        const struct r1_bus *storage,const struct soc1_policy *policy,uint64_t end){
     if(!c || !b || !m || !storage || !soc1_policy_valid(policy) ||
        !b->dma.now || b->dma.now(b->dma.context)>=end ||
        __atomic_load_n(&c->stop,__ATOMIC_ACQUIRE) || soc1_memory_open(m)) return -1;
+    if(b->io && soc1_io_open(b->io,m->tree,m->bytes)) {
+        soc1_memory_close(m);
+        return -1;
+    }
     if(soc1_memory_bind(m,b)) {
+        if(b->io) soc1_io_close(b->io);
         soc1_memory_close(m);
         return -1;
     }

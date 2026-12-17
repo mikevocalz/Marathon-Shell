@@ -9,6 +9,7 @@ struct r1_bus;
  * memory pools are disjoint, pinned, uncached normal memory. All callbacks
  * use monotonic microseconds. The BTIF port must reject lost ownership. */
 struct soc1_board {
+    struct soc1_io *io;
     struct firmware_blob wmt_config;
     struct soc1_domain domain;
     struct soc1_axi dma;

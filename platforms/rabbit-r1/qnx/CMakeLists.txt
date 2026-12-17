@@ -34,7 +34,7 @@ if(R1_AMP_PROFILE)
         camera/m4u-fault.c camera/board.c camera/bus.c camera/capture.c camera/dma.c
         camera/irq.c camera/irq-fdt.c camera/power.c camera/power-fdt.c
         camera/receiver.c camera/receiver-fdt.c radio/scan-service.c radio/firmware-set.c
-        radio/board-radio.c radio/conn-power.c radio/board-files.c radio/domain.c radio/stage.c radio/pda.c radio/stp.c radio/btif.c radio/gen4m.c
+        radio/board-radio.c radio/conn-power.c radio/conn-io.c radio/board-files.c radio/domain.c radio/stage.c radio/pda.c radio/stp.c radio/btif.c radio/gen4m.c
         radio/download.c radio/axi.c radio/qwdi-control.c radio/tap.c radio/join.c radio/capability.c radio/scan.c radio/startup.c radio/discovery.c radio/qwdi-scan.c
         radio/qnx-memory.c radio/resources.c radio/calibration.c radio/nvdata.c radio/r1-wmt.c)
     list(TRANSFORM driver_sources PREPEND "${r1}/")
@@ -55,7 +55,7 @@ if(R1_AMP_PROFILE)
     target_compile_definitions(board-link PRIVATE _QNX_SOURCE)
     target_link_libraries(board-link PRIVATE -Wl,--whole-archive marathon-r1 -Wl,--no-whole-archive fdt z crypto m socket)
     if(R1_GUEST_TESTS)
-        foreach(test IN ITEMS discovery-test board-radio-test qwdi-scan-test data-test join-test tap-test channel-test qwdi-control-test qnx-memory-test conn-power-test)
+        foreach(test IN ITEMS discovery-test board-radio-test qwdi-scan-test data-test join-test tap-test channel-test qwdi-control-test qnx-memory-test conn-power-test conn-io-test)
             add_executable(${test} ${r1}/radio/${test}.c)
             target_compile_definitions(${test} PRIVATE _QNX_SOURCE R1_NVDATA_READ=1)
             # These register fixtures use assert() even in Release guest images.

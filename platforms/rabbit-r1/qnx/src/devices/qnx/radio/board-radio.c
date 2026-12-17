@@ -1,4 +1,5 @@
 #include "board-radio.h"
+#include "conn-io.h"
 #include "../../../../physical/storage/msdc.h"
 #include <stdlib.h>
 #include <string.h>
@@ -102,6 +103,7 @@ int soc1_board_start(struct soc1_board *b,const void *tree,size_t bytes,
     b->attempted=1;
 #if defined(__QNXNTO__) && defined(__aarch64__)
     if(b->cold_btif && (soc1_power_on(&b->power,tree,bytes,end) ||
+       (b->io && soc1_btif_clock(b->io,1,end)) ||
        btif_bind_mapped(t,b->cold_btif,4096,end))) goto done;
 #endif
     if(soc1_domain_prepare(d,tree,bytes) || r.shared!=d->resources.shared ||

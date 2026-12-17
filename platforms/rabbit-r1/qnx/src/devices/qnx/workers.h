@@ -16,7 +16,7 @@ int r1_run_audio(struct r1_worker_control *,struct r1_audio_board *,const void *
 #include "radio/board-radio.h"
 #ifdef __QNXNTO__
 #include "radio/qnx-memory.h"
-/* Caller owns m. Stop, join, quiesce and assert reset before closing it. */
+/* Caller owns m. Stop, join, quiesce and assert reset before soc1_memory_close, then soc1_io_close. */
 int r1_run_mapped_wifi(struct r1_worker_control *,struct soc1_board *,struct soc1_memory *,
                        const struct r1_bus *,const struct soc1_policy *,uint64_t);
 #endif
