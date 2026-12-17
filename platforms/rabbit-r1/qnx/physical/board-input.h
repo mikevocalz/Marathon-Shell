@@ -96,7 +96,12 @@ static int poll_buttons(struct r1_nav *n, uint64_t ms) {
     key = R1_KEY_IDLE;
     held = suppress_key = 0;
   }
-  if(key==R1_KEY_HOLD && mb)queue_cmd(4,0,0);
+  static uint64_t last_contact;
+  static int tx,ty,tid,interrupted;
+  if(key==R1_KEY_HOLD && mb){
+    queue_cmd(4,0,0);
+    last_contact=0;
+  }
   if(!dialog && emergency.state==R1_NORMAL && key!=R1_KEY_HOLD){
     /* A menu may close on a stationary Cancel before the finger lifts.
      * Retire that gesture only on a genuine lift, even in the Qt app. */
@@ -110,25 +115,35 @@ static int poll_buttons(struct r1_nav *n, uint64_t ms) {
       r1_menu(n,R1_POWER,ms,r1_can_poweroff());
       return 1;
     }
-    static uint64_t last_contact;
-    static int tx,ty,tid;
-    if(status>0 && sample.count==1 && sample.points[0].active){
-      const struct r1_point *p=sample.points;
+    const struct r1_point *p=sample.points;
+    int lifted=status>0 && (!sample.count || (sample.count==1 && !p->active));
+    // Two queue slots must remain available for the last move and release.
+    // Under load, cancel an entire contact instead of stranding a held key.
+    int pressure = READ(mb->writer)-READ(mb->reader) >= 62;
+    if(interrupted || (pressure && (last_contact || (status>0 && !lifted))) ||
+       sample.count>1 || (status<0 && last_contact) ||
+       (last_contact && status>0 && sample.count && (int)p->id!=tid)){
+      // A second finger or bad read cannot finish a key or start another
+      // one in the middle of the same gesture. Wait for a clean lift.
+      if(last_contact)queue_cmd(4,0,0);
+      last_contact=0;
+      interrupted=!lifted;
+    }else if(status>0 && !lifted){
       int x=(int)p->x,y=(int)p->y;
-      if(last_contact && (ms-last_contact>145 || (int)p->id!=tid)){
-        queue_cmd(4,0,0);
-        last_contact=0;
-      }
       if(!last_contact || abs(tx-x)>10 || abs(ty-y)>10){
         queue_cmd(1,x,y); tx=x;ty=y;tid=(int)p->id;
       }
       last_contact=ms;
-    } else if(last_contact && (status || ms-last_contact>145)){
+    }else if(last_contact && (lifted || ms-last_contact>145)){
+      // A one-finger up packet can carry the final displacement. The
+      // empty packet has no coordinates and must retain the last point.
+      if(lifted && sample.count && ((int)p->x!=tx || (int)p->y!=ty))
+        queue_cmd(1,(int)p->x,(int)p->y);
       last_contact=0;
-      queue_cmd(status<0 || sample.count>1 ? 4:2,0,0);
+      queue_cmd(2,0,0);
     }
-    if(steps)queue_cmd(3,steps>0?1:-1,0);
-    if(key==R1_KEY_CLICK || key==R1_KEY_BRIEF){held=0;queue_cmd(3,0,0);}
+    if(steps && !pressure)queue_cmd(3,steps>0?1:-1,0);
+    if(key==R1_KEY_CLICK || key==R1_KEY_BRIEF){held=0;if(!pressure)queue_cmd(3,0,0);}
     return changed;
   }
   if (!dialog && emergency.state == R1_NORMAL &&

@@ -125,6 +125,14 @@ static inline enum r1_nav_action r1_stationary_button(struct r1_nav *n) {
       return R1_NONE;
   }
 }
+/* The first Power choice only shows confirmation. Allow a little finger
+ * movement within that large button. Crossing the target boundary still
+ * cancels, and accepting the operation always keeps the 12 px limit. */
+static inline int r1_touch_slop(const struct r1_nav *n) {
+  if (n->dialog == R1_CHOOSE &&
+      (n->target == R1_REBOOT || n->target == R1_OFF)) return 28;
+  return 12;
+}
 /* A complete, single-contact press and release must hit the same control.
  * A drag remains a drag even if it returns to its starting point. */
 static inline enum r1_nav_action r1_touch_report(struct r1_nav *n,
@@ -143,7 +151,8 @@ static inline enum r1_nav_action r1_touch_report(struct r1_nav *n,
     n->awaiting_lift = 0;
     enum r1_nav_action a = n->down && !n->drag && !n->blocked ? n->target : R1_NONE;
     if (sample->count && (r1_hit(n->dialog, p->x, p->y) != a ||
-        abs((int)p->x - n->x) > 12 || abs((int)p->y - n->y) > 12))
+        abs((int)p->x - n->x) > r1_touch_slop(n) ||
+        abs((int)p->y - n->y) > r1_touch_slop(n)))
       a = R1_NONE;
     if (n->down && !n->drag && !n->blocked && n->target == R1_NONE) {
       int row = r1_row_at(n, n->x, n->y);
@@ -182,7 +191,8 @@ static inline enum r1_nav_action r1_touch_report(struct r1_nav *n,
     n->target = hit;
   } else {
     int dy = n->y - y;
-    if (hit != n->target || abs(x - n->x) > 12 || abs(dy) > 12)
+    if (hit != n->target || abs(x - n->x) > r1_touch_slop(n) ||
+        abs(dy) > r1_touch_slop(n))
       n->drag = 1;
     if (n->drag && n->page && !n->dialog && n->y >= 80 && n->y < 510) {
       int delta = (dy + (dy < 0 ? -R1_ROW / 2 : R1_ROW / 2)) / R1_ROW;
