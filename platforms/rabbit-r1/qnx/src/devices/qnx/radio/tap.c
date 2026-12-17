@@ -34,8 +34,8 @@ int soc1_tap_close(struct soc1_tap *t) {
     *t=(struct soc1_tap){.fd=-1,.control=-1};
     return rc;
 }
-int soc1_tap_open(struct soc1_tap *t,const struct soc1_station *s) {
-    if(!t || t->name[0] || !authorized(s)) return -1;
+int soc1_tap_prepare(struct soc1_tap *t,const uint8_t local[6]) {
+    if(!t || t->name[0] || !local || (local[0]&1) || !memcmp(local,(uint8_t[6]){0},6)) return -1;
     struct ifreq req={0};
     int fd=open("/dev/tap",O_RDWR|O_NONBLOCK|O_CLOEXEC);
     if(fd<0) return -1;
@@ -59,13 +59,13 @@ int soc1_tap_open(struct soc1_tap *t,const struct soc1_station *s) {
     if(if_nametoindex(name)!=index) {errno=ENXIO;goto fail;}
     req.ifr_addr.sa_family=AF_LINK;
     req.ifr_addr.sa_len=6;
-    memcpy(req.ifr_addr.sa_data,s->local,6);
+    memcpy(req.ifr_addr.sa_data,local,6);
     if(ioctl(ctl,SIOCSIFLLADDR,&req)<0 || ioctl(ctl,SIOCGIFFLAGS,&req)<0) goto fail;
     req.ifr_flags|=IFF_UP;
     if(ioctl(ctl,SIOCSIFFLAGS,&req)<0) goto fail;
     *t=(struct soc1_tap){.fd=fd,.control=ctl,.index=index};
     memcpy(t->name,req.ifr_name,sizeof t->name);
-    memcpy(t->local,s->local,6);
+    memcpy(t->local,local,6);
     return 0;
 fail: {
     int error=errno;
@@ -73,6 +73,9 @@ fail: {
     errno=error;
     return -1;
 }
+}
+int soc1_tap_open(struct soc1_tap *t,const struct soc1_station *s) {
+    return authorized(s)?soc1_tap_prepare(t,s->local):-1;
 }
 static int transient(void) {
     return errno==EINTR || errno==EAGAIN || errno==EWOULDBLOCK;

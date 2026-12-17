@@ -40,7 +40,7 @@ check() {
     "${CC:-cc}" "${flags[@]}" "$source" "${objects[@]}" "${libs[@]}" -o "$exe"
     (cd "$dir" && "$exe" "$@")
 }
-for test in axi data join btif capability download gen4m scan; do check "$test-test.c" "$out"; done
+for test in axi data join channel btif capability download gen4m scan; do check "$test-test.c" "$out"; done
 for test in calibration discovery firmware-set pda; do check "$test-test.c" "$fw"; done
 check test.c "$fw"
 check nvdata-test.c "$out/src/devices/qnx/radio"

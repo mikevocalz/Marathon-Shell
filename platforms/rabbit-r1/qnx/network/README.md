@@ -10,7 +10,9 @@ The board worker verifies firmware and reads the factory Wi-Fi record before cha
 
 The `authorize_dma` callback confirms exclusive access with interrupts masked. It must leave DMA stopped. The worker checks for inherited queue pointers, controller errors and firmware ownership changes. DMA startup uses the [Connac configuration fields](https://github.com/rabbit-hmi-oss/android_kernel_modules_rabbit_mt6765/blob/0afdf059a0dfa17becc4bbe47363280a42224c2f/connectivity/wlan/core/gen4m/chips/common/cmm_asic_connac.c#L714-L755). The processor polls RX0 and RX1 during discovery.
 
-The QNX Wi-Fi Driver Integration (QWDI) adapter accepts passive requests on permitted frequencies. It serializes complete beacon information elements for the supplicant using the SDK message types. Its [signal flags](https://android.googlesource.com/platform/external/wpa_supplicant_8/+/refs/heads/main/src/drivers/driver.h#361) distinguish unknown signal strength from dBm. Keep these raw records private to the worker. The adapter and Settings must use the same serialized worker. An io-sock driver still has to dispatch requests to it.
+The QNX Wi-Fi Driver Integration (QWDI) adapter accepts passive requests on permitted frequencies. It serializes complete beacon information elements for the supplicant using the SDK message types. Its [signal flags](https://android.googlesource.com/platform/external/wpa_supplicant_8/+/refs/heads/main/src/drivers/driver.h#361) distinguish unknown signal strength from dBm. Keep these raw records private to the worker. On QNX, `r1_run_wifi` services Settings and the supplicant on one thread. It creates a private `/dev/wlan0_ctrl` resource manager and a TAP named `wlan0` only after board startup. QWDI 2.11 uses devctl for requests and poll/read for scan events. The existence of this interface does not indicate association or internet access.
+
+`soc1_acquire_channel` activates an infrastructure BSS and requests a time-limited firmware grant on a permitted frequency. It verifies the token, band, channel and interval before returning. Release the grant with `soc1_release_channel` on the same worker. It aborts the request, deactivates the BSS and restores passive operation. If cleanup fails the board owner must reset the radio before reuse.
 
 ## Station packet handling
 
@@ -20,7 +22,7 @@ The QWDI adapter checks the requested BSSID, binary SSID, frequency and WPA2-PSK
 
 The data path uses Rabbit's [TX descriptor append](https://github.com/rabbit-hmi-oss/android_kernel_modules_rabbit_mt6765/blob/0afdf059a0dfa17becc4bbe47363280a42224c2f/connectivity/wlan/core/gen4m/chips/common/cmm_asic_connac.c#L393-L422) and [version 1 completion reports](https://github.com/rabbit-hmi-oss/android_kernel_modules_rabbit_mt6765/blob/0afdf059a0dfa17becc4bbe47363280a42224c2f/connectivity/wlan/core/gen4m/os/linux/hif/common/hal_pdma.c#L1394-L1417). A descriptor completing does not release its payload. The radio must also return the token. Translation expects single Ethernet II frames with no VLAN or aggregation. It depends on firmware for decryption and replay checks.
 
-After authorization, the owner opens a new [io-sock TAP](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.io_sock/topic/start_io-sock.html), pumps it with `soc1_tap_step` and closes it on link loss. A board service must still supply exclusive hardware access, the firmware station configuration and the supplicant event bridge. The installed image does not start these paths. Do not start DHCP on a simulated station.
+The worker prepares an [io-sock TAP](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.io_sock/topic/start_io-sock.html), which can pass IP packets through `soc1_tap_step` only after authorization. Close it on link loss. A board service must still supply exclusive hardware access, the firmware station configuration, association events and key installation. The installed image does not start these paths. Do not start DHCP on a simulated station.
 
 The implementation follows Rabbit's [MT6765 platform setup](https://github.com/rabbit-hmi-oss/android_kernel_modules_rabbit_mt6765/blob/0afdf059a0dfa17becc4bbe47363280a42224c2f/connectivity/common/common_main/platform/mt6765.c#L868-L930), [AXI bus mapping](https://github.com/rabbit-hmi-oss/android_kernel_modules_rabbit_mt6765/blob/0afdf059a0dfa17becc4bbe47363280a42224c2f/connectivity/wlan/core/gen4m/chips/connac/connac.c#L219-L261) and [queue scheduler](https://github.com/rabbit-hmi-oss/android_kernel_modules_rabbit_mt6765/blob/0afdf059a0dfa17becc4bbe47363280a42224c2f/connectivity/wlan/core/gen4m/chips/common/cmm_asic_connac.c#L486-L614).
 
@@ -53,3 +55,18 @@ For QNX guest client tests, configure CMake with `-DR1_GUEST_TESTS=ON`. Build `n
 
 
 For the native radio tests set `R1_AMP_PROFILE` to the verified factory profile when building the existing full board archive. Build the CMake targets `discovery-test`, `board-radio-test` and `qwdi-scan-test`. Run the first two in `/firmware` with the stock set staged there. Pass the placed DTB and synthetic 64-bit ext4 fixture as arguments to `board-radio-test`. Run `qwdi-scan-test`, `data-test` and `join-test` with no arguments. In a disposable guest with io-sock and ifconfig, run `tap-test` after /dev/tap appears. It sends an ARP request from a simulated RX descriptor and checks the response from the guest network stack in TX0. It uses the documentation subnet 192.0.2.0/24. The tests use register fixtures and the real QNX message definitions. They never request ownership of the physical radio. Allow at least 16 MiB of disposable test storage when running the separate MMKV Gallery test alongside DHCP.
+
+## Supplicant regression on an isolated ARM64 QNX guest
+
+Build with `R1_GUEST_TESTS=ON` and include `qwdi-control-test` in the test IFS only. Start io-sock with TAP support and slogger2, then run the test worker in the background. Wait for `/dev/wlan0_ctrl` and run `wpa_supplicant-2.11 -dd -Dqwdi -iwlan0 -c/proc/boot/wpa.conf` using this guest-only configuration. The test name deliberately matches none of the simulated beacons.
+
+```ini
+ap_scan=1
+passive_scan=1
+network={
+    ssid="QNX-TEST-ONLY"
+    key_mgmt=NONE
+}
+```
+
+Capture the worker output and `slog2info` after four seconds in the same log. Run `sh tests/check-qwdi-guest.sh <log-path>` on the host. The test covers devctl, event delivery and the supplicant BSS cache. It does not exercise hardware, association, the external control socket or DHCP.

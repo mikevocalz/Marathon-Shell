@@ -6,7 +6,7 @@ struct soc1_startup {
     struct soc1_hif *hif;
     volatile const uint32_t *wifi;
     size_t bytes;
-    int attempted,ready;
+    int attempted,ready,channel_active;
 };
 /* The exclusive owner has already admitted the region and calibration
  * policy, installed EMI and enabled the prepared queues. A failed start

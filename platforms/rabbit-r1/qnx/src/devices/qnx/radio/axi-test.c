@@ -57,7 +57,7 @@ int main(void) {
         regs[0x208/4]=5;
         if(mode==6) regs[0x330/4]++;
         if(mode>=7) {
-            struct soc1_startup s={&a,&h,wifi,sizeof wifi,0,0};
+            struct soc1_startup s={.bus=&a,.hif=&h,.wifi=wifi,.bytes=sizeof wifi};
             if(mode==10) wifi[0xc1140/4]=6;
             assert(soc1_boot_n9(&s,parts,1,500)==(mode==7?0:-1));
             assert(s.ready==(mode==7) && a.poisoned==(mode!=7));

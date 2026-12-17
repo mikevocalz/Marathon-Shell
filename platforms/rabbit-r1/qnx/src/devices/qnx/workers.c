@@ -26,7 +26,8 @@ int r1_run_audio(struct r1_worker_control *c,struct r1_audio_board *b,const void
     if(munmap(e,sizeof(*e))) rc=-1;
     return rc;
 }
-int r1_run_scan(struct r1_worker_control *c,struct scan_worker *w){
+static int scan_loop(struct r1_worker_control *c,struct scan_worker *w,
+                     int (*pump)(void *),void *ctx){
     if(!c || !w || w->endpoint || __atomic_load_n(&c->stop,__ATOMIC_ACQUIRE)) return -1;
     struct scan_endpoint *e=scan_open(1);
     if(!e) return -1;
@@ -34,7 +35,10 @@ int r1_run_scan(struct r1_worker_control *c,struct scan_worker *w){
     int rc;
     do{
         if(r1_scan_step(w)<0){rc=-1;break;}
-        rc=pause_worker(c,80000);
+        if(!pump) rc=pause_worker(c,80000);
+        else if(__atomic_load_n(&c->stop,__ATOMIC_ACQUIRE)) rc=0;
+        else if(pump(ctx)<0) rc=-1;
+        else rc=__atomic_load_n(&c->stop,__ATOMIC_ACQUIRE)?0:1;
     }while(rc>0);
     __atomic_store_n(&e->heartbeat,0,__ATOMIC_RELEASE);
     __atomic_store_n(&e->state,SCAN_DEAD,__ATOMIC_RELEASE);
@@ -42,6 +46,9 @@ int r1_run_scan(struct r1_worker_control *c,struct scan_worker *w){
     if(munmap(e,sizeof(*e))) rc=-1;
     w->endpoint=NULL;
     return rc;
+}
+int r1_run_scan(struct r1_worker_control *c,struct scan_worker *w){
+    return scan_loop(c,w,NULL,NULL);
 }
 int r1_run_camera(struct r1_worker_control *c,struct camera_worker *w){
     if(!c || !w || !w->acquire || !w->release || w->quarantined ||
@@ -63,6 +70,10 @@ int r1_run_camera(struct r1_worker_control *c,struct camera_worker *w){
 }
 
 #ifdef R1_NVDATA_READ
+#ifdef __QNXNTO__
+#include "radio/qwdi-control.h"
+static int serve_control(void *ctx){return soc1_control_poll(ctx);}
+#endif
 /* Run on the board owner's worker. The owner must hold its grant until
  * join, including after an uncertain failure. Never create the Settings
  * endpoint while firmware, DMA or calibration are still being prepared. */
@@ -72,6 +83,15 @@ int r1_run_wifi(struct r1_worker_control *control,struct soc1_board *b,
     if(!control || __atomic_load_n(&control->stop,__ATOMIC_ACQUIRE) ||
        soc1_board_load(b,tree,len,storage,policy,deadline)) return -1;
     if(__atomic_load_n(&control->stop,__ATOMIC_ACQUIRE)) return 0;
+#ifdef __QNXNTO__
+    /* Serialize Settings and supplicant requests on the same DMA owner. */
+    struct soc1_control *driver=soc1_control_open(&b->session);
+    if(!driver) return -1;
+    int rc=scan_loop(control,&b->session.scanner,serve_control,driver);
+    soc1_control_close(driver);
+    return rc;
+#else
     return r1_run_scan(control,&b->session.scanner);
+#endif
 }
 #endif

@@ -16,7 +16,15 @@ static int select_channels(const struct soc1_channels *region,const QwdiScanReq_
     uint8_t allowed[256]={0};
     if(soc1_validate_channels(region,allowed) || q->num_freqs>QWDI_MAX_SCAN_FREQ)
         return -1;
-    if(q->num_ssids || q->extra_ies_len || q->num_filter_ssids || q->bssid_length ||
+    /* QNX 2.11 includes probe-request extended capabilities even for
+     * passive scans. Validate their framing but never transmit them. */
+    if(q->extra_ies_len>sizeof q->extra_ies) return -1;
+    for(size_t i=0;i<q->extra_ies_len;) {
+        size_t left=q->extra_ies_len-i;
+        if(left<2 || q->extra_ies[i+1]>left-2) return -1;
+        i+=2u+q->extra_ies[i+1];
+    }
+    if(q->num_ssids || q->num_filter_ssids || q->bssid_length ||
        q->p2p_probe || q->mac_addr_rand || q->sched_scan_plans_num || q->duration_mandatory ||
        q->relative_rssi_set || q->oce_scan || q->p2p_include_6ghz || q->filter_rssi ||
        q->flag&~(QWDI_SCAN_FLAG_FLUSH|QWDI_SCAN_FLAG_LOW_PRIORITY)) return -1;

@@ -9,6 +9,9 @@ struct soc1_tap {
     uint8_t local[6],queued[1518];
     size_t length;
 };
+/* Create the link-layer endpoint for the supplicant. This does not grant
+ * data transfer or start DHCP. */
+int soc1_tap_prepare(struct soc1_tap *,const uint8_t [6]);
 int soc1_tap_open(struct soc1_tap *,const struct soc1_station *);
 int soc1_tap_close(struct soc1_tap *);
 /* One RX0 record and one queued stack packet per scheduling turn.

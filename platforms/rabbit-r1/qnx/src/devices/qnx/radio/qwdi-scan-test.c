@@ -64,6 +64,10 @@ int main(void) {
     request.num_ssids=1;
     assert(soc1_qwdi_passive(&w,&request,50000,result,sizeof result,&size)!=0 && !tx);
     request.num_ssids=0;
+    request.extra_ies[0]=127;request.extra_ies[1]=11;
+    request.extra_ies_len=12;
+    assert(soc1_qwdi_passive(&w,&request,50000,result,sizeof result,&size)!=0 && !tx);
+    request.extra_ies_len=13;
     request.freqs[1]=2412;
     assert(soc1_qwdi_passive(&w,&request,50000,result,sizeof result,&size)!=0 && !tx);
     request.freqs[1]=5805;

@@ -60,7 +60,7 @@ int soc1_discover_frames(struct soc1_startup *s,uint8_t token,const struct soc1_
                          uint64_t end,struct soc1_networks *out,int (*wait_us)(void *,unsigned),
                          struct soc1_frame frames[32]) {
     uint8_t allowed[256]={0};
-    if(!s || !s->ready || !s->attempted || !s->hif || !s->bus ||
+    if(!s || s->channel_active || !s->ready || !s->attempted || !s->hif || !s->bus ||
        s->hif->ctx!=s->bus || soc1_validate_channels(channels,allowed) ||
        !s->bus->owned || !s->bus->now || s->bus->poisoned) return -1;
     struct soc1_axi *a=s->bus;
