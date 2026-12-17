@@ -1,6 +1,9 @@
 /* RAM-only System client. The GPIO fallback is exclusively for recovery.
  * A contact without a position never selects a page or a power action. */
 #include "key-navigation.h"
+#ifdef R1_USB_CONSOLE
+#include "usb-console.h"
+#endif
 #ifdef R1_GADGET_APPS
 #include "gadget-input.h"
 #endif
@@ -63,6 +66,9 @@ static void power_failed(struct r1_nav *n, enum r1_nav_action request) {
 
 static int poll_buttons(struct r1_nav *n, uint64_t ms) {
   if (emergency.state == R1_REQUEST) return 0;
+#ifdef R1_USB_CONSOLE
+  if (n->dialog != R1_USB_WAIT) r1_console_tick(ms);
+#endif
   static int positioned;
   int steps = 0, key = 0, tap = 0;
   struct r1_touch sample = {0};
