@@ -1,0 +1,150 @@
+#include "discovery.h"
+#include <string.h>
+
+enum { HEADER=64, DOMAIN=0x0f, NVRAM=0x48, NO_IR=2, DISABLED=1, RECORD=2048 };
+
+static void put16(uint8_t *p,unsigned n) {
+    p[0]=(uint8_t)n;
+    p[1]=(uint8_t)(n>>8);
+}
+static void clear_packet(uint8_t *p,size_t n) {
+    volatile uint8_t *bytes=p;
+    while(n--) *bytes++=0;
+}
+static int set_command(struct soc1_discovery *d,uint8_t *p,size_t bytes,
+                       unsigned id,uint64_t end) {
+    memset(p,0,HEADER);
+    put16(p,bytes);
+    p[3]=0x80; p[5]=0xa0; p[7]=2;
+    put16(p+32,bytes-32);
+    p[36]=(uint8_t)id; p[37]=0xa0; p[38]=1;
+    p[39]=++d->hif.sequence; p[42]=3;
+    return soc1_axi_command(d->radio.bus,p,bytes,end);
+}
+int soc1_policy_valid(const struct soc1_policy *p) {
+    uint8_t seen[256]={0};
+    if(!p || soc1_validate_channels(&p->channels,seen)) return 0;
+    for(unsigned i=0;i<2;i++)
+        if(p->country[i]<'A' || p->country[i]>'Z') return 0;
+    for(unsigned i=0;i<p->channels.count;i++)
+        if(p->flags[i]&DISABLED) return 0;
+    return 1;
+}
+
+/* Rabbit gen4m rlmDomainSendDomainInfoCmd_V2 and wlanLoadManufactureData.
+ * Hardware capabilities may remove channels, but cannot authorize new ones.
+ * Domain V2 is ordered 2.4 GHz then 5 GHz, with 8 bytes per frequency. */
+static int configure(struct soc1_discovery *d,const struct soc1_policy *p,
+                     const struct r1_calibration *cal,uint64_t end) {
+    uint8_t packet[HEADER+RECORD]={0};
+    uint8_t *body=packet+HEADER;
+    const struct soc1_caps *caps=&d->scanner.caps;
+    struct soc1_channels region={0};
+    int five=caps->band5 && cal->bytes[197] && cal->bytes[240];
+    memcpy(body,p->country,2);
+    for(unsigned band=0;band<=1;band++) {
+        if(band && !five) break;
+        for(unsigned i=0;i<p->channels.count;i++) {
+            uint8_t ch=p->channels.channel[i];
+            if((ch>14)!=band) continue;
+            uint8_t *entry=body+12+region.count*8;
+            uint32_t flags=p->flags[i]|NO_IR;
+            put16(entry,ch);
+            put16(entry+4,flags);
+            put16(entry+6,flags>>16);
+            body[8+band]++;
+            region.channel[region.count++]=ch;
+            if(band) region.band5=1;
+        }
+    }
+    if(!region.count || set_command(d,packet,HEADER+12+8*region.count,DOMAIN,end))
+        return -1;
+    /* The two trailing filesystem bytes are outside WIFI_CFG_PARAM_STRUCT.
+     * Copy the chip-reported identity only to this transient command. */
+    memcpy(body,cal->bytes,RECORD);
+    memcpy(body+4,caps->mac,6);
+    memcpy(body+10,p->country,2);
+    body[240]=region.band5;
+    int rc=set_command(d,packet,sizeof packet,NVRAM,end);
+    clear_packet(packet,sizeof packet);
+    if(rc) return -1;
+    d->scanner.region=region;
+    return 0;
+}
+
+/* Rabbit gen4m connac_bus_info maps both data indices to ring 0.
+ * asicPcieDmaShdlInit uses the same scheduler aperture on AXI and PCIe.
+ * Group 15 belongs to firmware. Leave it and Q_MAP1..3 untouched. */
+enum { SCHED=0x6000/4, REFILL=0x10/4, PACKET=0x1c/4, GROUP=0x20/4,
+       MAP=0xd0/4, STATUS=0x100/4 };
+static int idle(struct soc1_axi *a,uint64_t end) {
+    return a->now(a->context)<end && a->owned(a->context)==1 &&
+           !(a->pdma[0x208/4]&15u);
+}
+static int schedule(struct soc1_axi *a,volatile uint32_t *wifi,uint64_t end) {
+    volatile uint32_t *regs=wifi+SCHED;
+    if(!idle(a,end)) return -1;
+    uint32_t previous=regs[PACKET];
+    if(previous==UINT32_MAX || regs[STATUS]==UINT32_MAX) return -1;
+    /* PLE uses one page. PSE accepts 24 pages of 128 bytes. */
+    uint32_t packet=(previous&0xf000f000u)|0x00180001u;
+    if(!idle(a,end)) return -1;
+    regs[PACKET]=packet;
+    if(!idle(a,end) || regs[PACKET]!=packet) return -1;
+    regs[REFILL]=0xfffe0000u;
+    if(!idle(a,end) || regs[REFILL]!=0xfffe0000u || regs[STATUS]==UINT32_MAX)
+        return -1;
+    for(unsigned i=0;i<15;i++) {
+        if(!idle(a,end)) return -1;
+        regs[GROUP+i]=i?0:0x0fff0003u;
+    }
+    if(!idle(a,end)) return -1;
+    regs[MAP]=0;
+    if(!idle(a,end) || regs[MAP] || regs[PACKET]!=packet ||
+       regs[REFILL]!=0xfffe0000u) return -1;
+    for(unsigned i=0;i<15;i++)
+        if(!idle(a,end) || regs[GROUP+i]!=(i?0:0x0fff0003u)) return -1;
+    return 0;
+}
+
+int soc1_start_discovery(struct soc1_discovery *d,struct soc1_axi *a,
+                         volatile uint32_t *wifi,size_t size,
+                         const struct soc1_image *image,const struct soc1_policy *p,
+                         int (*enable)(void *,uint64_t),int (*wait_us)(void *,unsigned),
+                         uint64_t end) {
+    struct r1_calibration cal;
+    if(!d || d->attempted || !a || a->prepared || a->bound || a->poisoned || !a->now || !a->owned || !wifi ||
+       size!=0x100000 || a->pdma!=wifi+0x4000/4 || !enable || !wait_us ||
+       !image || !soc1_policy_valid(p) || a->owned(a->context)!=1 ||
+       a->now(a->context)>=end ||
+       r1_calibration_copy(&cal,image->calibration.bytes,sizeof cal.bytes)) return -1;
+    *d=(struct soc1_discovery){.attempted=1};
+    d->radio=(struct soc1_startup){.bus=a,.hif=&d->hif,.wifi=wifi,.bytes=size};
+    int rc=-1;
+    if(soc1_axi_prepare(a,&d->hif) || soc1_axi_bind(a) || schedule(a,wifi,end) || a->owned(a->context)!=1 ||
+       a->now(a->context)>=end || enable(a->context,end) ||
+       soc1_boot_n9(&d->radio,image->n9,1,end) ||
+       soc1_query_caps(&d->radio,&d->scanner.caps,end) ||
+       configure(d,p,&cal,end) || a->owned(a->context)!=1 || a->now(a->context)>=end)
+        goto done;
+    /* Domain and NVRAM SETs do not request events. A fresh, sequenced
+     * query verifies liveness and identity, not RF calibration success. */
+    struct soc1_caps check;
+    const struct soc1_caps *first=&d->scanner.caps;
+    if(soc1_query_caps(&d->radio,&check,end) || check.chip!=first->chip ||
+       check.firmware!=first->firmware || check.build!=first->build ||
+       memcmp(check.mac,first->mac,sizeof check.mac) ||
+       (d->scanner.region.band5 && !check.band5)) goto done;
+    d->scanner.caps=check;
+    d->scanner.wait_us=wait_us;
+    d->scanner.radio=&d->radio;
+    rc=0;
+done:
+    clear_packet(cal.bytes,sizeof cal.bytes);
+    if(rc) {
+        a->poisoned=1;
+        d->radio.ready=0;
+        d->scanner=(struct scan_worker){0};
+    }
+    return rc;
+}

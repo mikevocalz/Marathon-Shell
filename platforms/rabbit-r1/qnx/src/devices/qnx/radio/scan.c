@@ -12,8 +12,8 @@ static int make_list(uint16_t bits,struct soc1_channels *list){
     for(unsigned i=0;i<14;i++) if(bits&(1u<<i)) list->channel[list->count++]=i+1;
     return 0;
 }
-static int validate(const struct soc1_channels *list,uint8_t allowed[256]){
-    if(!list || !list->count || list->count>64 || list->band5>1) return -1;
+int soc1_validate_channels(const struct soc1_channels *list,uint8_t allowed[256]){
+    if(!allowed || !list || !list->count || list->count>64 || list->band5>1) return -1;
     for(unsigned i=0;i<list->count;i++){
         uint8_t ch=list->channel[i];
         if(!valid_channel(ch) || allowed[ch] || (ch>14 && !list->band5)) return -1;
@@ -56,10 +56,10 @@ int soc1_discover_channels(struct soc1_startup *s,uint8_t token,const struct soc
                   struct soc1_networks *out,int (*wait_us)(void *,unsigned)) {
     uint8_t allowed[256]={0};
     if(!s || !s->ready || !s->attempted || !s->hif || !s->bus ||
-       s->hif->ctx!=s->bus || validate(channels,allowed) ||
+       s->hif->ctx!=s->bus || soc1_validate_channels(channels,allowed) ||
        !s->bus->owned || !s->bus->now || s->bus->poisoned) return -1;
     struct soc1_axi *a=s->bus;
-    if(!a->owned(a->context) || a->now(a->context)>=end) return -1;
+    if(a->owned(a->context)!=1 || a->now(a->context)>=end) return -1;
     struct soc1_networks fresh={0};
     /* Discard RX0 frames predating this request. Do not consume unrelated
        firmware events from another owner or accept a queued stale token. */
@@ -92,12 +92,12 @@ int soc1_discover_channels(struct soc1_startup *s,uint8_t token,const struct soc
             }
             replies++;
             int n=soc1_axi_event(a,event,sizeof event,end);
-            if(n<29 || !a->owned(a->context) || a->now(a->context)>=end) break;
+            if(n<29 || a->owned(a->context)!=1 || a->now(a->context)>=end) break;
             if(event[20]!=13 || event[28]!=token) continue;
             if(n<48 || get(event)!=(unsigned)n || get(event+16)!=(unsigned)n-16 ||
                (get(event+2)&0xe00f)!=0xe000 || get(event+18)!=0xe000 ||
                event[44]>64 || event[32]!=channels->count) break;
-            if(collect(a,allowed,&fresh)!=0 || !a->owned(a->context) ||
+            if(collect(a,allowed,&fresh)!=0 || a->owned(a->context)!=1 ||
                a->now(a->context)>=end) break;
             if(out) *out=fresh;
             return 0;
@@ -118,7 +118,7 @@ int soc1_passive(struct soc1_startup *s,uint8_t token,uint16_t channels,uint64_t
 int soc1_collect(struct soc1_axi *a,uint16_t allowed,struct soc1_networks *out) {
     struct soc1_channels list={0};
     uint8_t map[256]={0};
-    if(make_list(allowed,&list) || validate(&list,map)) return -1;
+    if(make_list(allowed,&list) || soc1_validate_channels(&list,map)) return -1;
     return collect(a,map,out);
 }
 static int collect(struct soc1_axi *a,const uint8_t *allowed,struct soc1_networks *out){

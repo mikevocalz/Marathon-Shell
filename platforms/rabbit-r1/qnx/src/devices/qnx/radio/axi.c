@@ -26,7 +26,7 @@ static uint64_t clock_us(void *p) {
 }
 static int live(struct soc1_axi *a) {
     volatile uint32_t *r=a->pdma;
-    return a->prepared && a->bound && !a->poisoned && a->owned(a->context) &&
+    return a->prepared && a->bound && !a->poisoned && a->owned(a->context)==1 &&
         (r[0x208/4]&5)==5 && !(r[0x208/4]&0xa0000180u) &&
         !r[0x50c/4] && !r[0x510/4] && !r[0x514/4] && !r[0x584/4] && !r[0x580/4] &&
         r[RAW]==a->physical+RAWDESC && r[RAW+1]==COUNT && r[RAW+2]==a->raw &&
@@ -37,7 +37,7 @@ static int live(struct soc1_axi *a) {
 }
 static int wait_done(struct soc1_axi *a,volatile uint32_t *d,uint64_t end) {
     for(unsigned i=0;i<1000000;i++) {
-        if(clock_us(a)>=end || !a->owned(a->context)) return stop(a);
+        if(clock_us(a)>=end || a->owned(a->context)!=1) return stop(a);
         if(d[1]&DONE) { barrier(); return 0; }
     }
     return stop(a);
@@ -104,7 +104,7 @@ int soc1_axi_prepare(struct soc1_axi *a,struct soc1_hif *h) {
        ((uintptr_t)a->pool&15) || ((uintptr_t)a->pdma&3) ||
        a->register_bytes<0x588 || a->bytes!=0x300000 || !a->physical ||
        (a->physical&4095) || a->physical>UINT32_MAX-(0x300000-1) ||
-       !a->now || !a->owned || !a->owned(a->context)) return -1;
+       !a->now || !a->owned || a->owned(a->context)!=1) return -1;
     if (a->bound || (a->pdma[0x208/4]&15u)) return -1;
     for(unsigned i=0;i<COUNT;i++) {
         volatile uint32_t *t=(volatile uint32_t *)(a->pool+i*16);
@@ -127,7 +127,7 @@ int soc1_axi_prepare(struct soc1_axi *a,struct soc1_hif *h) {
 /* The hardware TX3 ring and gen4m software TX4/5 extension indexes
  * must all address the low 4 GiB. Never clear a previous owner’s state. */
 int soc1_axi_bind(struct soc1_axi *a) {
-    if (!a || !a->prepared || a->poisoned || a->bound || !a->owned(a->context)) return -1;
+    if (!a || !a->prepared || a->poisoned || a->bound || a->owned(a->context)!=1) return -1;
     volatile uint32_t *r=a->pdma;
     if ((r[0x208/4]&15) || r[0x50c/4] || r[0x510/4] || r[0x514/4] || r[0x580/4] || r[0x584/4]) return -1;
     for (unsigned i=0;i<4;i++) if (r[TX+i] || r[RX+i] || r[CMD+i] || r[RAW+i]) return -1;
@@ -145,7 +145,7 @@ int soc1_axi_bind(struct soc1_axi *a) {
     r[RX+2]=EVENTS-1;
     r[RX+1]=EVENTS;
     barrier();
-    if (!a->owned(a->context) || (r[0x208/4]&15) || r[TX]!=a->physical ||
+    if (a->owned(a->context)!=1 || (r[0x208/4]&15) || r[TX]!=a->physical ||
         r[RAW]!=a->physical+RAWDESC || r[RAW+1]!=COUNT || r[RAW+2]!=COUNT-1 ||
         r[CMD]!=a->physical+CMDD || r[CMD+1]!=COUNT || r[CMD+2] ||
         r[TX+1]!=COUNT || r[TX+2] || r[RX]!=a->physical+RXD ||

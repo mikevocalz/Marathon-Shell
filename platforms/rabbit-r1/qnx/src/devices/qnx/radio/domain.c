@@ -26,7 +26,7 @@ int soc1_domain_prepare(struct soc1_domain *d,const void *tree,size_t bytes) {
        bytes<sizeof(struct fdt_header) || soc1_resources(tree,bytes,&r)) return -1;
     int node=fdt_path_offset(tree,"/consys@18002000"),n;
     const fdt64_t *reg=fdt_getprop(tree,node,"reg",&n);
-    if(!reg || n<96 || fdt64_ld(reg+8)!=HIF || fdt64_ld(reg+9)!=4096 ||
+    if(!reg || n<144 || fdt64_ld(reg+16)!=0x180c1000 || fdt64_ld(reg+17)!=4096 || fdt64_ld(reg+8)!=HIF || fdt64_ld(reg+9)!=4096 ||
        fdt64_ld(reg+10)!=IP-16 || fdt64_ld(reg+11)!=4096 ||
        !held(d) || d->protected_pool(d->ctx,r.shared,0x400000)!=1 ||
        d->protected_pool(d->ctx,r.wifi,0x300000)!=1) return -1;
@@ -49,4 +49,38 @@ int soc1_domain_prepare(struct soc1_domain *d,const void *tree,size_t bytes) {
        remap(d,PERI,peri,0xfff0000,r.peripheral_field) || !held(d)) return -1;
     d->resources=r; d->ready=1;d->retired=0;
     return 0;
+}
+
+/* mt6765.c polling_consys_chipid(), mt6765.h. The address at 0x180c1204
+ * belongs to the ninth consys bank, checked in soc1_domain_prepare. */
+static int rom_field(struct soc1_domain *d,uint32_t addr,uint32_t mask,uint32_t field) {
+    uint32_t before;
+    return read_reg(d,addr,&before) || remap(d,addr,before,mask,field);
+}
+int soc1_domain_commit_rom(struct soc1_domain *d) {
+    if(!d || !d->ready || d->retired || !d->held_in_reset ||
+       !d->read32 || !d->write32) return -1;
+    if(rom_field(d,0x18002114,0xffff,0x17) ||
+       rom_field(d,0x180c1204,1,0) ||
+       rom_field(d,0x18002150,0x208001,0x208001)) {
+        d->retired=1;
+        d->ready=0;
+        return -1;
+    }
+    return 0;
+}
+int soc1_domain_wait_mcu(struct soc1_domain *d,uint64_t (*now)(void *),uint64_t end) {
+    if(!d || !d->ready || d->retired || !now || !d->held_in_reset ||
+       !d->read32 || !d->delay_us || !d->protected_pool) return -1;
+    for(unsigned attempt=0;attempt<=10;attempt++) {
+        uint32_t value;
+        if(now(d->ctx)>=end || d->held_in_reset(d->ctx)!=0 ||
+           d->protected_pool(d->ctx,d->resources.shared,0x400000)!=1 ||
+           d->read32(d->ctx,0x18002600,&value) || value==UINT32_MAX) break;
+        if(value==0x1d1e && now(d->ctx)<end) return 0;
+        if(attempt==10 || d->delay_us(d->ctx,20000)) break;
+    }
+    d->retired=1;
+    d->ready=0;
+    return -1;
 }

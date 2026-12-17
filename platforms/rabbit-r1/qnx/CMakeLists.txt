@@ -8,6 +8,9 @@ add_subdirectory(src/devices/qnx)
 
 set(r1 src/devices/qnx)
 if(CMAKE_SYSTEM_NAME STREQUAL "QNX")
+    add_executable(lease-dns network/lease-dns.c)
+    target_compile_definitions(lease-dns PRIVATE _QNX_SOURCE)
+    target_link_libraries(lease-dns PRIVATE socket)
     add_executable(sync-clock sync-clock.c)
     target_compile_definitions(sync-clock PRIVATE _QNX_SOURCE)
     target_link_libraries(sync-clock PRIVATE socket)
@@ -31,8 +34,8 @@ if(R1_AMP_PROFILE)
         camera/m4u-fault.c camera/board.c camera/bus.c camera/capture.c camera/dma.c
         camera/irq.c camera/irq-fdt.c camera/power.c camera/power-fdt.c
         camera/receiver.c camera/receiver-fdt.c radio/scan-service.c radio/firmware-set.c
-        radio/domain.c radio/stage.c radio/pda.c radio/stp.c radio/btif.c radio/gen4m.c
-        radio/download.c radio/axi.c radio/capability.c radio/scan.c radio/startup.c
+        radio/board-radio.c radio/board-files.c radio/domain.c radio/stage.c radio/pda.c radio/stp.c radio/btif.c radio/gen4m.c
+        radio/download.c radio/axi.c radio/capability.c radio/scan.c radio/startup.c radio/discovery.c
         radio/resources.c radio/calibration.c radio/nvdata.c radio/r1-wmt.c)
     list(TRANSFORM driver_sources PREPEND "${r1}/")
     add_library(marathon-r1 STATIC ${driver_sources} physical/storage/media.c
@@ -46,11 +49,15 @@ if(R1_AMP_PROFILE)
         "$ENV{QNX_TARGET}/usr/include/libfdt")
     add_executable(board-link ${r1}/camera/link.c)
     target_compile_definitions(board-link PRIVATE _QNX_SOURCE)
-    target_link_libraries(board-link PRIVATE -Wl,--whole-archive marathon-r1 -Wl,--no-whole-archive fdt z crypto)
+    target_link_libraries(board-link PRIVATE -Wl,--whole-archive marathon-r1 -Wl,--no-whole-archive fdt z crypto m)
 endif()
 
 if(NOT CMAKE_CROSSCOMPILING AND MARATHON_HOST_TEST)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_executable(lease-dns-test network/lease-dns.c)
+    target_compile_definitions(lease-dns-test PRIVATE R1_LEASE_TEST)
+    add_test(NAME LeaseDNS COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/check-lease.py" "$<TARGET_FILE:lease-dns-test>")
     add_test(NAME UserdataImage COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/prepare-userdata.py" "$<TARGET_FILE:mmkv-reopen>")
 endif()

@@ -11,3 +11,9 @@ static inline void r1_worker_stop(struct r1_worker_control *c){
 int r1_run_camera(struct r1_worker_control *,struct camera_worker *);
 int r1_run_scan(struct r1_worker_control *,struct scan_worker *);
 int r1_run_audio(struct r1_worker_control *,struct r1_audio_board *,const void *,size_t);
+
+#ifdef R1_NVDATA_READ
+#include "radio/board-radio.h"
+int r1_run_wifi(struct r1_worker_control *,struct soc1_board *,const void *,size_t,
+                const struct r1_bus *,const struct soc1_policy *,uint64_t);
+#endif

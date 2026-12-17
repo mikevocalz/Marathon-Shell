@@ -62,3 +62,17 @@ int r1_run_camera(struct r1_worker_control *c,struct camera_worker *w){
     if(munmap(e,sizeof(*e))) rc=-1;
     return rc;
 }
+
+#ifdef R1_NVDATA_READ
+/* Run on the board owner's worker. The owner must hold its grant until
+ * join, including after an uncertain failure. Never create the Settings
+ * endpoint while firmware, DMA or calibration are still being prepared. */
+int r1_run_wifi(struct r1_worker_control *control,struct soc1_board *b,
+                const void *tree,size_t len,const struct r1_bus *storage,
+                const struct soc1_policy *policy,uint64_t deadline) {
+    if(!control || __atomic_load_n(&control->stop,__ATOMIC_ACQUIRE) ||
+       soc1_board_load(b,tree,len,storage,policy,deadline)) return -1;
+    if(__atomic_load_n(&control->stop,__ATOMIC_ACQUIRE)) return 0;
+    return r1_run_scan(control,&b->session.scanner);
+}
+#endif

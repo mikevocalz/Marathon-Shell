@@ -1,0 +1,19 @@
+# Include in the R1 IFS with io-sock and the target's network adapter.
+# The interface owner starts /proc/boot/ksh /etc/start-dhcp.sh wlan0.
+dhcpcd
+ifconfig
+devb-ram
+mount
+mkqnx6fs
+libcam.so.2
+cam-disk.so
+io-blk.so
+fs-qnx6.so
+waitfor
+[type=dir] /netstate
+[type=link] /var/run/dhcpcd=/netstate
+[type=link] /var/db=/netstate
+[type=link] /etc/resolv.conf=/netstate/marathon-resolv.conf
+/etc/dhcpcd.conf=dhcpcd.conf
+/etc/start-dhcp.sh=start-dhcp.sh
+lease-dns

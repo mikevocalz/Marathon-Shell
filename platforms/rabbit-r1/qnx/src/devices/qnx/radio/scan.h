@@ -13,5 +13,7 @@ int soc1_discover(struct soc1_startup *,uint8_t,uint16_t,uint64_t,
 /* Board supplies the intersection of current region and calibrated channels.
  * Passing hardware capability alone must never extend this list. */
 struct soc1_channels {uint8_t count,band5,channel[64];};
+/* The map must be zero initialized. Discard it on failure. */
+int soc1_validate_channels(const struct soc1_channels *,uint8_t [256]);
 int soc1_discover_channels(struct soc1_startup *,uint8_t,const struct soc1_channels *,
                            uint64_t,struct soc1_networks *,int (*)(void *,unsigned));

@@ -32,6 +32,12 @@ static int read_bytes(void *ctx, uint8_t *dst, size_t n, uint64_t deadline) {
     return (int)count;
 }
 
+int btif_reset_pio(struct btif_port *p, uint64_t end) {
+    if (!p || !p->base || !p->status || !p->put || !p->get || !p->now) return -1;
+    struct btif_stream stream = {p, send_bytes, read_bytes, tick};
+    return btif_wmt_reset(&stream, end);
+}
+
 int btif_patch_pio(struct btif_port *p, const struct firmware_blob *file, uint64_t end) {
     if (!p || !p->base || !p->status || !p->put || !p->get || !p->now) return -1;
     struct btif_stream stream = {p, send_bytes, read_bytes, tick};

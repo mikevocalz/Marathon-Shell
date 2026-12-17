@@ -9,5 +9,6 @@ struct btif_stream {
     int (*read)(void *, uint8_t *, size_t, uint64_t);
     uint64_t (*now)(void *);
 };
+int btif_wmt_reset(struct btif_stream *, uint64_t);
 int btif_download(struct btif_stream *, const struct firmware_blob *, uint64_t);
 #endif
