@@ -42,18 +42,22 @@ TestCase {
     function test_rotation() {
         const panel = createTemporaryObject(preview, null);
         verify(panel !== null);
+        verify(panel.portrait);
+        tryCompare(panel, "capacity", 12);
         for (let i = 0; i < 11; ++i)
             panel.step(1);
-        compare(panel.page, 1);
         compare(panel.selectedApp, 10);
-        panel.portrait = true;
-        tryCompare(panel, "capacity", 12);
         compare(panel.page, 0);
         compare(panel.selected, 10);
         panel.portrait = false;
         tryCompare(panel, "capacity", 10);
         compare(panel.page, 1);
         compare(panel.selected, 0);
+        panel.portrait = true;
+        tryCompare(panel, "capacity", 12);
+        compare(panel.page, 0);
+        compare(panel.selected, 10);
+        compare(panel.selectedApp, 10);
         panel.close();
     }
 
