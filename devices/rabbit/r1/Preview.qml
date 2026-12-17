@@ -8,7 +8,7 @@ import "../../../shell/qml/core/LauncherGrid.js" as Grid
 Window {
     id: root
     visible: true
-    property bool portrait: false
+    property bool portrait: true
     width: portrait ? 480 : 640
     height: portrait ? 640 : 480
     title: "Marathon • R1 input preview"
@@ -39,26 +39,23 @@ Window {
         property int phase: 0
         onTriggered: {
             if (phase === 0) {
-                for (let i = 0; i < 11; ++i)
+                for (let i = 0; i < 13; ++i)
                     wheel.stepped(1);
-                if (root.capacity !== 10 || root.page !== 1 || root.selected !== 0)
+                if (root.capacity !== 12 || root.page !== 1 || root.selected !== 0)
                     return Qt.exit(2);
-                root.portrait = true;
+                root.portrait = false;
             } else if (phase === 1) {
                 wheel.activated();
-                if (root.capacity !== 12 || root.opened !== "Calculator" || wheel.enabled)
+                if (root.capacity !== 10 || root.opened !== "Terminal" || wheel.enabled)
                     return Qt.exit(3);
                 root.opened = "";
-                wheel.stepped(1);
-                wheel.stepped(1);
-                wheel.stepped(1);
-                if (root.selectedApp !== 12 || root.page !== 1)
-                    return Qt.exit(4);
-                root.portrait = false;
-            } else {
                 wheel.stepped(-1);
+                if (root.selectedApp !== 11 || root.page !== 1)
+                    return Qt.exit(4);
+                root.portrait = true;
+            } else {
                 wheel.activated();
-                if (root.page !== 1 || root.opened !== "Settings")
+                if (root.page !== 0 || root.opened !== "Settings")
                     return Qt.exit(5);
                 console.log("Compact navigation passed");
                 Qt.quit();

@@ -11,7 +11,7 @@ MARATHON_DEVICE_ID from the environment. Use rabbit-r1 for the wheel or
 compact for a touch-only handheld. The latter leaves arrow keys with apps.
 The launcher, page indicators, lock clock, PIN keypad, quick settings
 and active frames use the compact profile. Phone and large-screen profiles
-retain their existing sizing. The 640 × 480 host window is a starting size.
+retain their existing sizing. The R1 host window starts at 480 × 640 with the wheel on the right.
 On a panel use its real mode and verify scale and input independently.
 
 ## Qt host and QNX input probe
@@ -44,7 +44,7 @@ It shows names instead of executing apps.
 
 For the real shell on a configured [Linux builder](../../../docs/BUILDING.md),
 run `scripts/qemu/rabbit-r1.sh --boot` with a single-root QEMU build.
-Pass `--portrait` before `--boot` for the 480 × 640 panel mode.
+Portrait is the default. Pass `--landscape` before `--boot` to test an already rotated 640 × 480 compositor.
 Use `--boot-only` only after rebuilding with these changes. This shares
 the normal QEMU disk. With a locally built shell, use
 `MARATHON_DEVICE_ID=rabbit-r1 MARATHON_FORCE_DPI=180 ./run.sh`.
@@ -53,6 +53,22 @@ including the last partial page. Return activates the highlighted tile.
 Use normal touch navigation for Back, Hub, Frames and system prompts.
 Check that locking, editing and opening search disable wheel shortcuts.
 Confirm that the normal QEMU launcher still uses its phone layout.
+
+## Typing
+
+Rabbit’s original Terminal Mode used a clockwise quarter turn to summon
+the keyboard with the wheel at the bottom. Marathon uses the input panel
+request as the trigger. Focus a text field, physically turn clockwise and
+check the 640 × 480 scene. The shell rotates the Qt scene counterclockwise
+on a fixed portrait surface. Dismiss the keyboard and turn upright again.
+An already-landscape surface needs no second transform. With the keyboard
+open, check that the wheel moves the cursor left and right. Confirm this
+on both a Qt field and a Wayland client. Verify the four corner touches,
+focus, cursor position, lock and return to the same draft.
+
+This is a software policy. There is no IMU listener or firmware change.
+The standalone grid probe only exercises the launcher. Use the full
+shell for text entry.
 
 ## Existing Linux session
 
@@ -74,7 +90,7 @@ Marathon service stack as shipped.
 
 ## What needs device evidence
 
-The 640 × 480 landscape canvas and 180 UI DPI are preview choices.
+The 480 × 640 portrait canvas and 180 UI DPI are preview choices.
 Confirm natural panel orientation, touch transform, physical dimensions
 and usable app area before setting a device profile. The
 [R1 Android key layout](https://github.com/techyminati/android_device_rabbit_r1/blob/a012580bc5fe1781d7718d0567ce8fea753d9595/configs/keylayout/och1970_holl_key.kl)
