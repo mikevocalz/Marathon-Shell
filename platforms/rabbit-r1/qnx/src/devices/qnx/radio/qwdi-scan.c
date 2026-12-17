@@ -94,3 +94,23 @@ done:
     free(frames);
     return rc;
 }
+
+/* The supplicant supplies its public RSN selection. Do not retain the
+ * QWDI request or take over the four-way exchange. */
+int soc1_qwdi_associate(struct soc1_join *j,const struct soc1_station *sta,
+                         const struct soc1_frame *f,uint8_t ch,const QwdiAssociateReq_t *r,uint64_t end) {
+    if(!j || j->phase!=JOIN_IDLE || !r || r->mode || r->reassoc || r->p2p ||
+       r->wps || r->mgmt_frame_protection || r->req_handshake_offload ||
+       r->req_key_mgmt_offload || r->wpa_proto!=QWDI_WPA_PROTO_RSN ||
+       r->auth_alg!=QWDI_WPA_AUTH_ALG_OPEN || r->key_mgmt_suite!=QWDI_WPA_KEY_MGMT_PSK ||
+       r->pairwise_suite!=QWDI_WPA_CIPHER_CCMP || r->group_suite!=QWDI_WPA_CIPHER_CCMP ||
+       r->wpa_ie.wpa_ie_len>sizeof r->wpa_ie.wpa_ie_char ||
+       (r->freq_params.freq && (unsigned)r->freq_params.freq!=frequency(ch)) ||
+       (r->freq_params.channel && r->freq_params.channel!=ch)) return -1;
+    struct soc1_join candidate={0};
+    if(soc1_join_begin(&candidate,sta,f,ch,r->wpa_ie.wpa_ie_char,r->wpa_ie.wpa_ie_len,end) ||
+       memcmp(candidate.ap.mac,r->bssid,6) || candidate.ap.length!=r->ssid.ssid_len ||
+       memcmp(candidate.ap.ssid,r->ssid.ssid,candidate.ap.length)) return -1;
+    *j=candidate;
+    return 0;
+}

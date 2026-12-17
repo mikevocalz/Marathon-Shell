@@ -64,7 +64,7 @@ int soc1_discover_frames(struct soc1_startup *s,uint8_t token,const struct soc1_
        s->hif->ctx!=s->bus || soc1_validate_channels(channels,allowed) ||
        !s->bus->owned || !s->bus->now || s->bus->poisoned) return -1;
     struct soc1_axi *a=s->bus;
-    if(!soc1_axi_owned(a) || a->now(a->context)>=end) return -1;
+    if((a->data && a->data->pending) || !soc1_axi_owned(a) || a->now(a->context)>=end) return -1;
     struct soc1_networks fresh={0};
     /* Discard RX0 frames predating this request. Do not consume unrelated
        firmware events from another owner or accept a queued stale token. */

@@ -22,7 +22,32 @@ static int receive(void *ctx,unsigned us) {
     return rc;
 }
 
+static void association(void) {
+    static QwdiAssociateReq_t req;
+    struct soc1_station station={.local={2,3,4,5,6,7},.wlan=9};
+    struct soc1_join join={0};
+    struct soc1_frame f={.bytes=36+sizeof ies+4,.mpdu={[0]=128,[10]=2,[16]=2,[34]=17}};
+    memcpy(f.mpdu+36,ies,sizeof ies);
+    memcpy(f.mpdu+36+sizeof ies,(uint8_t[]){1,2,130,132},4);
+    req.bssid[0]=2;
+    req.ssid.ssid_len=3;memcpy(req.ssid.ssid,ies+2,3);
+    req.wpa_proto=QWDI_WPA_PROTO_RSN;
+    req.key_mgmt_suite=QWDI_WPA_KEY_MGMT_PSK;
+    req.auth_alg=QWDI_WPA_AUTH_ALG_OPEN;
+    req.pairwise_suite=req.group_suite=QWDI_WPA_CIPHER_CCMP;
+    req.wpa_ie.wpa_ie_len=22;memcpy(req.wpa_ie.wpa_ie_char,ies+8,22);
+    req.freq_params.freq=2412;
+    assert(soc1_qwdi_associate(&join,&station,&f,6,&req,100)<0);
+    req.freq_params.freq=2437;
+    req.ssid.ssid[2]='2';
+    assert(soc1_qwdi_associate(&join,&station,&f,6,&req,100)<0);
+    req.ssid.ssid[2]='1';
+    assert(!soc1_qwdi_associate(&join,&station,&f,6,&req,100));
+    assert(join.phase==JOIN_AUTH && join.station.port==SOC1_CLOSED);
+    puts("PASS QWDI 2.11 association request, WPA2 selection, binary SSID and channel match");
+}
 int main(void) {
+    association();
     struct soc1_axi a={.pool=pool,.bytes=sizeof pool,.physical=0xbe000000,
         .pdma=regs,.register_bytes=4096,.context=regs,.now=step,.owned=owns};
     struct soc1_hif h;

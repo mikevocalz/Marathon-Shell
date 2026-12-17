@@ -16,6 +16,8 @@ struct soc1_axi {
     unsigned tx,rx,cmd,raw;
     int prepared,poisoned,bound;
     volatile const uint32_t *lpctl;
+    /* Optional station mode. Set before prepare, keep through teardown. */
+    struct soc1_tx_queue *data;
 };
 static inline int soc1_axi_owned(const struct soc1_axi *a) {
     return a && a->owned && a->owned(a->context)==1 &&
@@ -31,4 +33,23 @@ int soc1_axi_event(struct soc1_axi *,uint8_t *,size_t,uint64_t);
 int soc1_event_pending(struct soc1_axi *);
 /* Nonblocking RX0. Zero means no completed frame. */
 int soc1_axi_receive(struct soc1_axi *,uint8_t *,size_t);
+/* Owner serializes TX, RX and link changes on the same worker. */
+struct soc1_tx_queue {
+    unsigned next, pending;
+    uint8_t busy[256],peer[256];
+};
+enum soc1_port { SOC1_CLOSED, SOC1_AUTHENTICATING, SOC1_OPEN, SOC1_CCMP };
+struct soc1_station {
+    enum soc1_port port;
+    uint8_t local[6], wlan, own_mac, queue;
+};
+int soc1_tx_management(struct soc1_axi *,const struct soc1_station *,const uint8_t *,size_t,uint64_t);
+/* Submit a single Ethernet II frame. 1 queued, 0 backpressure, -1 rejected. */
+int soc1_tx_frame(struct soc1_axi *,const struct soc1_station *,const uint8_t *,size_t);
+/* RX0 delivers translated frames and token reports. The caller must pass
+ * EAPOL to the supplicant separately. No packet pointer survives the call. */
+enum soc1_rx_result { SOC1_RX_ERROR=-1, SOC1_RX_EMPTY, SOC1_RX_DROP,
+                      SOC1_RX_COMPLETE, SOC1_RX_EAPOL, SOC1_RX_ETHERNET };
+int soc1_rx_frame(struct soc1_axi *,const struct soc1_station *,uint8_t *,size_t,size_t *);
+int soc1_tx_report(struct soc1_axi *,const uint8_t *,size_t);
 #endif

@@ -25,7 +25,7 @@ for prefix in "${FDT_PREFIX:-}" "${OPENSSL_PREFIX:-}"; do
     if [[ -n "$prefix" ]]; then flags+=(-I"$prefix/include" -L"$prefix/lib"); fi
 done
 phys=../../../../physical
-sources=({board-files,board-radio,domain,resources,btif,stp,pda,discovery,scan-service,scan,capability,startup,axi,download,gen4m,firmware-set,stage,r1-wmt,calibration,nvdata}.c
+sources=({board-files,board-radio,domain,resources,btif,stp,pda,discovery,scan-service,scan,capability,startup,axi,join,download,gen4m,firmware-set,stage,r1-wmt,calibration,nvdata}.c
          "$phys"/storage/{msdc,media}.c "$phys"/startup/boot_record.c)
 objects=()
 for src in "${sources[@]}"; do
@@ -40,7 +40,7 @@ check() {
     "${CC:-cc}" "${flags[@]}" "$source" "${objects[@]}" "${libs[@]}" -o "$exe"
     (cd "$dir" && "$exe" "$@")
 }
-for test in axi btif capability download gen4m scan; do check "$test-test.c" "$out"; done
+for test in axi data join btif capability download gen4m scan; do check "$test-test.c" "$out"; done
 for test in calibration discovery firmware-set pda; do check "$test-test.c" "$fw"; done
 check test.c "$fw"
 check nvdata-test.c "$out/src/devices/qnx/radio"
