@@ -124,3 +124,28 @@ Then check touch, wheel, suspend, charging, thermals, audio, radio and camera.
 Add a build manifest only with a real kernel and boot target. For QNX,
 startup and drivers plus a shell platform adaptation are separate work.
 Marathon currently depends on Linux services and its Wayland compositor.
+
+## QtQuick.Window on a minimal Qt 6 QNX kit
+
+Qt 6 exposes Window through QtQuick. The compact preview can use that
+directly, while shell files that import QtQuick.Window require its compatibility
+module. Check the target with `marathon-compact-probe --check-window`. It
+creates a hidden Window through the explicit import. If the module is missing,
+build it with the same target kit used for the probe. This follows the Qt 6
+qtdeclarative/src/quick/window module definition.
+
+```sh
+stage="$PWD/build/marathon-runtime"
+"$QNX_QT/bin/qt-cmake" -S devices/rabbit/r1/quickwindow -B build/window-qnx -DCMAKE_BUILD_TYPE=Release
+cmake --build build/window-qnx
+cmake --install build/window-qnx --prefix "$stage"
+cmake --install build/compact-qnx --prefix "$stage"
+cp devices/rabbit/r1/run-pi400.sh "$stage/"
+```
+
+Copy the stage directory to a new directory on a Pi 400 with the matching
+Qt 6.12 ARM64 runtime, QNX Screen, fonts and graphics libraries already installed.
+Run `./run-pi400.sh --check-window --self-test` there. The script prepends the
+local QML directory for this process only. Set MARATHON_QT_ROOT if the Qt
+prefix differs from /data/qt612-qual. Other boards need their own platform,
+font and library paths. Do not replace a vendor's system Qt installation.
