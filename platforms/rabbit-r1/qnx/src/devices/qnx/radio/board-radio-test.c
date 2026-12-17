@@ -8,7 +8,10 @@ static unsigned released,admitted,protected_calls,emi,peri,sent,read_count;
 static uint8_t stream[26594];
 static const struct firmware_blob *inputs;
 enum { GOOD, BAD_GPT, BAD_FILE, WRONG_POOL, LOST_POOL, BAD_RESET, DENIED,
-       BAD_READBACK, WRONG_DMA, LATE, STALE, UNKNOWN_CLOCK, ROM_REFUSED, MCU_TIMEOUT };
+       BAD_READBACK, WRONG_DMA, LATE, STALE, UNKNOWN_CLOCK, ROM_REFUSED, MCU_TIMEOUT,
+       RESET_CLEAR, RESET_RACE, RESET_DENIED, RESET_STUCK, RESET_CORRUPT };
+static unsigned reset_reads,reset_writes;
+static void verify_rom(void *ctx);
 static int held(void *ctx) { assert(ctx==wifi); return !released; }
 static int pinned(void *ctx,uint64_t addr,size_t n) {
     assert(ctx==wifi);
@@ -18,6 +21,14 @@ static int pinned(void *ctx,uint64_t addr,size_t n) {
     return fault==LOST_POOL && protected_calls==8 ? -1 : 1;
 }
 static int reg_read(void *ctx,uint32_t addr,uint32_t *v) {
+    if(addr==0x10007018) {
+        assert(ctx==wifi && !admitted);
+        reset_reads++;
+        *v=0x415a0042u;
+        if(!released && fault!=RESET_CLEAR) *v|=0x1000;
+        if((fault==RESET_RACE && reset_reads==2) || (fault==RESET_CORRUPT && released)) *v^=2;
+        return 0;
+    }
     if(addr==0x18002600) {
         assert(ctx==wifi && released && !admitted);
         *v=++polls>2 && fault!=MCU_TIMEOUT?0x1d1e:0;
@@ -39,6 +50,14 @@ static int reg_read(void *ctx,uint32_t addr,uint32_t *v) {
 }
 static int reg_write(void *ctx,uint32_t addr,uint32_t v) {
     assert(held(ctx));
+    if(addr==0x10007018) {
+        assert(v==0x885a0042u && reset_reads==2 && !reset_writes);
+        reset_writes++;
+        verify_rom(ctx);
+        if(fault==RESET_DENIED) return -1;
+        released=fault!=RESET_STUCK;
+        return 0;
+    }
     if(addr==0x18002114) rom=v;
     else if(addr==0x180c1204) {if(fault==ROM_REFUSED) return -1;clock_ack=v;}
     else if(addr==0x18002150) irq=v;
@@ -48,8 +67,8 @@ static int reg_write(void *ctx,uint32_t addr,uint32_t v) {
     return 0;
 }
 static int board_wait(void *ctx,unsigned us) {assert(ctx==wifi && (us==1000 || us==20000));return 0;}
-static int release_controller(void *ctx,uint64_t end) {
-    assert(held(ctx) && clock_ticks<end && emi==0xbf && peri==0x100000);
+static void verify_rom(void *ctx) {
+    assert(held(ctx) && clock_ticks<50000 && emi==0xbf && peri==0x100000);
     const unsigned starts[]={0,0x80000,0x140000};
     for(unsigned i=0;i<3;i++) {
         size_t len=inputs[i].size-48;
@@ -58,8 +77,6 @@ static int release_controller(void *ctx,uint64_t end) {
     }
     assert(shared[0x177000]==0x5a && shared[0x1fe000]==0x5a);
     assert(rom==0x41410017 && clock_ack==0x42 && irq==0x208003);
-    released=1;
-    return 0;
 }
 static unsigned fifo(void *ctx) {
     assert(ctx==wifi && released && !admitted && polls==3);
@@ -112,12 +129,32 @@ int main(int argc,char **argv) {
     fp=fopen("WMT_SOC.cfg","rb");assert(fp);
     assert(fread(config,1,sizeof config,fp)==sizeof config && fgetc(fp)==EOF);
     fclose(fp);
+#if defined(__QNXNTO__) && defined(__aarch64__)
+    static _Alignas(4096) uint32_t regs[1024];
+    struct btif_port port;
+    regs[0x14/4]=64;
+    assert(!btif_bind_mapped(&port,regs,sizeof regs,UINT64_MAX));
+    assert(port.status(port.base)==64 && port.now(port.base)<UINT64_MAX);
+    port.put(port.base,0x5a);
+    assert(port.get(port.base)==0x5a && regs[0]==0x5a);
+    const unsigned busy[]={4,0x4c,0x0c,0x48};
+    for(unsigned i=0;i<4;i++) {
+        regs[busy[i]/4]=1;
+        assert(btif_bind_mapped(&port,regs,sizeof regs,UINT64_MAX)<0 && !port.base);
+        regs[busy[i]/4]=0;
+    }
+    assert(btif_bind_mapped(&port,regs+1,sizeof regs,UINT64_MAX)<0);
+    assert(btif_bind_mapped(&port,regs,sizeof regs-4,UINT64_MAX)<0);
+    assert(btif_bind_mapped(&port,regs,sizeof regs,0)<0 && !port.base);
+    puts("PASS QNX BTIF mapped PIO access and rejection of busy, invalid or expired mappings");
+#endif
     inputs=files;
     struct fixture f;
     struct r1_bus storage={&f,get,request,tick};
     struct soc1_policy policy={{'U','S'},{3,1,{36,1,6}},{8,0,0}};
     dual=1;
-    for(fault=0;fault<=MCU_TIMEOUT;fault++) {
+    for(fault=0;fault<=RESET_CORRUPT;fault++) {
+        reset_reads=reset_writes=0;
         rom=0x41410011;clock_ack=0x43;irq=2;polls=0;
         tx=rx=cmd=clock_ticks=0;
         released=admitted=sent=read_count=protected_calls=emi=peri=0;
@@ -130,7 +167,7 @@ int main(int argc,char **argv) {
                   .register_bytes=4096,.context=wifi,.now=step,.owned=is_owner},
             .btif={wifi,fifo,write_byte,read_byte,step},.wifi=wifi,.aperture=sizeof wifi,
             .shared=shared,.shared_size=sizeof shared,.shared_phys=0xbf000000,
-            .release_to_btif=release_controller,.admit_wlan=grant,.authorize_dma=start};
+            .admit_wlan=grant,.authorize_dma=start};
         prepare(&f,0);
         if(fault==BAD_GPT) f.bad_copy=1;
         if(fault==BAD_FILE) buf[2][900]^=1;
@@ -154,7 +191,11 @@ int main(int argc,char **argv) {
         } else {
             assert(rc<0 && !b.session.scanner.radio && !cmd && !tx);
             if(fault==LOST_POOL || fault==BAD_READBACK || fault==BAD_RESET || fault==DENIED ||
-               fault==ROM_REFUSED || fault==MCU_TIMEOUT) {
+               fault==ROM_REFUSED || fault>=MCU_TIMEOUT) {
+                if(fault>=RESET_CLEAR) {
+                    assert(!polls && !sent && reset_writes==(fault>=RESET_DENIED));
+                    assert(released==(fault==RESET_CORRUPT));
+                }
                 assert(b.attempted && b.domain.retired && b.dma.poisoned && !admitted);
                 if(fault==LOST_POOL || fault==BAD_READBACK || fault==ROM_REFUSED) assert(!released);
                 if(fault==MCU_TIMEOUT) assert(released && polls==11 && !sent);
@@ -167,5 +208,5 @@ int main(int argc,char **argv) {
     }
     for(unsigned i=0;i<5;i++) free(buf[i]);
     fclose(image);
-    puts("PASS modeled R1 storage, WMT ROM, BTIF patch/reset, N9, Settings scan and 13 startup failures");
+    puts("PASS modeled R1 storage, WMT ROM, RGU release, BTIF patch/reset, N9, Settings scan and 18 startup failures");
 }

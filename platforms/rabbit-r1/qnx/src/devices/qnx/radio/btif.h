@@ -12,7 +12,10 @@ struct btif_port {
 };
 int btif_reset_pio(struct btif_port *, uint64_t);
 int btif_patch_pio(struct btif_port *, const struct firmware_blob *, uint64_t);
-#ifdef __QNXNTO__
+#if defined(__QNXNTO__) && defined(__aarch64__)
+/* Bind the owner's live, exclusive PIO mapping for both patch and reset.
+ * No writes on bind. The owner must keep DMA and interrupts off. */
+int btif_bind_mapped(struct btif_port *, void *, size_t, uint64_t);
 int btif_patch_mapped(void *, size_t, const struct firmware_blob *, uint64_t);
 #endif
 #endif

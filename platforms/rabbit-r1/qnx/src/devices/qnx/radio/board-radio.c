@@ -68,7 +68,7 @@ int soc1_board_start(struct soc1_board *b,const void *tree,size_t bytes,
     if(d->retired || d->ready || a->lpctl || !soc1_axi_valid(a) ||
        !d->held_in_reset || !d->protected_pool || !d->delay_us ||
        !d->read32 || !d->write32 || !a->owned || !a->now || d->ctx!=a->context ||
-       !b->release_to_btif || !b->admit_wlan || !b->authorize_dma ||
+       !b->admit_wlan || !b->authorize_dma ||
        !t->base || !t->status || !t->put || !t->get || !t->now ||
        !b->wifi || b->aperture!=WINDOW || ((uintptr_t)b->wifi&3) ||
        a->pdma!=b->wifi+0x4000/4 || a->register_bytes<0x588 ||
@@ -102,9 +102,7 @@ int soc1_board_start(struct soc1_board *b,const void *tree,size_t bytes,
         size_t at=p[0]|(p[1]<<8)|(p[2]<<16);
         if(publish(b,stage,at,files[i].size-48,1,end)) goto done;
     }
-    if(!live(b,1,end) || soc1_domain_commit_rom(d) ||
-       !live(b,1,end) || b->release_to_btif(d->ctx,end) ||
-       soc1_domain_wait_mcu(d,a->now,end) ||
+    if(!live(b,1,end) || soc1_domain_start_mcu(d,a->now,end) ||
        a->now(a->context)>=end || btif_patch_pio(t,&image.classic,end) ||
        btif_reset_pio(t,end) || a->now(a->context)>=end || b->admit_wlan(d->ctx,end) ||
        publish(b,stage,0x177000,0x75470,0,end) ||

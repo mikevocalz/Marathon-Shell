@@ -75,12 +75,20 @@ static uint64_t monotonic_us(void *base) {
     if (clock_gettime(CLOCK_MONOTONIC, &t)) return UINT64_MAX;
     return (uint64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 }
-int btif_patch_mapped(void *base, size_t size, const struct firmware_blob *file, uint64_t end) {
+int btif_bind_mapped(struct btif_port *out, void *base, size_t size, uint64_t end) {
+    if (!out) return -1;
+    *out = (struct btif_port){0};
     if (!base || base == MAP_FAILED || ((uintptr_t)base & 4095) || size != 4096 ||
         monotonic_us(base) >= end || (load32(base, 4) & 3) ||
         (load32(base, 0x4c) & 3) || load32(base, 0x0c) ||
         (load32(base, 0x48) & 1)) return -1;
-    struct btif_port p = {base, status32, put8, get8, monotonic_us};
+    if (monotonic_us(base) >= end) return -1;
+    *out = (struct btif_port){base, status32, put8, get8, monotonic_us};
+    return 0;
+}
+int btif_patch_mapped(void *base, size_t size, const struct firmware_blob *file, uint64_t end) {
+    struct btif_port p;
+    if (btif_bind_mapped(&p, base, size, end)) return -1;
     return btif_patch_pio(&p, file, end);
 }
 #endif

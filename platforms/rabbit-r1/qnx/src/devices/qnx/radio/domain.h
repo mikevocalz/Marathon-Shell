@@ -13,8 +13,7 @@ struct soc1_domain {
     struct soc1_resources resources;
 };
 int soc1_domain_prepare(struct soc1_domain *,const void *,size_t);
-/* The E1 co-clock board requires these settings after the ROM patches.
- * The owner releases MCU reset, retaining the register/EMI lease through
- * the subsequent ready poll. These routines never change reset or rails. */
-int soc1_domain_commit_rom(struct soc1_domain *);
-int soc1_domain_wait_mcu(struct soc1_domain *,uint64_t (*)(void *),uint64_t);
+/* Commit the E1 co-clock settings after publishing ROM patches, release
+ * CONNSYS reset, then wait for MCU ready. Requires exclusive access to
+ * RGU across the entire call, including after reset deassertion. */
+int soc1_domain_start_mcu(struct soc1_domain *,uint64_t (*)(void *),uint64_t);

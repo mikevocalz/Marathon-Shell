@@ -3,7 +3,7 @@
 #include "discovery.h"
 struct r1_bus;
 
-/* The BSP must retain the exclusive clock, power, interrupt and memory
+/* The BSP must retain the exclusive RGU, clock, power, interrupt and memory
  * grants until the worker is joined and the device quiesced. The two
  * memory pools are disjoint, pinned, uncached normal memory. All callbacks
  * use monotonic microseconds. The BTIF port must reject lost ownership. */
@@ -18,7 +18,6 @@ struct soc1_board {
     uint8_t *shared;
     size_t shared_size;
     uint64_t shared_phys;
-    int (*release_to_btif)(void *,uint64_t);
     int (*admit_wlan)(void *,uint64_t);
     int (*authorize_dma)(void *,uint64_t);
     int attempted;

@@ -26,7 +26,8 @@ int soc1_domain_prepare(struct soc1_domain *d,const void *tree,size_t bytes) {
        bytes<sizeof(struct fdt_header) || soc1_resources(tree,bytes,&r)) return -1;
     int node=fdt_path_offset(tree,"/consys@18002000"),n;
     const fdt64_t *reg=fdt_getprop(tree,node,"reg",&n);
-    if(!reg || n<144 || fdt64_ld(reg+16)!=0x180c1000 || fdt64_ld(reg+17)!=4096 || fdt64_ld(reg+8)!=HIF || fdt64_ld(reg+9)!=4096 ||
+    if(!reg || n<144 || fdt64_ld(reg+2)!=0x10007000 || fdt64_ld(reg+3)!=0x100 ||
+        fdt64_ld(reg+16)!=0x180c1000 || fdt64_ld(reg+17)!=4096 || fdt64_ld(reg+8)!=HIF || fdt64_ld(reg+9)!=4096 ||
        fdt64_ld(reg+10)!=IP-16 || fdt64_ld(reg+11)!=4096 ||
        !held(d) || d->protected_pool(d->ctx,r.shared,0x400000)!=1 ||
        d->protected_pool(d->ctx,r.wifi,0x300000)!=1) return -1;
@@ -57,21 +58,32 @@ static int rom_field(struct soc1_domain *d,uint32_t addr,uint32_t mask,uint32_t 
     uint32_t before;
     return read_reg(d,addr,&before) || remap(d,addr,before,mask,field);
 }
-int soc1_domain_commit_rom(struct soc1_domain *d) {
+/* MT6765 consys_hw_reset_bit_set(false). The owner serializes RGU
+ * accesses with all other reset clients until readback completes. */
+static int release_mcu(struct soc1_domain *d,uint64_t (*now)(void *),uint64_t end) {
+    const uint32_t addr=0x10007018, reset=1u<<12, payload=0xffffffu;
+    uint32_t before,check;
+    if(read_reg(d,addr,&before) || !(before&reset) ||
+       d->protected_pool(d->ctx,d->resources.shared,0x400000)!=1 ||
+       d->protected_pool(d->ctx,d->resources.wifi,0x300000)!=1 ||
+       read_reg(d,addr,&check) || check!=before || now(d->ctx)>=end) return -1;
+    /* The high byte is the write key. Never echo it from the read. */
+    uint32_t desired=before & payload & ~reset;
+    return write_reg(d,addr,0x88000000u|desired) ||
+           d->read32(d->ctx,addr,&check) || (check&payload)!=desired ||
+           d->held_in_reset(d->ctx)!=0 || now(d->ctx)>=end;
+}
+int soc1_domain_start_mcu(struct soc1_domain *d,uint64_t (*now)(void *),uint64_t end) {
     if(!d || !d->ready || d->retired || !d->held_in_reset ||
-       !d->read32 || !d->write32) return -1;
+       !d->read32 || !d->write32 || !now || !d->delay_us || !d->protected_pool ||
+       now(d->ctx)>=end) return -1;
     if(rom_field(d,0x18002114,0xffff,0x17) ||
        rom_field(d,0x180c1204,1,0) ||
-       rom_field(d,0x18002150,0x208001,0x208001)) {
+       rom_field(d,0x18002150,0x208001,0x208001) || release_mcu(d,now,end)) {
         d->retired=1;
         d->ready=0;
         return -1;
     }
-    return 0;
-}
-int soc1_domain_wait_mcu(struct soc1_domain *d,uint64_t (*now)(void *),uint64_t end) {
-    if(!d || !d->ready || d->retired || !now || !d->held_in_reset ||
-       !d->read32 || !d->delay_us || !d->protected_pool) return -1;
     for(unsigned attempt=0;attempt<=10;attempt++) {
         uint32_t value;
         if(now(d->ctx)>=end || d->held_in_reset(d->ctx)!=0 ||
