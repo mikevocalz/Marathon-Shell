@@ -9,6 +9,7 @@ import "../core/LauncherGrid.js" as LauncherGrid
 
 Item {
     id: pageViewContainer
+    readonly property bool compactLauncher: typeof DeviceProfile !== "undefined" && !!DeviceProfile.rabbitR1
     readonly property var launcherViewport: FoldLayout.viewport(Window.window, Qt.size(Constants.screenWidth, Constants.screenHeight))
 
     property alias currentIndex: pageView.currentIndex
@@ -42,6 +43,22 @@ Item {
     function _grid() {
         const loader = pageView.itemAtIndex(pageView.currentIndex) as Loader;
         return loader ? loader.item as MarathonAppGrid : null;
+    }
+
+    // The R1 wheel is a single axis. Cross rows and pages in reading
+    // order, without sending the first reverse step into the switcher.
+    function wheelStep(direction) {
+        const perPage = pageView.itemsPerPage;
+        const next = LauncherGrid.wheelIndex(pageView.currentPage, selected, perPage, sharedAppModel.count, direction);
+        if (next < 0)
+            return;
+        const target = 2 + Math.floor(next / perPage);
+        if (target >= pageView.count)
+            return;
+        selectionTimeout.restart();
+        pageView.currentIndex = target;
+        selected = next % perPage;
+        HapticManager.tick();
     }
 
     // One step of the trackpad. The first only shows where the selection is;
@@ -113,7 +130,7 @@ Item {
         }
         if (target < 2 || target >= pageView.count)
             return;
-        const perPage = pageView._itemsPerPage;
+        const perPage = pageView.itemsPerPage;
         const cols = _grid().columns;
         const count = Math.max(0, Math.min(perPage, sharedAppModel.count - (target - 2) * perPage));
         if (count === 0)
@@ -320,6 +337,8 @@ Item {
         id: sharedAppModel
 
         onCountChanged: {
+            if (pageViewContainer.compactLauncher)
+                pageViewContainer.selected = -1;
             if (!pageViewContainer.initialPageSet && count > 0) {
                 Logger.info("PageView", "Model loaded with " + count + " apps. Scheduling index force.");
                 forceIndexTimer.restart();
@@ -345,8 +364,10 @@ Item {
         // App-grid pages start at index 2 → currentPage 0, 1, 2…
         property int currentPage: currentIndex - 2
         property bool isGestureActive: false
-        property int _itemsPerPage: LauncherGrid.columns(pageViewContainer.launcherViewport.width, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns) * LauncherGrid.rows(pageViewContainer.launcherViewport.height, Silica.Theme.iconSizeLauncher)
-        property int pageCount: LauncherGrid.pageCount(sharedAppModel.count, _itemsPerPage)
+        property int itemsPerPage: LauncherGrid.columns(pageViewContainer.launcherViewport.width, Silica.Theme.pixelRatio, SettingsManagerCpp.appGridColumns, pageViewContainer.compactLauncher) * LauncherGrid.rows(pageViewContainer.launcherViewport.height, Silica.Theme.iconSizeLauncher, pageViewContainer.compactLauncher)
+        onItemsPerPageChanged: if (pageViewContainer.compactLauncher)
+            pageViewContainer.selected = -1
+        property int pageCount: LauncherGrid.pageCount(sharedAppModel.count, itemsPerPage)
 
         anchors.fill: parent
         orientation: ListView.Horizontal

@@ -36,6 +36,8 @@ upstream pmaports `device-*` package and Marathon's runtime stack, and ships:
 
 ## Devices
 
+The [Rabbit R1 shell preview](../devices/rabbit/r1/BRINGUP.md) runs on the host or QEMU. It has no installable device image.
+
 | Device | Manifest | Target | Overlay | SoC / GPU | Kernel | Status |
 |---|---|---|---|---|---|---|
 | Purism Librem 5 | `purism/librem5` | `purism-librem5` | `device-purism-librem5-marathon` | `imx8mq`: Vivante GC7000L, etnaviv GLES2 (optional Vivante blobs) | `linux-purism-librem5-marathon` 6.6 | primary |
