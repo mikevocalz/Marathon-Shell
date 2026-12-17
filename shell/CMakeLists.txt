@@ -111,6 +111,7 @@ set(QML_FILES
     qml/components/MarathonNavBar.qml
     qml/components/PilotEdgeGlow.qml
     qml/components/MarathonStatusBar.qml
+    qml/components/MarathonStatusBarContent.qml
     qml/components/MarathonBottomBar.qml
     qml/components/MarathonQuickSettings.qml
     qml/components/TaskCard.qml
