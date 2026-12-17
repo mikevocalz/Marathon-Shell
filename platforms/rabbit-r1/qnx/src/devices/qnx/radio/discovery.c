@@ -72,13 +72,36 @@ static int configure(struct soc1_discovery *d,const struct soc1_policy *p,
     return 0;
 }
 
+/* Gen4m asicLowPowerOwnClear and halSetDriverOwn. The external grant
+ * covers clock/reset and MMIO. LPCTL independently arbitrates with N9.
+ * This is the only HIF register we may touch before firmware yields. */
+static int driver_own(struct soc1_axi *a,volatile uint32_t *wifi,
+                      int (*delay)(void *,unsigned),uint64_t end) {
+    volatile uint32_t *lp=wifi+0x7000/4;
+    if(a->now(a->context)>=end || a->owned(a->context)!=1) return -1;
+    uint32_t before=*lp;
+    if(before==UINT32_MAX) return -1;
+    if(before&1u) *lp=2u;
+    for(unsigned i=0;i<1000;i++) {
+        if(a->now(a->context)>=end || a->owned(a->context)!=1) break;
+        uint32_t status=*lp;
+        if(status==UINT32_MAX) break;
+        if(!(status&1u)) {
+            a->lpctl=lp;
+            return 0;
+        }
+        if(delay(a->context,1000)) break;
+    }
+    return -1;
+}
+
 /* Rabbit gen4m connac_bus_info maps both data indices to ring 0.
  * asicPcieDmaShdlInit uses the same scheduler aperture on AXI and PCIe.
  * Group 15 belongs to firmware. Leave it and Q_MAP1..3 untouched. */
 enum { SCHED=0x6000/4, REFILL=0x10/4, PACKET=0x1c/4, GROUP=0x20/4,
        MAP=0xd0/4, STATUS=0x100/4 };
 static int idle(struct soc1_axi *a,uint64_t end) {
-    return a->now(a->context)<end && a->owned(a->context)==1 &&
+    return a->now(a->context)<end && soc1_axi_owned(a) &&
            !(a->pdma[0x208/4]&15u);
 }
 static int schedule(struct soc1_axi *a,volatile uint32_t *wifi,uint64_t end) {
@@ -110,22 +133,23 @@ static int schedule(struct soc1_axi *a,volatile uint32_t *wifi,uint64_t end) {
 int soc1_start_discovery(struct soc1_discovery *d,struct soc1_axi *a,
                          volatile uint32_t *wifi,size_t size,
                          const struct soc1_image *image,const struct soc1_policy *p,
-                         int (*enable)(void *,uint64_t),int (*wait_us)(void *,unsigned),
+                         int (*authorize)(void *,uint64_t),int (*wait_us)(void *,unsigned),
                          uint64_t end) {
     struct r1_calibration cal;
-    if(!d || d->attempted || !a || a->prepared || a->bound || a->poisoned || !a->now || !a->owned || !wifi ||
-       size!=0x100000 || a->pdma!=wifi+0x4000/4 || !enable || !wait_us ||
-       !image || !soc1_policy_valid(p) || a->owned(a->context)!=1 ||
+    if(!d || d->attempted || !soc1_axi_valid(a) || a->lpctl || !wifi ||
+       size!=0x100000 || a->pdma!=wifi+0x4000/4 || !authorize || !wait_us ||
+       !image || !soc1_policy_valid(p) || !soc1_axi_owned(a) ||
        a->now(a->context)>=end ||
        r1_calibration_copy(&cal,image->calibration.bytes,sizeof cal.bytes)) return -1;
     *d=(struct soc1_discovery){.attempted=1};
     d->radio=(struct soc1_startup){.bus=a,.hif=&d->hif,.wifi=wifi,.bytes=size};
     int rc=-1;
-    if(soc1_axi_prepare(a,&d->hif) || soc1_axi_bind(a) || schedule(a,wifi,end) || a->owned(a->context)!=1 ||
-       a->now(a->context)>=end || enable(a->context,end) ||
+    if(driver_own(a,wifi,wait_us,end) || soc1_axi_prepare(a,&d->hif) ||
+       soc1_axi_bind(a) || schedule(a,wifi,end) || !soc1_axi_owned(a) ||
+       a->now(a->context)>=end || authorize(a->context,end) || soc1_axi_start_polling(a,end) ||
        soc1_boot_n9(&d->radio,image->n9,1,end) ||
        soc1_query_caps(&d->radio,&d->scanner.caps,end) ||
-       configure(d,p,&cal,end) || a->owned(a->context)!=1 || a->now(a->context)>=end)
+       configure(d,p,&cal,end) || !soc1_axi_owned(a) || a->now(a->context)>=end)
         goto done;
     /* Domain and NVRAM SETs do not request events. A fresh, sequenced
      * query verifies liveness and identity, not RF calibration success. */

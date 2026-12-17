@@ -24,10 +24,9 @@ static uint64_t clock_us(void *p) {
     struct soc1_axi *a=p;
     return a->now(a->context);
 }
-static int live(struct soc1_axi *a) {
+static int rings_match(struct soc1_axi *a) {
     volatile uint32_t *r=a->pdma;
-    return a->prepared && a->bound && !a->poisoned && a->owned(a->context)==1 &&
-        (r[0x208/4]&5)==5 && !(r[0x208/4]&0xa0000180u) &&
+    return !r[0x53c/4] &&
         !r[0x50c/4] && !r[0x510/4] && !r[0x514/4] && !r[0x584/4] && !r[0x580/4] &&
         r[RAW]==a->physical+RAWDESC && r[RAW+1]==COUNT && r[RAW+2]==a->raw &&
         r[TX]==a->physical && r[RX]==a->physical+RXD &&
@@ -35,9 +34,60 @@ static int live(struct soc1_axi *a) {
         r[TX+2]==a->tx && r[RX+2]==a->rx &&
         r[CMD]==a->physical+CMDD && r[CMD+1]==COUNT && r[CMD+2]==a->cmd;
 }
+static int live(struct soc1_axi *a) {
+    volatile uint32_t *r=a->pdma;
+    return a->prepared && a->bound && !a->poisoned && soc1_axi_owned(a) &&
+           (r[0x208/4]&5)==5 && !(r[0x208/4]&0xba000180u) &&
+           (!a->lpctl || !(r[0x1f0/4]&0x1f000006u)) && rings_match(a);
+}
+/* Connac field_conn in mt66xx_reg.h. The polling worker owns all
+ * rings, leaves CPU interrupts masked, and checks MCU errors directly.
+ * Never reset or resume traffic from a previous owner. */
+enum { GLB=0x208/4, INT_MASK=0x204/4, PAUSE=0x224/4, APSRC=0x160/4,
+       RX01=0x260/4, RX23=0x264/4, MCU_STATUS=0x1f0/4, MCU_MASK=0x1f4/4 };
+static int stopped(struct soc1_axi *a,uint64_t end) {
+    volatile uint32_t *r=a->pdma;
+    return a->now(a->context)<end && soc1_axi_owned(a) &&
+           !(r[GLB]&0xba00018fu) && !r[INT_MASK] && !r[PAUSE] &&
+           !(r[MCU_STATUS]&0x1f000006u);
+}
+int soc1_axi_start_polling(struct soc1_axi *a,uint64_t end) {
+    if(!a || !a->bound || !a->prepared || a->poisoned || !a->lpctl ||
+       !a->now || !a->pdma || a->register_bytes<0x588 ||
+       a->lpctl!=a->pdma+0x3000/4 || !stopped(a,end)) return -1;
+    volatile uint32_t *r=a->pdma;
+    /* Every unused hardware queue must be empty before enabling the
+     * global DMA engines. In particular, TX0 must not contain data. */
+    for(unsigned ring=0;ring<20;ring++) {
+        if(ring==3 || ring==15 || ring==16 || ring==17) continue;
+        if(!stopped(a,end)) return stop(a);
+        for(unsigned word=0;word<4;word++)
+            if(r[0x300/4+4*ring+word]) return stop(a);
+    }
+    uint32_t ack=r[APSRC];
+    if(ack==UINT32_MAX || !stopped(a,end)) return stop(a);
+    r[APSRC]=ack|16u;
+    if(!stopped(a,end) || r[APSRC]!=(ack|16u)) return stop(a);
+    r[RX01]=0x20002;
+    if(!stopped(a,end) || r[RX01]!=0x20002) return stop(a);
+    r[RX23]=0x20002;
+    if(!stopped(a,end) || r[RX23]!=0x20002) return stop(a);
+    /* No host interrupt consumer is present during passive discovery. */
+    if(r[MCU_MASK] || !rings_match(a) || r[TX+3] || r[CMD+3] ||
+       r[RX+3] || r[RAW+3] || !stopped(a,end)) return stop(a);
+    /* 36-bit extension with zero high nibbles, 16-byte descriptors,
+     * burst 3, writeback, multi-DMA mode 2 and little-endian FIFO. */
+    uint32_t flags=(r[GLB]&~0xc00u)|0x44001875u;
+    barrier();
+    r[GLB]=flags;
+    barrier();
+    if(!soc1_axi_owned(a) || (r[GLB]&~10u)!=flags || !live(a)) return stop(a);
+    return 0;
+}
+
 static int wait_done(struct soc1_axi *a,volatile uint32_t *d,uint64_t end) {
     for(unsigned i=0;i<1000000;i++) {
-        if(clock_us(a)>=end || a->owned(a->context)!=1) return stop(a);
+        if(clock_us(a)>=end || !soc1_axi_owned(a)) return stop(a);
         if(d[1]&DONE) { barrier(); return 0; }
     }
     return stop(a);
@@ -54,6 +104,7 @@ static int transmit(struct soc1_axi *a,int command,int data,const uint8_t *buf,s
     barrier();
     d[1]=LAST|((uint32_t)n<<16);
     barrier();
+    if(!live(a)) return stop(a);
     *index=(*index+1)%COUNT;
     a->pdma[(command?CMD:TX)+2]=*index;
     barrier();
@@ -84,6 +135,7 @@ int soc1_axi_event(struct soc1_axi *a,uint8_t *buf,size_t capacity,uint64_t end)
     if(!live(a) || d[0]!=a->physical+off || d[2] || n>STRIDE || n<28 ||
        n>capacity || control!=(DONE|LAST|((uint32_t)n<<16))) return stop(a);
     memcpy(buf,a->pool+off,n);
+    if(!live(a)) return stop(a);
     d[3]=0;
     barrier();
     d[1]=STRIDE<<16;
@@ -99,13 +151,17 @@ static int result(void *p,uint8_t *buf,size_t n,uint64_t end) {
     memcpy(buf,frame+16,12);
     return 12;
 }
-int soc1_axi_prepare(struct soc1_axi *a,struct soc1_hif *h) {
-    if(!a || !h || a->prepared || a->poisoned || !a->pool || !a->pdma ||
+int soc1_axi_valid(const struct soc1_axi *a) {
+    if(!a || a->bound || a->prepared || a->poisoned || !a->pool || !a->pdma ||
        ((uintptr_t)a->pool&15) || ((uintptr_t)a->pdma&3) ||
        a->register_bytes<0x588 || a->bytes!=0x300000 || !a->physical ||
        (a->physical&4095) || a->physical>UINT32_MAX-(0x300000-1) ||
-       !a->now || !a->owned || a->owned(a->context)!=1) return -1;
-    if (a->bound || (a->pdma[0x208/4]&15u)) return -1;
+       !a->now || !a->owned) return 0;
+    return 1;
+}
+int soc1_axi_prepare(struct soc1_axi *a,struct soc1_hif *h) {
+    if(!h || !soc1_axi_valid(a) || !soc1_axi_owned(a) ||
+       (a->pdma[0x208/4]&15u)) return -1;
     for(unsigned i=0;i<COUNT;i++) {
         volatile uint32_t *t=(volatile uint32_t *)(a->pool+i*16);
         volatile uint32_t *r=(volatile uint32_t *)(a->pool+RXD+i*16);
@@ -127,9 +183,9 @@ int soc1_axi_prepare(struct soc1_axi *a,struct soc1_hif *h) {
 /* The hardware TX3 ring and gen4m software TX4/5 extension indexes
  * must all address the low 4 GiB. Never clear a previous owner’s state. */
 int soc1_axi_bind(struct soc1_axi *a) {
-    if (!a || !a->prepared || a->poisoned || a->bound || a->owned(a->context)!=1) return -1;
+    if (!a || !a->prepared || a->poisoned || a->bound || !soc1_axi_owned(a)) return -1;
     volatile uint32_t *r=a->pdma;
-    if ((r[0x208/4]&15) || r[0x50c/4] || r[0x510/4] || r[0x514/4] || r[0x580/4] || r[0x584/4]) return -1;
+    if ((r[0x208/4]&15) || r[0x53c/4] || r[0x50c/4] || r[0x510/4] || r[0x514/4] || r[0x580/4] || r[0x584/4]) return -1;
     for (unsigned i=0;i<4;i++) if (r[TX+i] || r[RX+i] || r[CMD+i] || r[RAW+i]) return -1;
     barrier();
     r[TX]=a->physical;
@@ -145,7 +201,7 @@ int soc1_axi_bind(struct soc1_axi *a) {
     r[RX+2]=EVENTS-1;
     r[RX+1]=EVENTS;
     barrier();
-    if (a->owned(a->context)!=1 || (r[0x208/4]&15) || r[TX]!=a->physical ||
+    if (!soc1_axi_owned(a) || (r[0x208/4]&15) || r[TX]!=a->physical ||
         r[RAW]!=a->physical+RAWDESC || r[RAW+1]!=COUNT || r[RAW+2]!=COUNT-1 ||
         r[CMD]!=a->physical+CMDD || r[CMD+1]!=COUNT || r[CMD+2] ||
         r[TX+1]!=COUNT || r[TX+2] || r[RX]!=a->physical+RXD ||

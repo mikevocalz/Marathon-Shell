@@ -21,7 +21,7 @@ int soc1_validate_channels(const struct soc1_channels *list,uint8_t allowed[256]
     }
     return 0;
 }
-static int collect(struct soc1_axi *,const uint8_t *,struct soc1_networks *);
+static int collect(struct soc1_axi *,const uint8_t *,struct soc1_networks *,struct soc1_frame *);
 int soc1_beacon(const uint8_t *p,size_t n,uint8_t channel,struct soc1_ap *out) {
     if(!p || !out || n<36 || n>2304 || (p[0]!=0x80 && p[0]!=0x50) ||
        (p[1]&0x47) || (p[16]&1) || !valid_channel(channel) ||
@@ -54,16 +54,21 @@ static unsigned get(const uint8_t *p){return p[0]+256u*p[1];}
  * Only listen. No probe requests, associations or channel inference. */
 int soc1_discover_channels(struct soc1_startup *s,uint8_t token,const struct soc1_channels *channels,uint64_t end,
                   struct soc1_networks *out,int (*wait_us)(void *,unsigned)) {
+    return soc1_discover_frames(s,token,channels,end,out,wait_us,NULL);
+}
+int soc1_discover_frames(struct soc1_startup *s,uint8_t token,const struct soc1_channels *channels,
+                         uint64_t end,struct soc1_networks *out,int (*wait_us)(void *,unsigned),
+                         struct soc1_frame frames[32]) {
     uint8_t allowed[256]={0};
     if(!s || !s->ready || !s->attempted || !s->hif || !s->bus ||
        s->hif->ctx!=s->bus || soc1_validate_channels(channels,allowed) ||
        !s->bus->owned || !s->bus->now || s->bus->poisoned) return -1;
     struct soc1_axi *a=s->bus;
-    if(a->owned(a->context)!=1 || a->now(a->context)>=end) return -1;
+    if(!soc1_axi_owned(a) || a->now(a->context)>=end) return -1;
     struct soc1_networks fresh={0};
     /* Discard RX0 frames predating this request. Do not consume unrelated
        firmware events from another owner or accept a queued stale token. */
-    if(soc1_event_pending(a)!=0 || collect(a,allowed,&fresh)!=0) return -1;
+    if(soc1_event_pending(a)!=0 || collect(a,allowed,&fresh,NULL)!=0) return -1;
     fresh=(struct soc1_networks){0};
     uint8_t cmd[64+1188]={[3]=128,[5]=160,[7]=2,[36]=3,[37]=160,[38]=1,[42]=3};
     le(cmd,sizeof cmd);le(cmd+32,sizeof cmd-32);cmd[39]=++s->hif->sequence;
@@ -83,7 +88,7 @@ int soc1_discover_channels(struct soc1_startup *s,uint8_t token,const struct soc
         unsigned replies=0;
         for(unsigned i=0;i<1000000 && replies<32;i++) {
             uint64_t now=a->now(a->context);
-            if(now>=end || collect(a,allowed,&fresh)<0) break;
+            if(now>=end || collect(a,allowed,&fresh,frames)<0) break;
             int pending=soc1_event_pending(a);
             if(pending<0) break;
             if(!pending) {
@@ -92,12 +97,12 @@ int soc1_discover_channels(struct soc1_startup *s,uint8_t token,const struct soc
             }
             replies++;
             int n=soc1_axi_event(a,event,sizeof event,end);
-            if(n<29 || a->owned(a->context)!=1 || a->now(a->context)>=end) break;
+            if(n<29 || !soc1_axi_owned(a) || a->now(a->context)>=end) break;
             if(event[20]!=13 || event[28]!=token) continue;
             if(n<48 || get(event)!=(unsigned)n || get(event+16)!=(unsigned)n-16 ||
                (get(event+2)&0xe00f)!=0xe000 || get(event+18)!=0xe000 ||
                event[44]>64 || event[32]!=channels->count) break;
-            if(collect(a,allowed,&fresh)!=0 || a->owned(a->context)!=1 ||
+            if(collect(a,allowed,&fresh,frames)!=0 || !soc1_axi_owned(a) ||
                a->now(a->context)>=end) break;
             if(out) *out=fresh;
             return 0;
@@ -119,9 +124,9 @@ int soc1_collect(struct soc1_axi *a,uint16_t allowed,struct soc1_networks *out) 
     struct soc1_channels list={0};
     uint8_t map[256]={0};
     if(make_list(allowed,&list) || soc1_validate_channels(&list,map)) return -1;
-    return collect(a,map,out);
+    return collect(a,map,out,NULL);
 }
-static int collect(struct soc1_axi *a,const uint8_t *allowed,struct soc1_networks *out){
+static int collect(struct soc1_axi *a,const uint8_t *allowed,struct soc1_networks *out,struct soc1_frame *frames){
     if(!out || out->count>32) return -1;
     uint8_t p[4096];
     for(int i=0;i<256;i++) {
@@ -147,6 +152,10 @@ static int collect(struct soc1_axi *a,const uint8_t *allowed,struct soc1_network
         if(j==out->count) out->count++;
         else if(!ap.length && out->ap[j].length) continue;
         out->ap[j]=ap;
+        if(frames) {
+            frames[j].bytes=(uint16_t)(len-off);
+            memcpy(frames[j].mpdu,p+off,len-off);
+        }
     }
     return 1;
 }

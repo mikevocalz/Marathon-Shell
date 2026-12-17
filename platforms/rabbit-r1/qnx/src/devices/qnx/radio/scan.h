@@ -17,3 +17,11 @@ struct soc1_channels {uint8_t count,band5,channel[64];};
 int soc1_validate_channels(const struct soc1_channels *,uint8_t [256]);
 int soc1_discover_channels(struct soc1_startup *,uint8_t,const struct soc1_channels *,
                            uint64_t,struct soc1_networks *,int (*)(void *,unsigned));
+
+/* Private input to a network driver. Lifetime is one synchronous scan.
+ * These complete management frames never enter the Settings mapping.
+ * Discard all frame slots if the scan fails. */
+struct soc1_frame {uint16_t bytes; uint8_t mpdu[2304];};
+int soc1_discover_frames(struct soc1_startup *,uint8_t,const struct soc1_channels *,
+                         uint64_t,struct soc1_networks *,int (*)(void *,unsigned),
+                         struct soc1_frame [32]);

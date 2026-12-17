@@ -17,7 +17,13 @@ static int enable(void *p,uint64_t end) {
     assert(wifi[0x6020/4]==0x0fff0003u && !wifi[0x60d0/4]);
     for(unsigned i=1;i<15;i++) assert(!wifi[0x6020/4+i]);
     if(fault==2) return -1;
-    PDMA[0x208/4]=5;
+    assert(!(PDMA[0x208/4]&15));
+    if(fault==17) PDMA[0x204/4]=1;
+    if(fault==18) PDMA[0x300/4]=1;
+    if(fault==19) PDMA[0x330/4]+=4;
+    if(fault==20) PDMA[0x1f0/4]=4;
+    if(fault==21) wifi[0x7000/4]=1;
+    if(fault==22) PDMA[0x53c/4]=1;
     return 0;
 }
 static uint8_t *event(unsigned n) {

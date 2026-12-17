@@ -65,10 +65,10 @@ int soc1_board_start(struct soc1_board *b,const void *tree,size_t bytes,
     struct soc1_domain *d=&b->domain;
     struct soc1_axi *a=&b->dma;
     struct btif_port *t=&b->btif;
-    if(d->retired || d->ready || a->prepared || a->bound || a->poisoned ||
+    if(d->retired || d->ready || a->lpctl || !soc1_axi_valid(a) ||
        !d->held_in_reset || !d->protected_pool || !d->delay_us ||
        !d->read32 || !d->write32 || !a->owned || !a->now || d->ctx!=a->context ||
-       !b->release_to_btif || !b->admit_wlan || !b->enable_dma ||
+       !b->release_to_btif || !b->admit_wlan || !b->authorize_dma ||
        !t->base || !t->status || !t->put || !t->get || !t->now ||
        !b->wifi || b->aperture!=WINDOW || ((uintptr_t)b->wifi&3) ||
        a->pdma!=b->wifi+0x4000/4 || a->register_bytes<0x588 ||
@@ -110,7 +110,7 @@ int soc1_board_start(struct soc1_board *b,const void *tree,size_t bytes,
        publish(b,stage,0x177000,0x75470,0,end) ||
        publish(b,stage,0x1fe000,0x236d0,0,end) || !live(b,0,end)) goto done;
     rc=soc1_start_discovery(&b->session,a,b->wifi,b->aperture,&image,policy,
-                            b->enable_dma,d->delay_us,end);
+                            b->authorize_dma,d->delay_us,end);
 done:
     if(rc && b->attempted) {
         d->retired=1;

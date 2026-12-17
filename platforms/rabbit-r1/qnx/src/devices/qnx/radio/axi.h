@@ -2,8 +2,8 @@
 #define MARATHON_SOC1_AXI_H
 #include "download.h"
 /* The board owner supplies exclusive, uncached mappings of the resolved
- * Wi-Fi DMA pool and the CONNAC WPDMA bank. prepare requires an idle controller. Bind only reset queues, then
- * let the owner enable DMA after programming scheduler and IRQ policy. */
+ * Wi-Fi DMA pool and the CONNAC WPDMA bank. prepare requires an idle controller. Bind only reset queues.
+ * The polling path requires explicit admission and masked interrupts. */
 struct soc1_axi {
     uint8_t *pool;
     size_t bytes;
@@ -15,7 +15,14 @@ struct soc1_axi {
     int (*owned)(void *);
     unsigned tx,rx,cmd,raw;
     int prepared,poisoned,bound;
+    volatile const uint32_t *lpctl;
 };
+static inline int soc1_axi_owned(const struct soc1_axi *a) {
+    return a && a->owned && a->owned(a->context)==1 &&
+           (!a->lpctl || !(*a->lpctl&1u));
+}
+int soc1_axi_valid(const struct soc1_axi *);
+int soc1_axi_start_polling(struct soc1_axi *,uint64_t);
 int soc1_axi_prepare(struct soc1_axi *,struct soc1_hif *);
 int soc1_axi_bind(struct soc1_axi *);
 /* TX15 handles operational commands. RX1 returns a complete RXD + event. */

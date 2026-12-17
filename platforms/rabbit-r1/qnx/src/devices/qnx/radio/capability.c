@@ -53,7 +53,7 @@ int soc1_query_caps(struct soc1_startup *s,struct soc1_caps *out,uint64_t end) {
     if(!soc1_axi_command(a,cmd,sizeof cmd,end)) {
         for(unsigned i=0;i<16;i++) {
             int n=soc1_axi_event(a,event,sizeof event,end);
-            if(n<28 || a->now(a->context)>=end || a->owned(a->context)!=1) break;
+            if(n<28 || a->now(a->context)>=end || !soc1_axi_owned(a)) break;
             if(event[20]!=0xec || event[21]!=cmd[39]) continue;
             if(!soc1_parse_caps(event,(size_t)n,cmd[39],out)) return 0;
             break;

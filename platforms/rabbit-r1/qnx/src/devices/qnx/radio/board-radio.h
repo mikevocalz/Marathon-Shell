@@ -20,7 +20,7 @@ struct soc1_board {
     uint64_t shared_phys;
     int (*release_to_btif)(void *,uint64_t);
     int (*admit_wlan)(void *,uint64_t);
-    int (*enable_dma)(void *,uint64_t);
+    int (*authorize_dma)(void *,uint64_t);
     int attempted;
 };
 /* Read calibration from the inherited idle eMMC controller. Firmware must

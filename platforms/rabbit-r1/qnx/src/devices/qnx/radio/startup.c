@@ -15,12 +15,12 @@ int soc1_boot_n9(struct soc1_startup *s,const struct gen4m_region parts[3],
        !s->bus->owned || !s->bus->now || !parts || (delay!=0 && delay!=1)) return -1;
     struct soc1_axi *a=s->bus;
     s->attempted=1;
-    if(a->owned(a->context)!=1 || a->now(a->context)>=end ||
+    if(!soc1_axi_owned(a) || a->now(a->context)>=end ||
        (s->wifi[SYNC]&READY)==READY) return fail(s);
     if(soc1_download(s->hif,parts,end) || soc1_start_n9(s->hif,delay,end))
         return fail(s);
     for(unsigned i=0;i<1000000;i++) {
-        if(a->owned(a->context)!=1 || a->now(a->context)>=end) return fail(s);
+        if(!soc1_axi_owned(a) || a->now(a->context)>=end) return fail(s);
         uint32_t v=s->wifi[SYNC];
         if(v==UINT32_MAX) return fail(s);
         if((v&READY)==READY) {

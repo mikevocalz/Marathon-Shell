@@ -6,7 +6,7 @@ int r1_scan_step(struct scan_worker *w){
     struct soc1_axi *a=w->radio->bus;
     uint64_t now=scan_time();
     if(!now || !w->radio->ready || !a->bound || !a->owned ||
-       a->owned(a->context)!=1 || !a->now || a->poisoned ||
+       !soc1_axi_owned(a) || !a->now || a->poisoned ||
        !w->region.count || (w->region.band5 && !w->caps.band5)){
         __atomic_store_n(&e->heartbeat,0,__ATOMIC_RELEASE);
         return -1;

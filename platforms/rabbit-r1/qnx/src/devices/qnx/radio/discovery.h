@@ -17,10 +17,11 @@ struct soc1_discovery {
     int attempted;
 };
 /* One use per hardware reset. The board owns the clocks, BTIF setup,
- * protected mappings and interrupt policy. enable starts the previously
- * quiescent DMA engine after ring binding and scheduler readback. Its context is bus->context.
+ * protected mappings and interrupt policy. The authorize callback confirms
+ * exclusive polling access after ring binding and scheduler readback.
+ * It must leave DMA disabled and all CPU interrupts masked.
  * Keep the session, bus, firmware and mappings pinned through worker exit. */
 int soc1_start_discovery(struct soc1_discovery *,struct soc1_axi *,
                          volatile uint32_t *,size_t,const struct soc1_image *,
-                         const struct soc1_policy *,int (*enable)(void *,uint64_t),
+                         const struct soc1_policy *,int (*authorize)(void *,uint64_t),
                          int (*wait_us)(void *,unsigned),uint64_t deadline);

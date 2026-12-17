@@ -130,7 +130,7 @@ int main(int argc,char **argv) {
                   .register_bytes=4096,.context=wifi,.now=step,.owned=is_owner},
             .btif={wifi,fifo,write_byte,read_byte,step},.wifi=wifi,.aperture=sizeof wifi,
             .shared=shared,.shared_size=sizeof shared,.shared_phys=0xbf000000,
-            .release_to_btif=release_controller,.admit_wlan=grant,.enable_dma=start};
+            .release_to_btif=release_controller,.admit_wlan=grant,.authorize_dma=start};
         prepare(&f,0);
         if(fault==BAD_GPT) f.bad_copy=1;
         if(fault==BAD_FILE) buf[2][900]^=1;
