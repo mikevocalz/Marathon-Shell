@@ -25,10 +25,22 @@ ctest --test-dir build/compact --output-on-failure
 ```
 
 For an existing Qt for QNX kit, configure the same source directory using
-that kit's qt-cmake in a separate build directory. Deploy the executable
-with Qt Quick, Qt Quick Window, the QNX platform plugin and the SVG image
+that kit's qt-cmake in a separate build directory. Source the SDP environment
+and set QNX_QT to the target kit prefix. The guard rejects host builds.
+
+```sh
+"$QNX_QT/bin/qt-cmake" -S devices/rabbit/r1 -B build/compact-qnx -DMARATHON_REQUIRE_QNX=ON -DBUILD_TESTING=OFF
+cmake --build build/compact-qnx --target marathon-compact-probe
+```
+
+Deploy the executable with Qt Quick, the QNX platform plugin and the SVG image
 plugin to a board that already runs Qt. Run marathon-compact-probe --self-test
 for a bounded input check, then run it interactively for real input.
+The automated check drives logical grids of 480 × 640, 640 × 480 and
+480 × 640, even when a desktop compositor constrains the window. Expect
+capacities of 12, 10 and 12 followed by “Compact navigation passed” and exit
+status zero. Interactive mode uses the actual window bounds. Verify physical
+rotation and wheel events separately.
 The probe embeds the production grid calculations and shortcut component.
 It exercises sample app selection only. It does not manage QNX windows,
 start Linux services or launch installed apps. No R1 board support is assumed.
