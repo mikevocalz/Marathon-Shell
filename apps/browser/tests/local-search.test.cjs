@@ -58,3 +58,20 @@ test('Tron snapshot excludes URLs, cancel restores query, stale and private matc
     browser.isPrivateMode = true;
     assert.equal(logic.matchController(browser, 'marathon').snapshot().matchCount, 0);
 });
+
+test('typed and untouched previews suppress credentials and authentication callbacks', () => {
+    const sensitive = [
+        'https://guest:secret@site.test/',
+        'https://site.test/callback?code=sensitive',
+        'https://site.test/path#access_token=sensitive',
+        'https://site.test/?%74oken=sensitive',
+        'https://site.test/%6dagic-link/sensitive',
+        'https://site.test/reset-password/sensitive',
+        'https://site.test/%E2%80%AE',
+        'https://site.test/%ZZ',
+    ].map(url => ({url,title:'Atlas'}));
+    const ordinary = {url:'https://site.test/article?page=2',title:'Atlas'};
+    const entries = [null, ...sensitive, ordinary];
+    assert.deepEqual(Array.from(logic.startingPoints(entries, entries), r=>r.value), [ordinary.url]);
+    assert.deepEqual(Array.from(logic.localResults('atlas',entries,entries,entries,8), r=>r.value), [ordinary.url]);
+});

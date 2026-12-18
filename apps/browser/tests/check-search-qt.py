@@ -31,6 +31,7 @@ Window {
     property int mounts: 0
     property string destination: ""
     property int commits: 0
+    property var submissions: []
     function switchToTab(id) { currentTabIndex = id - 1 }
     function navigateTo(url) { destination = url }
     function mountSearch(root) { mounts++; return root }
@@ -49,6 +50,7 @@ Window {
         editor: field
         bridge: win
         onAccepted: win.commits++
+        onSubmitted: text => win.submissions.push(text)
     }
     function start() { field.text = "at" }
     function previewed() { return surface.reviewing && field.text === "https://atlas.test/" }
@@ -58,6 +60,8 @@ Window {
         const first = received.revision
         surface.browserAction("previewMatch",first)
         if (field.text !== "https://atlas.test/" || !received.switchTab) return "preview"
+        surface.browserAction("submitAddress",received.revision)
+        if (submissions.length) return "preview submitted"
         surface.browserAction("acceptMatch",first)
         if (currentTabIndex || commits) return "stale action"
         surface.browserAction("cancelMatch",received.revision)
@@ -66,7 +70,18 @@ Window {
         isPrivateMode = true
         if (surface.visible || field.text !== "") return "privacy"
         field.text = "atla"
-        if (surface.visible) return "private results"
+        if (received.matchCount !== 0 || received.submitKind !== 1 || JSON.stringify(received).includes("atla")) return "private results"
+        surface.browserAction("previewMatch",received.revision)
+        if (surface.reviewing || field.text !== "atla") return "private preview"
+        const privateRevision = received.revision
+        field.text = "https://private.test/"
+        if (received.submitKind !== 2 || JSON.stringify(received).includes("private.test")) return "private address"
+        surface.browserAction("submitAddress",privateRevision)
+        if (submissions.length) return "stale submit"
+        const live = received.revision
+        surface.browserAction("submitAddress",live)
+        surface.browserAction("submitAddress",live)
+        if (submissions.length !== 1 || submissions[0] !== field.text || surface.original) return "duplicate submit"
         isPrivateMode = false
         field.text = "atlas"
         surface.browserAction("previewMatch",received.revision)
@@ -77,6 +92,12 @@ Window {
         surface.browserAction("previewMatch",received.revision)
         surface.browserAction("acceptMatch",received.revision)
         if (currentTabIndex !== 1 || commits !== 2 || mounts !== 1) return "tab switch"
+        field.text = ""
+        if (received.matchCount !== 1 || received.submitKind) return "starting points"
+        surface.browserAction("previewMatch",received.revision)
+        if (field.text !== "https://book.test/") return "recent preview"
+        surface.browserAction("cancelMatch",received.revision)
+        if (field.text !== "") return "restore empty query"
         surface.width = 190
         field.text = "book"
         if (surface.visible) return "undersized"

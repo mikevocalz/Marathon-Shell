@@ -82,11 +82,27 @@ function homepageFromInput(text) {
 
 const recentLimit = 6;
 
+// A record can remain in the user's library without appearing in previews.
+// Exclude credentials, sign-in links and control characters, including escapes.
+function canPreview(url) {
+    if (typeof url !== "string" || !/^https?:\/\/[^/?#]+/i.test(url))
+        return false;
+    let decoded;
+    try {
+        decoded = decodeURIComponent(url);
+    } catch (_) {
+        return false;
+    }
+    if (/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(decoded) || /^https?:\/\/[^/?#]*@/i.test(decoded))
+        return false;
+    return !/[/?#;&](?:oauth2?|callback|reset-password|magic-link|token|access_token|id_token|refresh_token|session|jsessionid|password|code)(?:[=/;?&#]|$)/i.test(decoded);
+}
+
 // An untouched address field offers the bookmarks, then the latest visits.
 function startingPoints(bookmarks, history) {
-    const out = bookmarks.slice(0, suggestionLimit).map(b => ({ kind: "bookmark", title: b.title || b.url, subtitle: b.url, value: b.url }));
-    const marked = bookmarks.map(b => b.url);
-    const recent = history.filter(h => h.url && marked.indexOf(h.url) === -1).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    const out = bookmarks.filter(b => b && canPreview(b.url)).slice(0, suggestionLimit).map(b => ({ kind: "bookmark", title: b.title || b.url, subtitle: b.url, value: b.url }));
+    const marked = bookmarks.filter(Boolean).map(b => b.url);
+    const recent = history.filter(h => h && canPreview(h.url) && marked.indexOf(h.url) === -1).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
     return out.concat(recent.slice(0, recentLimit).map(h => ({ kind: "history", title: h.title || h.url, subtitle: h.url, value: h.url })));
 }
 
@@ -101,10 +117,10 @@ function localResults(query, tabs, bookmarks, history, limit) {
         for (const entry of rows) {
             if (out.length >= limit)
                 return;
-            const url = entry.url || "";
-            const title = entry.title || "";
-            if (!/^https?:\/\//i.test(url) || seen.has(url))
+            const url = entry && entry.url;
+            if (!canPreview(url) || seen.has(url))
                 continue;
+            const title = typeof entry.title === "string" ? entry.title : "";
             if (!url.toLowerCase().includes(lower) && !title.toLowerCase().includes(lower))
                 continue;
             seen.add(url);
@@ -233,12 +249,14 @@ function indexOfUrl(list, url) {
 }
 
 // Keep raw page data on the Marathon owner side of the Tron surface.
-function matchController(browser, query) {
+function matchController(browser, query, original = query) {
     const ownerId = browser.currentTab && browser.currentTab.tabId;
     let position = 0;
     function collect() {
         if (browser.isPrivateMode || !browser.currentTab || browser.currentTab.tabId !== ownerId)
             return [];
+        if (!query.trim())
+            return startingPoints(browser.bookmarks, browser.history).slice(0, suggestionLimit);
         const tabs = [];
         for (let i = 0; i < browser.tabs.count; ++i) {
             const tab = browser.tabs.get(i);
@@ -260,11 +278,11 @@ function matchController(browser, query) {
             position = position % rows.length + 1;
         const row = rows[position - 1];
         if (!row)
-            return query;
+            return original;
         if (!collect().some(r => r.kind === row.kind && r.tabId === row.tabId && r.value === row.value)) {
             position = 0;
             rows.length = 0;
-            return query;
+            return original;
         }
         if (action === "acceptMatch") {
             rows.length = 0;

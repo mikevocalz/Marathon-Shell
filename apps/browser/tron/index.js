@@ -9,7 +9,7 @@ import {MatchControls} from './MatchControls';
 const day = createTronTheme(tronLightTheme, {});
 const night = createTronTheme(tronDarkTheme, {});
 const useSearch = create(() => ({
-  width:0, height:0, dark:false, matchCount:0, matchPosition:0, switchTab:false, revision:0,
+  width:0, height:0, dark:false, submitKind:0, matchCount:0, matchPosition:0, switchTab:false, revision:0,
 }));
 globalThis.marathonUpdateBrowser = snapshot => useSearch.setState(snapshot);
 

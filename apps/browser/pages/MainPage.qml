@@ -141,6 +141,7 @@ Page {
         editor: addressField
         bridge: webLoader.item?.searchBridge ?? null
         onAccepted: root.stopEditing()
+        onSubmitted: text => root.open(text)
     }
 
     SilicaListView {
@@ -156,7 +157,7 @@ Page {
         visible: root.browser.editingAddress && count > 0
         verticalLayoutDirection: ListView.BottomToTop
         clip: true
-        model: root.browser.editingAddress && !matches.visible ? Logic.suggestions(addressField.text === (root.tab ? root.tab.url : "") ? "" : addressField.text, root.browser.isPrivateMode ? [] : root.browser.bookmarks, root.browser.isPrivateMode ? [] : root.browser.history, root.browser.searchEngineName) : []
+        model: root.browser.editingAddress && !matches.bridge ? Logic.suggestions(addressField.text === (root.tab ? root.tab.url : "") ? "" : addressField.text, root.browser.isPrivateMode ? [] : root.browser.bookmarks, root.browser.isPrivateMode ? [] : root.browser.history, root.browser.searchEngineName) : []
 
         delegate: ListItem {
             id: suggestion

@@ -1,6 +1,8 @@
 # Shuri search on Marathon
 
-The optional Fabric surface runs NYC-Tron MatchControls inside the browser plugin. The existing WebEngine layer exposes BrowserData to a Qt Quick item positioned above the editor. The native owner retains the text, results and current profile. Hermes receives sizes, system appearance, counts, position, tab-switch state and a revision. Actions echo that revision so an old tap cannot select a newer result. The accessibility nodes in SearchAccessibility expose the actions on builds with the framework's experimental accessibility bridge off.
+The optional Fabric surface runs NYC-Tron MatchControls inside the browser plugin. The existing WebEngine layer exposes BrowserData to a Qt Quick item positioned above the editor. The native owner retains the text, results and current profile. Hermes receives sizes, system appearance, counts, position, tab-switch state, submission type and a revision. Actions echo that revision so an old tap cannot select a newer result. The accessibility nodes in SearchAccessibility expose the actions on builds with the framework's experimental accessibility bridge off.
+
+When the bridge is present, the editor uses NYC-Tron for local results and explicit Go or Search actions. The unedited address offers saved and recent destinations. Private sessions only allow explicit submission of typed input. Reviewing a match disables submission until the user returns to editing. Below 220 units of width or 44 units of height, the native keyboard can still submit the text.
 
 ## Build
 

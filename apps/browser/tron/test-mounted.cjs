@@ -74,7 +74,18 @@ async function main() {
   let revision = 0;
   for (const width of [220,320,480,640]) {
     for (const dark of [false,true]) {
-      const model = {width,height:56,dark,matchCount:3,matchPosition:1,switchTab:true,revision:++revision};
+      const model = {width,height:56,dark,submitKind:0,matchCount:3,matchPosition:1,switchTab:true,revision:++revision};
+      for (const [submitKind,count,labels] of [
+        [1,0,['Search the web']],
+        [2,0,['Go to address']],
+        [1,2,['Review 2 matches','Search the web']],
+      ]) {
+        await act(async()=>globalThis.marathonUpdateBrowser({...model,submitKind,matchCount:count,matchPosition:0}));
+        const actions = tree.root.findAllByType('Pressable');
+        assert.deepEqual(actions.map(k=>k.props.accessibilityLabel),labels);
+        await act(async()=>actions.at(-1).props.onPress());
+        assert.deepEqual(emitted.splice(0),[['submitAddress',revision]]);
+      }
       await act(async()=>globalThis.marathonUpdateBrowser(model));
       const keys = tree.root.findAllByType('Pressable');
       assert.deepEqual(keys.map(k=>k.props.accessibilityLabel),['Edit search','Switch to tab, 1 of 3','Next match']);
