@@ -77,6 +77,22 @@ Window {
         urlMode: true
     }
     function typeAddress(key) { keyboard.press(key) }
+    function checkWideStart() {
+        const id = browser.tab.id
+        const sites = action("startShortcuts")
+        browser.anchors.fill = undefined
+        browser.width = 1194
+        browser.height = 834
+        if (sites.width !== 620 || sites.x !== 287 || board.controls.width !== 620) return false
+        const revision = board.model.revision
+        browser.width = 834
+        browser.height = 1194
+        board.controls.browserAction("new",revision)
+        if (browser.tab.id !== id || sites.width !== 620 || sites.x !== 107 || browser.session.tabs.length !== 1) return false
+        browser.width = 480
+        browser.height = 640
+        return sites.width === 440 && sites.x === 20 && board.controls.width === 440
+    }
     function setupKeys() {
         browser.input.forceActiveFocus()
         browser.input.text = "replace"
@@ -206,6 +222,7 @@ Window {
 """)
 for _ in range(4):
     app.processEvents()
+assert window.checkWideStart(), "start layout must stay centered and reject a queued tap after moving"
 window.setupKeys()
 app.processEvents()
 

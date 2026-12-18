@@ -6,9 +6,13 @@ Item {
     id: dock
     required property var owner
     signal layoutChanged()
+    // Once the width is capped a resize can move the whole hit area without
+    // resizing it. Reject queued activations from the previous position too.
+    onXChanged: layoutChanged()
+    onYChanged: layoutChanged()
     onWidthChanged: layoutChanged()
     onHeightChanged: layoutChanged()
-    readonly property bool tronReady: board.fabricBrowser && fabric.mounted && !fabric.failed && width >= 220
+    readonly property bool tronReady: board.fabricBrowser && fabric.mounted && !fabric.failed && width >= 220 && height >= 44
     readonly property var actions: owner.pageMode
         ? ["back","next",owner.busy ? "stop" : "reload","tabs","more"]
         : ["history","bookmarks","new","tabs","more"]
@@ -100,7 +104,7 @@ Item {
                 required property string modelData
                 required property int index
                 objectName: "dock_" + modelData
-                readonly property bool fallback: !fabric.mounted || fabric.failed
+                readonly property bool fallback: !dock.tronReady
                 readonly property bool selected: dock.owner.focusIndex === index
                 width: dock.width/5; height: dock.height
                 enabled: modelData === "back" ? dock.model.back : modelData === "next" ? dock.model.next : true

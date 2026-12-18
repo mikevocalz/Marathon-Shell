@@ -9,18 +9,20 @@ Item {
     readonly property string aspect: wide ? (width/height > 1.25 ? "-rotated" : "-wide") : height/width < 1.25 ? "-compact" : ""
     readonly property color clockColor: owner.dark ? "#f8f1df" : "#253b39"
     readonly property bool compact: wide || height < 590
-    readonly property int clockSize: wide ? 74 : compact ? 88 : 96
+    readonly property bool expanded: Math.min(width,height) >= 700
+    readonly property int clockSize: expanded ? Math.round(Math.min(154,height*0.157)) : wide ? 74 : compact ? 88 : 96
     Image {
         anchors.fill: parent
         source: "art/" + (start.owner.dark ? "night" : "day") + start.aspect + ".png"
         fillMode: Image.PreserveAspectCrop
+        verticalAlignment: start.expanded ? Image.AlignTop : Image.AlignVCenter
         cache: false
     }
     FontLoader { id: serif; source: "art/Clock.ttf" }
     Text {
         id: clock
         anchors.horizontalCenter: parent.horizontalCenter
-        y: start.wide ? 0 : start.compact ? 8 : 20
+        y: start.expanded ? Math.round(start.height*(start.wide ? 0.044 : 0.085)) : start.wide ? 0 : start.compact ? 8 : 20
         text: start.owner.shell.clockSet ? start.owner.shell.timeText.replace(/\s*(AM|PM)$/i, "") : "–:––"
         color: start.clockColor
         font.family: serif.name
@@ -32,7 +34,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width-32; horizontalAlignment: Text.AlignHCenter
         y: clock.y + start.clockSize + 3
-        font.pixelSize: (start.wide ? 16 : 18)*Math.min(start.owner.textScale,1.24)
+        font.pixelSize: (start.expanded ? 20 : start.wide ? 16 : 18)*Math.min(start.owner.textScale,1.24)
         minimumPixelSize: 14; fontSizeMode: Text.HorizontalFit
         font.letterSpacing: 2.6; font.weight: Font.DemiBold; color: start.clockColor
         text: (start.owner.tab.privateMode ? "Private tab" :
@@ -40,6 +42,7 @@ Item {
     }
     ListView {
         id: sites
+        objectName: "startShortcuts"
         y: start.controlTop-116; height: 112
         x: start.owner.pad
         width: parent.width-2*x

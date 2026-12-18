@@ -16,7 +16,10 @@ Rectangle {
     readonly property color edge: dark ? "#36515c" : "#ccd9d6"
     readonly property color actionInk: dark ? aqua : "#066455"
     readonly property real textScale: Math.max(1,Math.min(1.6,Qt.application.font.pixelSize / 16))
-    readonly property int pad: Math.max(12,Math.round(width/24))
+    // Keep the start controls together in a wide window. Page chrome still
+    // spans the viewport and the compact device retains its original insets.
+    readonly property int pad: Math.max(12,Math.round(width/24),
+        pageMode && !editing ? 0 : Math.floor((width-620)/2))
     readonly property bool editing: address.activeFocus
     readonly property var editTarget: editing ? address : sheet.editor
     readonly property string engine: board.webEngine ? "WebEngine" : board.pageJs ? "QuickJS" : "Reader"
