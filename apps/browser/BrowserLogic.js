@@ -90,35 +90,49 @@ function startingPoints(bookmarks, history) {
     return out.concat(recent.slice(0, recentLimit).map(h => ({ kind: "history", title: h.title || h.url, subtitle: h.url, value: h.url })));
 }
 
-function suggestions(query, bookmarks, history, engineName) {
+// Only pass rows from the active browsing context. Retain IDs, never model indexes.
+function localResults(query, tabs, bookmarks, history, limit) {
+    const lower = String(query || "").trim().toLowerCase();
+    const out = [];
+    if (!lower || limit <= 0)
+        return out;
+    const seen = new Set();
+    function collect(kind, rows) {
+        for (const entry of rows) {
+            if (out.length >= limit)
+                return;
+            const url = entry.url || "";
+            const title = entry.title || "";
+            if (!/^https?:\/\//i.test(url) || seen.has(url))
+                continue;
+            if (!url.toLowerCase().includes(lower) && !title.toLowerCase().includes(lower))
+                continue;
+            seen.add(url);
+            const row = { kind: kind, title: title || url, subtitle: url, value: url };
+            if (kind === "tab")
+                row.tabId = entry.tabId;
+            out.push(row);
+        }
+    }
+    collect("tab", tabs);
+    collect("bookmark", bookmarks);
+    collect("history", history);
+    return out;
+}
+
+function suggestions(query, bookmarks, history, engineName, tabs) {
     const q = String(query || "").trim();
     if (!q)
         return startingPoints(bookmarks, history);
-    const lower = q.toLowerCase();
     const out = [];
     if (looksLikeAddress(q) || /^https?:\/\//i.test(q)) {
         const url = isWebUrl(q) ? q : "https://" + q;
         out.push({ kind: "go", title: qsTr("Go to %1").arg(url), subtitle: "", value: url });
     }
     out.push({ kind: "search", title: qsTr("Search %1 for \"%2\"").arg(engineName).arg(q), subtitle: "", value: q });
-    const seen = {};
-    const add = (kind, list) => {
-        for (const entry of list) {
-            if (out.length >= suggestionLimit)
-                return;
-            const url = entry.url || "";
-            const title = entry.title || "";
-            if (!url || seen[url])
-                continue;
-            if (url.toLowerCase().indexOf(lower) === -1 && title.toLowerCase().indexOf(lower) === -1)
-                continue;
-            seen[url] = true;
-            out.push({ kind: kind, title: title || url, subtitle: url, value: url });
-        }
-    };
-    add("bookmark", bookmarks);
-    add("history", history);
-    return out;
+    // Reserve room for the explicit address and search actions.
+    const local = localResults(q, tabs || [], bookmarks, history, suggestionLimit - out.length);
+    return local.filter(row => row.kind === "tab").concat(out, local.filter(row => row.kind !== "tab"));
 }
 
 function matches(list, query) {

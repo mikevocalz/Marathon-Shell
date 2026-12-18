@@ -44,6 +44,33 @@ Page {
         browser.navigateTo(text);
     }
 
+    function addressResults() {
+        if (!browser.editingAddress)
+            return [];
+        const query = addressField.text === (tab ? tab.url : "") ? "" : addressField.text;
+        const openTabs = [];
+        for (let i = 0; i < browser.tabs.count; ++i) {
+            const row = browser.tabs.get(i);
+            if (i !== browser.currentTabIndex)
+                openTabs.push({ tabId: row.tabId, url: row.url, title: row.title });
+        }
+        const privateMode = browser.isPrivateMode;
+        return Logic.suggestions(query, privateMode ? [] : browser.bookmarks,
+            privateMode ? [] : browser.history, browser.searchEngineName, openTabs);
+    }
+
+    function chooseResult(row) {
+        if (row.kind !== "tab") {
+            open(row.value);
+            return;
+        }
+        const i = browser.indexOfTab(row.tabId);
+        if (i < 0 || browser.tabs.get(i).url !== row.value)
+            return;
+        stopEditing();
+        browser.switchToTab(row.tabId);
+    }
+
     function closeOverlays() {
         if (menuPanel.open) {
             menuPanel.hide();
@@ -142,7 +169,7 @@ Page {
         visible: root.browser.editingAddress && count > 0
         verticalLayoutDirection: ListView.BottomToTop
         clip: true
-        model: root.browser.editingAddress ? Logic.suggestions(addressField.text === (root.tab ? root.tab.url : "") ? "" : addressField.text, root.browser.bookmarks, root.browser.history, root.browser.searchEngineName) : []
+        model: root.addressResults()
 
         delegate: ListItem {
             id: suggestion
@@ -150,8 +177,9 @@ Page {
             required property var modelData
 
             contentHeight: Theme.itemSizeMedium
-            Accessible.name: modelData.title
-            onClicked: root.open(modelData.value)
+            readonly property string caption: modelData.kind === "tab" ? qsTr("Switch to tab · %1").arg(modelData.title) : modelData.title
+            Accessible.name: caption + " " + modelData.subtitle
+            onClicked: root.chooseResult(modelData)
 
             Icon {
                 id: kindIcon
@@ -164,6 +192,7 @@ Page {
                         return "image://theme/icon-m-favorite";
                     case "history":
                         return "image://theme/icon-m-history";
+                    case "tab":
                     case "go":
                         return "image://theme/icon-m-right";
                     default:
@@ -183,13 +212,15 @@ Page {
 
                 Label {
                     width: parent.width
-                    text: suggestion.modelData.title
+                    textFormat: Text.PlainText
+                    text: suggestion.caption
                     truncationMode: TruncationMode.Fade
                     color: suggestion.highlighted ? Theme.highlightColor : Theme.primaryColor
                 }
                 Label {
                     width: parent.width
                     visible: text !== ""
+                    textFormat: Text.PlainText
                     text: suggestion.modelData.subtitle
                     font.pixelSize: Theme.fontSizeExtraSmall
                     truncationMode: TruncationMode.Fade
