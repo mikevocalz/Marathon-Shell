@@ -209,7 +209,8 @@ Window {
         if (panel.title !== "Menu" || shortcuts < 0) return "Tron menu model"
         board.controls.browserAction("sheetPick:" + shortcuts,board.model.revision)
         panel = JSON.parse(board.model.sheetJson)
-        if (browser.overlay !== "shortcuts" || panel.title !== "Shortcuts") return "Tron sheet dispatch"
+        if (browser.overlay !== "shortcuts" || panel.title !== "Shortcuts" || board.controls.width !== browser.width || board.controls.height !== browser.height)
+            return "Tron sheet dispatch"
         const staleSheet = board.model.revision
         browser.openPanel("more")
         board.controls.browserAction("sheetClose",staleSheet)

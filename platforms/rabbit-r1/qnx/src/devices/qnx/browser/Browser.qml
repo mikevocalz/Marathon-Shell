@@ -548,10 +548,10 @@ Rectangle {
         id: dock
         onLayoutChanged: ++browser.searchRevision
         owner: browser
-        x: Math.min(browser.pad, Math.max(0, (parent.width - 220) / 2))
-        y: browser.showEditorControls ? addressBar.y + addressBar.height + 12 : browser.restingDockY
-        width: parent.width - 2 * x
-        height: browser.showEditorControls ? 64 : 88
+        x: dock.sheetMode ? 0 : Math.min(browser.pad, Math.max(0, (parent.width - 220) / 2))
+        y: dock.sheetMode ? 0 : browser.showEditorControls ? addressBar.y + addressBar.height + 12 : browser.restingDockY
+        width: dock.sheetMode ? parent.width : parent.width - 2 * x
+        height: dock.sheetMode ? parent.height : browser.showEditorControls ? 64 : 88
         visible: browser.showDock || browser.showEditorControls || dock.sheetMode
     }
     BrowserSheet {
