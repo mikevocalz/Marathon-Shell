@@ -519,6 +519,11 @@ Window {
         height: 34
         visible: !root.alertShown &&
                  ((root.powerState & 15) !== 0 || root.locked || root.quickOpen || (!root.browserOpen && !root.typingTurn))
+        // This host draws the status area over its fixed dark backdrop.
+        leftColor: "white"
+        centerColor: leftColor
+        rightColor: leftColor
+        padding: 6
         iconFamily: statusFont.name
         timeString: root.clockSet ? root.timeText : "Set clock"
         isOnLockScreen: root.locked
