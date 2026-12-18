@@ -5,6 +5,9 @@ import "Session.js" as Session
 Item {
     id: dock
     required property var owner
+    signal layoutChanged()
+    onWidthChanged: layoutChanged()
+    onHeightChanged: layoutChanged()
     readonly property bool tronReady: board.fabricBrowser && fabric.mounted && !fabric.failed && width >= 220
     readonly property var actions: owner.pageMode
         ? ["back","next",owner.busy ? "stop" : "reload","tabs","more"]
@@ -31,17 +34,21 @@ Item {
         anchors.fill: parent
         property bool mounted: false
         property bool failed: false
-        visible: board.fabricBrowser && !failed
+        visible: board.fabricBrowser && !failed && width >= 220 && height >= 44
         enabled: visible && dock.visible
         function browserAction(action,revision) {
             if (!visible || !mounted || !dock.visible || revision !== dock.owner.searchRevision) return
+            if (dock.owner.editing && dock.owner.input.inputMethodComposing) return
             if (dock.inserting) {
                 const key = dock.keys.find(item => item.action === action)
                 if (key) dock.owner.shell.typeAddress(key.text)
                 return
             }
             if (dock.owner.showMatches) dock.owner.matchAction(action)
-            else if (dock.actions.includes(action)) dock.owner.run(action)
+            else if (dock.actions.includes(action)) {
+                if ((action === "back" && !dock.model.back) || (action === "next" && !dock.model.next)) return
+                dock.owner.run(action)
+            }
         }
         function start() {
             if (!board.fabricBrowser || failed || mounted || width < 220 || height < 44) return

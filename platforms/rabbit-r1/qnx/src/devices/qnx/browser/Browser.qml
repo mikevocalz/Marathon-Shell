@@ -44,6 +44,9 @@ Rectangle {
     readonly property bool showEditorControls: editing && dock.tronReady
     readonly property real restingDockY: height - 88 - 17
     onEditingChanged: ++searchRevision
+    onOverlayChanged: ++searchRevision
+    onSessionChanged: ++searchRevision
+    onBusyChanged: ++searchRevision
     onMatchesChanged: ++searchRevision
     onPreviewChanged: ++searchRevision
     readonly property var matches: editing && changed && !tab.privateMode && dock.tronReady
@@ -52,13 +55,18 @@ Rectangle {
     onShowMatchesChanged: if (!showMatches && preview) clearPreview()
     function clearPreview() {
         if (!preview) return
-        const query = preview.query
+        const draft = preview.draft
         preview = null
-        setAddress(query)
+        setAddress(draft.query)
+        address.select(draft.anchor,draft.caret)
         changed = true
     }
+    function hasMatch(row) {
+        return Session.localResults(session,preview.draft.query)
+            .some(r => r.kind === row.kind && r.value === row.value && r.tabId === row.tabId)
+    }
     function matchAction(action,step) {
-        if (!showMatches) return
+        if (!showMatches || address.inputMethodComposing) return
         if (action === "submitAddress") {
             if (!preview) enter()
             return
@@ -66,16 +74,22 @@ Rectangle {
         if (action === "cancelMatch") { clearPreview(); return }
         if (action === "previewMatch") {
             const rows = matches
-            const index = preview ? (preview.index+(step < 0 ? -1 : 1)+rows.length)%rows.length : 0
-            preview = {rows:rows, index:index, row:rows[index], query:preview ? preview.query : address.text}
+            const index = preview ? (preview.index+(step < 0 ? -1 : 1)+rows.length)%rows.length
+                                  : step < 0 ? rows.length-1 : 0
+            // The wheel can outlive the history, bookmark or tab behind a row.
+            if (preview && !hasMatch(rows[index])) { clearPreview(); return }
+            const draft = preview ? preview.draft : {
+                query:address.text, caret:address.cursorPosition,
+                anchor:address.cursorPosition === address.selectionStart ? address.selectionEnd : address.selectionStart
+            }
+            preview = {rows:rows, index:index, row:rows[index], draft:draft}
             assigning = true
             address.text = preview.row.value
             address.cursorPosition = 0
             assigning = false
         } else if (action === "acceptMatch" && preview) {
             const row = preview.row
-            const valid = address.text === row.value && Session.localResults(session,preview.query)
-                .some(r => r.kind === row.kind && r.value === row.value && r.tabId === row.tabId)
+            const valid = address.text === row.value && hasMatch(row)
             clearPreview()
             if (!valid) return
             if (row.kind === "tab") {
@@ -363,6 +377,7 @@ Rectangle {
     }
     BrowserDock {
         id: dock
+        onLayoutChanged: ++browser.searchRevision
         owner: browser
         x: browser.pad
         y: browser.showEditorControls ? addressBar.y+addressBar.height+12 : browser.restingDockY

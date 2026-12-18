@@ -1,10 +1,11 @@
 """Offscreen R1 QML journey with a recording board, no web or hardware access."""
 from pathlib import Path
 import sys
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QGuiApplication, QAccessible, QAccessibleActionInterface
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QGuiApplication, QAccessible, QAccessibleActionInterface, QInputMethodEvent
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQml import QQmlComponent, QQmlEngine
+from PySide6.QtTest import QTest
 
 app = QGuiApplication(sys.argv)
 engine = QQmlEngine()
@@ -43,6 +44,17 @@ import "../src/devices/qnx/browser"
 import "../src/devices/qnx" as Device
 Window {
     id: win
+    function action(name) {
+        function find(item) {
+            if (item.objectName === name) return item
+            for (const child of item.children) {
+                const match = find(child)
+                if (match) return match
+            }
+            return null
+        }
+        return find(win.contentItem)
+    }
     visible: true
     width: 480
     height: 640
@@ -70,7 +82,24 @@ Window {
         browser.input.text = "replace"
         browser.input.selectAll()
     }
+    function rotate() {
+        const before = board.model.revision
+        browser.anchors.fill = undefined
+        browser.width = 400
+        board.controls.browserAction("acceptMatch",before)
+        return !!browser.preview && board.requests.length === 0
+    }
     function value() { return browser.input.text }
+    function prepare() {
+        browser.input.text = "atl"
+        browser.input.select(3,1)
+    }
+    function restored() {
+        const input = browser.input
+        return input.activeFocus && input.text === "atl" && input.cursorPosition === 1 && input.selectedText === "tl"
+    }
+    property int exits: 0
+    function goHome() { exits++ }
     function commit(delta) { return true }
     Browser { id: browser; anchors.fill: parent; shell: win }
     function exercise() {
@@ -109,10 +138,27 @@ Window {
         if (board.model.submitKind !== 2) return "address classification"
         board.controls.browserAction("submitAddress",board.model.revision)
         if (board.requests.length !== 2 || board.requests[1] !== "https://two.test") return "explicit address"
+        browser.input.text = "atl"
+        browser.matchAction("previewMatch")
+        const savedSession = browser.session
+        browser.session = Object.assign({},browser.session,{bookmarks:[]})
+        browser.wheel(1)
+        if (browser.preview || browser.input.text !== "atl" || board.requests.length !== 2) return "removed result"
+        browser.session = savedSession
+        if (!browser.showMatches) return "restore public results"
         browser.tabAction("private")
         browser.input.forceActiveFocus()
         browser.input.text = "atl"
         if (browser.showMatches || board.model.matchCount) return "private results"
+        if (!(browser.input.inputMethodHints & Qt.ImhSensitiveData)) return "private keyboard"
+        browser.back()
+        const old = board.model.revision
+        browser.openPanel("tabs")
+        browser.overlay = ""
+        board.controls.browserAction("new",old)
+        if (!browser.tab.privateMode) return "queued action survived overlay"
+        board.controls.browserAction("back",board.model.revision)
+        if (exits || browser.overlay || browser.editing) return "disabled back"
         return "pass"
     }
 }
@@ -123,18 +169,8 @@ window.setupKeys()
 app.processEvents()
 
 
-def action(item, name):
-    if item.objectName() == name:
-        return item
-    for child in item.childItems():
-        match = action(child, name)
-        if match is not None:
-            return match
-    return None
-
-
 def press(name, label):
-    item = action(window.contentItem(), name)
+    item = window.action(name)
     assert isinstance(item, QQuickItem) and item.width() >= 44 and item.height() >= 44
     interface = QAccessible.queryAccessibleInterface(item)
     assert interface.role() == QAccessible.Role.Button
@@ -147,6 +183,23 @@ press("keyHttps", "Insert HTTPS prefix")
 assert window.value() == "https://"
 press("keyWww", "Insert www dot")
 assert window.value() == "https://www."
+window.prepare()
+app.sendEvent(window.focusObject(), QInputMethodEvent("z", []))
+assert window.focusObject().property("inputMethodComposing")
+composing = window.value()
+QTest.keyClick(window, Qt.Key_Down)
+assert window.value() == composing and window.focusObject().property("inputMethodComposing"), "review interrupted text composition"
+app.sendEvent(window.focusObject(), QInputMethodEvent("", []))
+window.prepare()
+QTest.keyClick(window, Qt.Key_Down, Qt.ControlModifier)
+assert window.value() == "atl"
+QTest.keyClick(window, Qt.Key_Up)
+assert window.value() == "https://three.test/", "up should start at the last local match"
+QTest.keyClick(window, Qt.Key_Down)
+assert window.value() == "https://one.test/", "wrap to first match"
+assert window.rotate(), "ignore queued acceptance from the previous layout"
+QTest.keyClick(window, Qt.Key_Escape)
+assert window.restored(), "Escape should restore the draft, caret and selection"
 result = window.exercise()
 if result != "pass":
     raise AssertionError(result)

@@ -35,9 +35,14 @@ class BrowserBar final : public QObject {
         dispatching=active;
         if (active) window->installEventFilter(&touch);
         else {
-            QEvent cancel(QEvent::UngrabMouse);
-            QCoreApplication::sendEvent(window,&cancel);
             window->removeEventFilter(&touch);
+            // Cancel mouse, pen and touch captures in this dispatcher only.
+            // Sending UngrabMouse to the window also disturbs the native editor
+            // and leaves the dispatcher's active touch points alive.
+            QObject receiver;
+            receiver.installEventFilter(&touch);
+            QEvent cancel(QEvent::WindowDeactivate);
+            QCoreApplication::sendEvent(&receiver, &cancel);
         }
     }
     void requestResize() {

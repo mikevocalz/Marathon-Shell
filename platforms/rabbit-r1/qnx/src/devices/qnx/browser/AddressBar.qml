@@ -37,8 +37,18 @@ Rectangle {
         font.pixelSize: 27*Math.min(bar.owner.textScale,1.2)
         selectionColor: bar.owner.aqua; selectedTextColor: "#082b30"
         selectByMouse: true; maximumLength: 2048
-        inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+        inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | (bar.owner.tab.privateMode ? Qt.ImhSensitiveData : 0)
         Accessible.name: "Search or enter URL"
+        Keys.onPressed: event => {
+            if (event.modifiers !== Qt.NoModifier || address.inputMethodComposing || !bar.owner.showMatches) return
+            if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+                event.accepted = true
+                bar.owner.matchAction("previewMatch",event.key === Qt.Key_Up ? -1 : 1)
+            } else if (event.key === Qt.Key_Escape && bar.owner.preview) {
+                event.accepted = true
+                bar.owner.clearPreview()
+            }
+        }
         onAccepted: bar.owner.enter()
         onTextChanged: if (!bar.owner.assigning) {
             bar.owner.preview = null
