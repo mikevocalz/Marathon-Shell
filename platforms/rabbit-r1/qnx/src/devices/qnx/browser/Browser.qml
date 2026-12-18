@@ -431,6 +431,7 @@ Rectangle {
     Keys.onBackPressed: back()
     StartPage {
         id: home
+        enabled: !browser.overlay
         anchors.fill: parent
         visible: !browser.pageMode && !browser.editing
         owner: browser
@@ -438,10 +439,14 @@ Rectangle {
     }
     Loader {
         id: page
+        objectName: "browserDocument"
         x: 0
         y: 76
         width: parent.width
-        height: Math.max(1, dock.y - y)
+        // The same Fabric host expands to fill an overlay. Keep the document
+        // viewport stable so opening a sheet cannot reflow the reading position.
+        height: Math.max(1, browser.restingDockY - y)
+        enabled: !browser.overlay
         active: false
         visible: browser.pageMode && !browser.editing && !browser.message && !browser.busy
         source: board.webEngine ? "WebEngineSurface.qml" : "ReaderSurface.qml"
@@ -494,6 +499,7 @@ Rectangle {
     }
     AddressBar {
         id: addressBar
+        enabled: !browser.overlay
         owner: browser
         actionInDock: dock.tronReady && (browser.editing || browser.busy || !!browser.message)
         x: browser.pad
@@ -506,7 +512,8 @@ Rectangle {
         visible: !browser.editing && (!!browser.message || browser.busy)
         width: parent.width - 64
         x: 32
-        y: Math.max(90, (dock.y - height + 76) / 2)
+        y: Math.max(90, (browser.restingDockY - height + 76) / 2)
+        enabled: !browser.overlay
         spacing: 18
         Text {
             width: parent.width

@@ -57,7 +57,7 @@ Item {
                     disabled: !!row.disabled,
                     label: String(row.label || "").slice(0, 96),
                     detail: String(row.detail || "").slice(0, 256),
-                    selected: owner.panel.selected === index || (row.action === "switch" && row.n === owner.session.active),
+                    selected: owner.panel.selected >= 0 ? owner.panel.selected === index : row.action === "switch" && row.n === owner.session.active,
                     removable: row.action === "switch" || (owner.overlay === "bookmarks" && row.action === "visit"),
                     removeLabel: row.action === "switch" ? qsTr("Close tab %1").arg(row.label.slice(0, 96)) : owner.overlay === "bookmarks" && row.action === "visit" ? qsTr("Remove bookmark %1").arg(row.label.slice(0, 96)) : ""
                 }));

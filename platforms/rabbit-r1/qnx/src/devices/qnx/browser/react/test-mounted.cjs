@@ -50,6 +50,7 @@ function read(file) {
       const manifest = require(path.join(dir,'package.json'));
       assert.equal(manifest.name,scope+'/'+pkg);
       const entry = manifest.exports['./'+members.join('/')];
+      if (name==='@nyc-tron/ui/components/overlays/Sheet') assert.ok(entry.qnx,'QNX sheet required');
       const native = entry.qnx || entry['react-native'];
       return read(path.join(dir,native));
     }
@@ -77,7 +78,10 @@ async function main() {
   };
   read(path.join(__dirname,'index.js'));
   let tree;
-  await act(async()=>{ tree = create(react.createElement(Browser)); });
+  const scrolls=[];
+  await act(async()=>{ tree = create(react.createElement(Browser),{
+    createNodeMock:node=>node.type==='ScrollView'?{scrollTo:command=>scrolls.push(command)}:null,
+  }); });
   for (const [width,height,night,page,busy] of [[220,44,false,false,false],[262,44,true,true,true],
     [440,88,true,false,false],[524,88,false,true,false]]) {
     const model = {width,height,page,busy,back:true,next:false,tabCount:7,dark:night,focusIndex:3};
@@ -195,6 +199,11 @@ async function main() {
     const {colors}=dark?tronDarkTheme:tronLightTheme;
     const title=tree.root.findAllByType('Text').find(node=>node.props.accessibilityRole==='header');
     assert.equal(flatten(title.props.style).color,colors.text);
+    const surface=tree.root.findAllByType('View').map(node=>flatten(node.props.style))
+      .find(style=>style.width==='100%' && style.maxHeight==='100%');
+    assert.equal(surface.flexShrink,1,'keep the sheet header visible when scrolling long lists');
+    assert.equal(surface.maxWidth,720);
+    assert.equal(surface.alignSelf,'center');
     assert.equal(flatten(tree.root.findAllByType('View').find(node=>node.props.accessibilityLabel==='Tabs').props.style).backgroundColor,colors.surfaceRaised);
     assert.equal(flatten(tree.root.findByType('ScrollView').props.contentContainerStyle).paddingBottom,24);
     const row=tree.root.findAllByType('Pressable').find(node=>node.props.accessibilityLabel==='New tab');
@@ -214,6 +223,24 @@ async function main() {
   await act(async()=>sheetKeys.find(key=>key.props.accessibilityLabel==='Start page').props.onPress());
   await act(async()=>sheetKeys.find(key=>key.props.accessibilityLabel==='Close tab Start page').props.onPress());
   assert.deepEqual(emitted.slice(beforeSheet),['sheetPick:0','sheetRemove:0']);
+  const history={title:'History',rows:Array.from({length:8},(_,i)=>({label:String(i)}))};
+  await act(async()=>globalThis.marathonUpdateBrowser({sheetJson:JSON.stringify(history),revision:++expectedRevision}));
+  const layout=height=>({nativeEvent:{layout:{height}}});
+  const viewport=tree.root.findByType('ScrollView');
+  const measured=viewport.findAllByType('View').filter(node=>node.props.onLayout);
+  assert.equal(measured.length,8);
+  await act(async()=>{
+    viewport.props.onLayout(layout(180));
+    measured.forEach((row,i)=>row.props.onLayout(layout(i===1?88:44)));
+  });
+  assert.equal(scrolls.length,0);
+  history.rows[7].selected=true;
+  await act(async()=>globalThis.marathonUpdateBrowser({sheetJson:JSON.stringify(history)}));
+  assert.deepEqual(scrolls.pop(),{y:232,animated:false});
+  history.rows[7].selected=false;
+  history.rows[0].selected=true;
+  await act(async()=>globalThis.marathonUpdateBrowser({sheetJson:JSON.stringify(history)}));
+  assert.deepEqual(scrolls.pop(),{y:9,animated:false});
   for (const labels of [['Cancel','Save shortcut'],['Move left','Move right','Remove','Cancel','Save shortcut']]) {
     const editor=JSON.stringify({editor:true,title:'Shortcut',rows:labels.map(label=>({label,disabled:label==='Move left'}))});
     await act(async()=>globalThis.marathonUpdateBrowser({sheetJson:editor,revision:++expectedRevision}));

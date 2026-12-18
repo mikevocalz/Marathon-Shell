@@ -228,7 +228,11 @@ Window {
         if (browser.preview || browser.input.text !== "atl" || board.requests.length !== 2) return "removed result"
         browser.session = savedSession
         if (!browser.showMatches) return "restore public results"
+        const document = action("browserDocument")
+        const expectedHeight = browser.restingDockY - document.y
         browser.openPanel("more")
+        if (document.height !== expectedHeight) return "document collapsed under menu"
+        if (document.enabled || browser.input.enabled) return "modal background still interactive"
         let panel = JSON.parse(board.model.sheetJson)
         const shortcuts = panel.rows.findIndex(row => row.label === "Edit shortcuts")
         if (panel.title !== "Menu" || shortcuts < 0) return "Tron menu model"
@@ -241,6 +245,7 @@ Window {
         const editor = JSON.parse(board.model.sheetJson)
         if (!editor.editor || editor.rows.length !== 5 || !editor.rows[0].disabled ||
             board.controls.height !== 128 || browser.overlay !== "edit") return "shortcut editor"
+        if (document.height !== expectedHeight) return "document resized under editor"
         browser.panel.nameInput.text = "secret draft"
         browser.panel.urlInput.text = "https://secret.test/?q=secret"
         if (JSON.stringify(board.model).includes("secret")) return "shortcut draft crossed bridge"
@@ -275,6 +280,8 @@ Window {
         if (browser.overlay !== "more") return "stale sheet close"
         board.controls.browserAction("sheetClose",board.model.revision)
         if (browser.overlay) return "sheet close"
+        if (document.height !== expectedHeight || !document.enabled || !browser.input.enabled)
+            return "failed to restore document after overlay"
         browser.tabAction("private")
         browser.input.forceActiveFocus()
         browser.input.text = "atl"
@@ -293,12 +300,17 @@ Window {
         if (board.model.sheetJson.includes("secret") || board.model.sheetJson.includes("search.test") ||
             panel.rows[tabSession.active].label !== "Private tab" || panel.rows[0].label !== "Tab 1")
             return "sensitive tab label"
+        browser.wheel(1)
+        panel = JSON.parse(board.model.sheetJson)
+        if (!panel.rows[0].selected || panel.rows.filter(row=>row.selected).length !== 1)
+            return "ambiguous wheel selection"
         board.controls.browserAction("sheetRemove:0",pending)
         if (browser.session.tabs.length !== tabSession.tabs.length) return "stale sheet remove"
         browser.session = tabSession
         browser.width = 640
         browser.height = 480
         if (board.controls.width !== 640 || board.controls.height !== 480) return "landscape sheet"
+        if (document.height !== browser.restingDockY - document.y) return "landscape viewport"
         browser.width = 480
         browser.height = 640
         browser.overlay = ""

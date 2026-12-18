@@ -1,6 +1,7 @@
 // The trusted Marathon controls run in Hermes. The web page process never
 // receives this bridge or the shell's MMKV data.
-import React, {useMemo} from 'react';
+import React, {useLayoutEffect, useMemo, useRef} from 'react';
+import ScrollView from 'react-native/Libraries/Components/ScrollView/ScrollView';
 import {AppRegistry} from 'react-native/Libraries/ReactNative/AppRegistry';
 import View from 'react-native/Libraries/Components/View/View';
 import Image from 'react-native/Libraries/Image/Image';
@@ -141,10 +142,51 @@ function SheetControls({model}) {
       <View style={{flexDirection:'row',gap:8}}>{[split,split+1].map(action)}</View>
     </View>;
   }
-  return <Sheet open title={sheet.title} closeLabel="Close"
+  return <Sheet open title={sheet.title} closeLabel="Close" bodyMode="custom"
+    style={{flexShrink:1,maxHeight:'100%',maxWidth:720,alignSelf:'center'}}
     onOpenChange={open=>{if(!open)dispatch('sheetClose')}}>
-    <List aria-label={sheet.title}>
-      {sheet.rows.slice(0,64).map((row,index)=><View key={`${model.revision}:${index}`} style={{flexDirection:'row',alignItems:'center'}}>
+    <PanelList key={sheet.title} title={sheet.title} rows={sheet.rows.slice(0,64)}
+      revision={model.revision} dispatch={dispatch}/>
+  </Sheet>;
+}
+
+/**
+ * The R1 wheel updates the selected row without moving native touch focus.
+ * Use measured row heights since origins and scaled text can wrap.
+ * @param {{title:string,rows:SheetRow[],revision:number,dispatch:(name:`sheetPick:${number}`|`sheetRemove:${number}`)=>void}} props
+ */
+function PanelList({title,rows,revision,dispatch}) {
+  const theme=useTronTheme()?.theme;
+  const border=theme?.shape.borderWidth??1;
+  const scroll=useRef(/** @type {React.ComponentRef<typeof ScrollView>|null} */(null));
+  const sizes=useRef(/** @type {number[]} */([]));
+  const viewport=useRef(0);
+  const offset=useRef(0);
+  const selected=rows.findIndex(row=>row.selected);
+  const reveal=React.useCallback(()=>{
+    if (!scroll.current || !viewport.current || selected<0) return;
+    let top=8+border;
+    for (let i=0;i<selected;i++) {
+      if (!sizes.current[i]) return;
+      top+=sizes.current[i]+border;
+    }
+    const height=sizes.current[selected];
+    if (!height) return;
+    const y=Math.min(top,Math.max(offset.current,top+height-viewport.current));
+    if (y!==offset.current) {
+      offset.current=y;
+      scroll.current.scrollTo({y,animated:false});
+    }
+  },[selected,border]);
+  useLayoutEffect(reveal,[reveal,revision]);
+  return <ScrollView ref={scroll} style={{minHeight:0,flexShrink:1,flexGrow:0}}
+    contentContainerStyle={{paddingHorizontal:16,paddingTop:8,paddingBottom:24}}
+    onLayout={e=>{viewport.current=e.nativeEvent.layout.height;reveal();}}
+    onScroll={e=>{offset.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={16}>
+    <List aria-label={title}>
+      {rows.map((row,index)=><View key={`${revision}:${index}`}
+        onLayout={e=>{sizes.current[index]=e.nativeEvent.layout.height;reveal();}}
+        style={{flexDirection:'row',alignItems:'center'}}>
         <View style={{flex:1}}>
           <ListItem supportingText={row.detail||undefined} selected={!!row.selected}
             onPress={()=>dispatch(`sheetPick:${index}`)}>{String(row.label||'')}</ListItem>
@@ -154,7 +196,7 @@ function SheetControls({model}) {
           variant="ghost" icon={<Text style={{fontSize:24,color:theme?.colors.text}}>×</Text>}/>:null}
       </View>)}
     </List>
-  </Sheet>;
+  </ScrollView>;
 }
 
 const dayPanel=panelUtilities(tronLightTheme);
