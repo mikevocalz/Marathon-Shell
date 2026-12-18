@@ -8,6 +8,8 @@ import Text from 'react-native/Libraries/Text/Text';
 import Platform from 'react-native/Libraries/Utilities/Platform';
 import {create} from 'zustand';
 import {IconButton} from '@nyc-tron/ui/components/IconButton';
+import {List, ListItem} from '@nyc-tron/ui/components/List';
+import {Sheet} from '@nyc-tron/ui/components/overlays/Sheet';
 import {TronThemeProvider, useTronTheme} from '@nyc-tron/ui/components/theme/TronThemeProvider';
 import {createTronTheme} from '@nyc-tron/core/theme';
 import {tronDarkTheme, tronLightTheme} from '@nyc-tron/core/presets/tron';
@@ -28,7 +30,7 @@ const light = createTronTheme(tronLightTheme, footer);
 const dark = createTronTheme(tronDarkTheme, footer);
 const useBrowser = create(() => ({
   busy:false, retry:false, back:false, next:false, page:false, tabCount:1,
-  addressKeys:false, revision:0, submitKind:0, matchCount:0, matchPosition:0, switchTab:false, focusIndex:-1, dark:false, width:220, height:44,
+  addressKeys:false, revision:0, submitKind:0, matchCount:0, matchPosition:0, switchTab:false, focusIndex:-1, dark:false, width:220, height:44, sheetJson:'',
 }));
 globalThis.marathonUpdateBrowser = snapshot => useBrowser.setState(snapshot);
 
@@ -54,6 +56,7 @@ function Dock() {
   const model = useBrowser();
   const context = useTronTheme();
   if (!context) throw new Error('Shuri dock needs a Tron theme');
+  if (model.sheetJson) return <SheetControls model={model}/>;
   if (model.matchCount) return <MatchControls {...model} dispatch={name=>globalThis.marathonBrowserAction(name,model.revision)}/>;
   const {colors, shape} = context.theme;
   if (model.addressKeys) {
@@ -103,6 +106,35 @@ function Dock() {
       })}
     </View>
   );
+}
+
+/** @typedef {{label?:string, detail?:string, selected?:boolean, removable?:boolean, removeLabel?:string}} SheetRow */
+/** @param {{model:ReturnType<typeof useBrowser.getState>}} props */
+function SheetControls({model}) {
+  /** @type {{title:string,rows:SheetRow[]}|null} */
+  let sheet=null;
+  try {
+    sheet=JSON.parse(model.sheetJson);
+  } catch {
+    return null;
+  }
+  if (!sheet || typeof sheet.title!=='string' || !Array.isArray(sheet.rows)) return null;
+  /** @param {string} name */
+  const dispatch=name=>globalThis.marathonBrowserAction(/** @type {any} */(name),model.revision);
+  return <Sheet open title={sheet.title} closeLabel="Close"
+    onOpenChange={open=>{if(!open)dispatch('sheetClose')}}>
+    <List aria-label={sheet.title}>
+      {sheet.rows.slice(0,64).map((row,index)=><View key={index} style={{flexDirection:'row',alignItems:'center'}}>
+        <View style={{flex:1}}>
+          <ListItem supportingText={row.detail||undefined} selected={!!row.selected}
+            onPress={()=>dispatch(`sheetPick:${index}`)}>{String(row.label||'')}</ListItem>
+        </View>
+        {row.removable?<IconButton aria-label={String(row.removeLabel||'Remove')} targetSize={44}
+          onPress={()=>dispatch(`sheetRemove:${index}`)}
+          icon={<Text style={{fontSize:24}}>×</Text>}/>:null}
+      </View>)}
+    </List>
+  </Sheet>;
 }
 
 function MarathonBrowser() {

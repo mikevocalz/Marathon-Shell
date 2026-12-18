@@ -1,6 +1,6 @@
 # Marathon Browser on QNX
 
-The React Native toolbar uses the framework's Marathon Metro target, its QNX view overrides, Hermes, Fabric and the NYC-Tron dark theme. Zustand owns the toolbar model. Each browser instance receives its own runtime. The five actions cross a restricted JSI binding. The address field, keyboard, MMKV bookmarks, history, native network requests and document viewport use the Marathon shell.
+The React Native browser controls use the framework's Marathon Metro target, its QNX view overrides, Hermes, Fabric and the system-selected NYC-Tron theme. Zustand owns the control model. Each browser instance receives its own runtime. Dock, address-shortcut, recovery, match and bounded sheet actions cross a restricted, revision-checked JSI binding. NYC-Tron's QNX `Sheet` plus `List` render list-style panels; the address field, shortcut editor, keyboard, MMKV bookmarks, history, native network requests and document viewport remain owned by the Marathon shell.
 
 ## Build
 

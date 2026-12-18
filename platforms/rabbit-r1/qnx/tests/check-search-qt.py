@@ -203,6 +203,19 @@ Window {
         if (browser.preview || browser.input.text !== "atl" || board.requests.length !== 2) return "removed result"
         browser.session = savedSession
         if (!browser.showMatches) return "restore public results"
+        browser.openPanel("more")
+        let panel = JSON.parse(board.model.sheetJson)
+        const shortcuts = panel.rows.findIndex(row => row.label === "Edit shortcuts")
+        if (panel.title !== "Menu" || shortcuts < 0) return "Tron menu model"
+        board.controls.browserAction("sheetPick:" + shortcuts,board.model.revision)
+        panel = JSON.parse(board.model.sheetJson)
+        if (browser.overlay !== "shortcuts" || panel.title !== "Shortcuts") return "Tron sheet dispatch"
+        const staleSheet = board.model.revision
+        browser.openPanel("more")
+        board.controls.browserAction("sheetClose",staleSheet)
+        if (browser.overlay !== "more") return "stale sheet close"
+        board.controls.browserAction("sheetClose",board.model.revision)
+        if (browser.overlay) return "sheet close"
         browser.tabAction("private")
         browser.input.forceActiveFocus()
         browser.input.text = "atl"

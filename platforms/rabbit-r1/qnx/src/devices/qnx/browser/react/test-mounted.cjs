@@ -25,7 +25,8 @@ const rn = {
     Browser = make();
   }},
   Platform:platform, View:'View', Text:'Text', Image:'Image', Pressable:'Pressable',
-  useColorScheme:() => null,
+  ScrollView:'ScrollView', Modal:'Modal',
+  useColorScheme:() => null, useWindowDimensions:()=>({width:480,height:640}),
   binaryToBase64:bytes => Buffer.from(bytes).toString('base64'),
 };
 function read(file) {
@@ -47,7 +48,8 @@ function read(file) {
       const dir = path.join(tron,'packages',pkg);
       const manifest = require(path.join(dir,'package.json'));
       assert.equal(manifest.name,scope+'/'+pkg);
-      const native = manifest.exports['./'+members.join('/')]['react-native'];
+      const entry = manifest.exports['./'+members.join('/')];
+      const native = entry.qnx || entry['react-native'];
       return read(path.join(dir,native));
     }
     if (name.startsWith('.')) {
@@ -175,6 +177,23 @@ async function main() {
       assert.deepEqual(emitted.slice(before),['submitAddress']);
     }
   }
+  const sheet = JSON.stringify({
+    title:'Tabs',
+    rows:[
+      {label:'Start page',detail:'',selected:true,removable:true,removeLabel:'Close tab Start page'},
+      {label:'New tab',detail:'',selected:false,removable:false},
+    ],
+  });
+  await act(async()=>globalThis.marathonUpdateBrowser({sheetJson:sheet,addressKeys:false,revision:++expectedRevision}));
+  const sheetKeys = tree.root.findAllByType('Pressable');
+  assert.deepEqual(sheetKeys.map(key=>key.props.accessibilityLabel).filter(Boolean),
+    ['Close','Start page','Close tab Start page','New tab']);
+  const beforeSheet = emitted.length;
+  await act(async()=>sheetKeys.find(key=>key.props.accessibilityLabel==='Start page').props.onPress());
+  await act(async()=>sheetKeys.find(key=>key.props.accessibilityLabel==='Close tab Start page').props.onPress());
+  assert.deepEqual(emitted.slice(beforeSheet),['sheetPick:0','sheetRemove:0']);
+  await act(async()=>globalThis.marathonUpdateBrowser({sheetJson:'',revision:++expectedRevision}));
+  assert.equal(tree.root.findAllByType('Pressable').length,5);
   await act(async()=>tree.unmount());
   assert.equal(sources.size,8);
   if (process.argv[4]) fs.writeFileSync(process.argv[4],Array.from(sources).join('\n')+'\n');

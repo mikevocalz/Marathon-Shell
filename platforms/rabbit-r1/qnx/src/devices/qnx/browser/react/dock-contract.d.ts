@@ -17,9 +17,10 @@ interface DockSnapshot {
   focusIndex: number;
   width: number;
   height: number;
+  sheetJson: string;
 }
 type DockItem = {label:string; disabled?:boolean} & (
   {name:'tabs'; count:number} | {name:DockSymbol; count?:never}
 );
-declare var marathonBrowserAction: (action: AddressKey | DockItem['name'] | 'previewMatch' | 'acceptMatch' | 'cancelMatch', revision:number) => void;
+declare var marathonBrowserAction: (action: AddressKey | DockItem['name'] | 'previewMatch' | 'acceptMatch' | 'cancelMatch' | 'sheetClose' | `sheetPick:${number}` | `sheetRemove:${number}`, revision:number) => void;
 declare var marathonUpdateBrowser: (snapshot: DockSnapshot) => void;

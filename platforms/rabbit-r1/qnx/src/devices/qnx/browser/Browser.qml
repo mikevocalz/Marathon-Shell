@@ -28,6 +28,7 @@ Rectangle {
     readonly property bool marked: bookmarks.some(b => b.url === location)
     readonly property bool pageMode: !!location || busy || !!message
     readonly property bool showDock: !editing && !overlay
+    readonly property bool tronControlsReady: dock.tronReady
     readonly property Item documentView: page.visible && !overlay && !editing && !board.webEngine ? page.item : null
     readonly property bool scrolling: !!documentView && documentView.moving
     readonly property real scrollOffset: !page.item ? 0 : board.webEngine ? page.item.scrollPosition.y : page.item.contentY
@@ -551,7 +552,7 @@ Rectangle {
         y: browser.showEditorControls ? addressBar.y + addressBar.height + 12 : browser.restingDockY
         width: parent.width - 2 * x
         height: browser.showEditorControls ? 64 : 88
-        visible: browser.showDock || browser.showEditorControls
+        visible: browser.showDock || browser.showEditorControls || dock.sheetMode
     }
     BrowserSheet {
         id: sheet

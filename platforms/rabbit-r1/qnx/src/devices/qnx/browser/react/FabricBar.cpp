@@ -128,13 +128,22 @@ Image {
                     if (item && count == 2 && args[0].isString() && args[1].isNumber()) {
                         const auto name =
                             QString::fromStdString(args[0].asString(runtime).utf8(runtime));
+                        bool      pickOk = false, removeOk = false;
+                        const int pick   = name.startsWith(QStringLiteral("sheetPick:")) ?
+                            name.mid(10).toInt(&pickOk) :
+                            -1;
+                        const int remove = name.startsWith(QStringLiteral("sheetRemove:")) ?
+                            name.mid(12).toInt(&removeOk) :
+                            -1;
                         if (name == "back" || name == "next" || name == "stop" ||
                             name == "reload" || name == "new" || name == "tabs" || name == "more" ||
                             name == "history" || name == "bookmarks" || name == "keyHttps" ||
                             name == "keyWww" || name == "keyCom" || name == "keyOrg" ||
                             name == "keyNet" || name == "keyHyphen" || name == "keyAt" ||
                             name == "submitAddress" || name == "previewMatch" ||
-                            name == "acceptMatch" || name == "cancelMatch")
+                            name == "acceptMatch" || name == "cancelMatch" ||
+                            name == "sheetClose" || (pickOk && pick >= 0 && pick < 64) ||
+                            (removeOk && remove >= 0 && remove < 64))
                             QMetaObject::invokeMethod(
                                 item, "browserAction", Qt::QueuedConnection,
                                 Q_ARG(QVariant, QVariant(name)),
@@ -171,6 +180,10 @@ Image {
                                   snapshot.value(QStringLiteral("tabCount"), 1).toInt());
                 model.setProperty(rt, "focusIndex",
                                   snapshot.value(QStringLiteral("focusIndex"), -1).toInt());
+                model.setProperty(
+                    rt, "sheetJson",
+                    jsi::String::createFromUtf8(
+                        rt, snapshot.value(QStringLiteral("sheetJson")).toString().toStdString()));
                 model.setProperty(rt, "width", dimensions.width());
                 model.setProperty(rt, "height", dimensions.height());
                 rt.global()
