@@ -28,6 +28,10 @@ install_keel_actions(${APP_NAME} keel-actions.json)
 
 set(SHURI_RN_ROOT "" CACHE PATH "React Native QNX workspace with Qt Fabric and Hermes")
 set(SHURI_TRON_ROOT "" CACHE PATH "Built NYC-Tron UI workspace")
+if(CMAKE_SYSTEM_NAME STREQUAL "QNX" AND (NOT SHURI_RN_ROOT OR NOT SHURI_TRON_ROOT))
+    message(FATAL_ERROR
+        "The QNX browser requires SHURI_RN_ROOT and SHURI_TRON_ROOT for NYC-Tron controls.")
+endif()
 if(SHURI_RN_ROOT OR SHURI_TRON_ROOT)
     if(NOT EXISTS "${SHURI_RN_ROOT}/CMakeLists.txt" OR NOT EXISTS "${SHURI_TRON_ROOT}/packages/ui/dist")
         message(FATAL_ERROR "Shuri needs both SHURI_RN_ROOT and SHURI_TRON_ROOT")

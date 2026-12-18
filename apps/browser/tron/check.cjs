@@ -30,3 +30,8 @@ fs.writeFileSync(project,JSON.stringify(config,null,2));
 const run = (file, args) => execFileSync(file,args,{cwd:__dirname,stdio:'inherit'});
 run(path.join(modules,'.bin/tsc'),['--noEmit','-p',project]);
 run(process.execPath,['test-mounted.cjs',framework,tron]);
+
+const cmake = fs.readFileSync(path.resolve(__dirname,'../CMakeLists.txt'),'utf8');
+if (!/CMAKE_SYSTEM_NAME STREQUAL "QNX".*SHURI_RN_ROOT.*SHURI_TRON_ROOT/s.test(cmake))
+  throw new Error('QNX browser builds must require the React Native and NYC-Tron roots');
+console.log('PASS QNX browser build requires the NYC-Tron Fabric inputs');
