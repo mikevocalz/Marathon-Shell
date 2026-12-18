@@ -171,3 +171,30 @@ test('full navigation trims fit alongside existing Unicode notes with all curren
   assert.equal(s.tabs.every(t=>t.history.length===24),true);
   assert.equal(S.persist(s,{notes:[{content:'x'.repeat(127*1024)}]}), null);
 });
+
+test('local matches prefer stable tab IDs, survive reindex and reject stale targets', () => {
+  let s = S.restore({});
+  s = visit(S.newTab(s, false), 'Atlas');
+  s = S.toggleBookmark(s);
+  const id = S.current(s).id;
+  s = S.newTab(s, false);
+  const hits = S.localResults(s, ' ATLAS ');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].tabId, id);
+  s = S.closeTab(s, 0);
+  assert.equal(S.resolveMatch(s, hits[0]), 0);
+  assert.equal(S.resolveMatch(S.closeTab(s, 0), hits[0]), -1);
+  assert.equal(S.resolveMatch(visit(S.switchTab(s, 0), 'Elsewhere'), hits[0]), -1);
+  assert.equal(S.localResults(S.closeTab(s, 0), 'atlas')[0].kind, 'bookmark');
+});
+
+test('local matches stay out of private sessions and exclude private or sensitive tabs', () => {
+  let s = visit(S.restore({}), 'public');
+  s = visit(S.newTab(s, true), 'secret');
+  assert.equal(S.localResults(s, 'public').length, 0);
+  s = visit(S.newTab(s, false), 'callback?token=secret');
+  s = S.newTab(s, false);
+  assert.equal(S.localResults(s, 'secret').length, 0);
+  assert.equal(S.localResults(s, '').length, 0);
+  assert.equal(S.localResults(s, 'public').length, 1);
+});

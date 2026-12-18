@@ -142,6 +142,9 @@ Rectangle {
         if (refresh) activate()
         if (what === "close") openPanel("tabs")
     }
+    readonly property var matches: (editing || overlay === "matches") && changed
+        ? Session.localResults(session, address.text) : []
+
     function enter() {
         const result = Session.resolve(address.text)
         if (!result.url || !board.webAddress(result.url)) {
@@ -288,8 +291,15 @@ Rectangle {
     Row {
         visible: browser.editing
         x: browser.pad; y: addressBar.y+addressBar.height+12; spacing: 6
+        TronButton {
+            visible: browser.matches.length > 0
+            label: qsTr("Matches (%1)").arg(browser.matches.length)
+            width: (browser.width-2*browser.pad-36) * 0.35 + 6
+            height: 64
+            onClicked: browser.openPanel("matches")
+        }
         Repeater {
-            model: ["https://","www.",".com",".org",".net","-","@"]
+            model: browser.matches.length ? [".com",".org",".net","-","@"] : ["https://","www.",".com",".org",".net","-","@"]
             TronButton {
                 required property string modelData
                 width: (browser.width-2*browser.pad-36) * (modelData === "https://" ? 0.2 : modelData.length === 1 ? 0.1 : 0.15)

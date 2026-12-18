@@ -1,0 +1,36 @@
+// Exercise the shipped QML JS library on hosts without Qt or Keel.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const logic = vm.createContext({ qsTr: text => text });
+vm.runInContext('String.prototype.arg = function (value) { return this.replace(/%[0-9]/, () => value); };', logic);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../BrowserLogic.js'), 'utf8')
+    .replace(/^\.pragma library/, ''), logic);
+
+const page = { tabId: 21, url: 'https://example.org/', title: 'Marathon' };
+test('prefer open pages, deduplicate bookmarks and history, and preserve IDs', () => {
+    const rows = logic.suggestions(' MARATHON ', [page], [page], 'Bing', [page]);
+    assert.deepEqual(Array.from(rows, row => row.kind), ['tab', 'search']);
+    assert.equal(rows[0].tabId, page.tabId);
+    assert.equal(rows[0].value, page.url);
+});
+
+test('empty query preserves starting points, without duplicating open tabs', () => {
+    const rows = logic.suggestions('', [page], [page], 'Bing', [page]);
+    assert.deepEqual(Array.from(rows, row => row.kind), ['bookmark']);
+});
+
+test('even a full tab list leaves space for both explicit actions', () => {
+    const tabs = Array.from({length: 12}, (_, i) => ({tabId: i, url: page.url + i}));
+    const rows = logic.suggestions('example.org', [], [], 'Bing', tabs);
+    assert.equal(rows.length, 8);
+    assert.deepEqual(Array.from(rows.slice(-2), row => row.kind), ['go', 'search']);
+});
+
+test('local results exclude unsupported schemes and keep distinct URLs', () => {
+    const entries = [page, {...page, url: 'file:///private'}, {...page, url: page.url + 'other'}];
+    assert.deepEqual(Array.from(logic.localResults('marathon', [], [], entries, 8), r => r.value),
+        [page.url, page.url + 'other']);
+});

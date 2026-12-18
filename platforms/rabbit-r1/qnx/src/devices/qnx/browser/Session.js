@@ -282,3 +282,20 @@ function persist(s, store) {
     }
     return patch
 }
+
+// Keep search local. Never suggest a private page or a sensitive URL.
+function localResults(s, query) {
+    if (current(s).privateMode || !String(query || "").trim()) return []
+    const tabs = []
+    for (let i = 0; i < s.tabs.length; i++) {
+        const t = s.tabs[i]
+        if (i !== s.active && !t.privateMode && safe(t.url))
+            tabs.push({tabId:t.id, title:t.title, url:t.url})
+    }
+    return Logic.localResults(query, tabs, s.bookmarks, s.history, 8)
+}
+
+function resolveMatch(s, match) {
+    if (current(s).privateMode || !safe(match.value)) return -1
+    return s.tabs.findIndex(t => t.id === match.tabId && !t.privateMode && t.url === match.value)
+}
