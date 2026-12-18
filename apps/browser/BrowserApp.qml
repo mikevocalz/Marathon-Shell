@@ -5,6 +5,7 @@ import Marathon.Silica 1.0
 import Marathon.Platform 1.0
 import Nemo.Configuration 1.0
 import "BrowserLogic.js" as Logic
+import "components"
 import "pages"
 import "cover"
 
@@ -64,7 +65,12 @@ ApplicationWindow {
     property bool isPrivateMode: false
     property bool editingAddress: false
     property bool updatingTabUrl: false
-    property var _thumbnails: ({})
+    readonly property alias previews: previewStore
+
+    TabPreviews {
+        id: previewStore
+        browser: app
+    }
 
     signal addressRequested
 
@@ -88,6 +94,7 @@ ApplicationWindow {
     }
 
     function restoreTabs() {
+        previews.reset();
         const rows = Logic.restoreTabs(tabStore.value, homepageUrl);
         tabs.clear();
         for (const row of rows)
@@ -133,7 +140,7 @@ ApplicationWindow {
             return;
         if (webLayer)
             webLayer.discard(i);
-        delete _thumbnails[tabId];
+        previews.discard(tabId);
         tabs.remove(i);
         if (tabs.count === 0) {
             createNewTab(undefined, false);
@@ -147,7 +154,7 @@ ApplicationWindow {
     function closeAllTabs() {
         for (let i = 0; webLayer && i < tabs.count; i++)
             webLayer.discard(i);
-        _thumbnails = {};
+        previews.reset();
         tabs.clear();
         createNewTab(undefined, false);
     }
@@ -163,7 +170,7 @@ ApplicationWindow {
             return;
         if (enabled)
             saveTabs();
-        _thumbnails = {};
+        previews.reset();
         tabs.clear();
         nextTabId = 1;
         currentTabIndex = 0;
@@ -183,21 +190,13 @@ ApplicationWindow {
         }
         if (!currentTab)
             return;
+        previews.discard(currentTab.tabId);
         updatingTabUrl = true;
         tabs.setProperty(currentTabIndex, "url", target.url);
         tabs.setProperty(currentTabIndex, "isLoading", true);
         tabs.setProperty(currentTabIndex, "loadProgress", 10);
         tabs.setProperty(currentTabIndex, "isNewTab", false);
         updatingTabUrl = false;
-    }
-
-    function setThumbnail(tabId, grab) {
-        const i = indexOfTab(tabId);
-        if (i < 0)
-            return;
-        // The grab's url lives only as long as the result object.
-        _thumbnails[tabId] = grab;
-        tabs.setProperty(i, "thumbnail", grab.url.toString());
     }
 
     function goBack() {
@@ -297,7 +296,7 @@ ApplicationWindow {
         if (applicationActive)
             return;
         saveTabs();
-        if (webLayer)
+        if (webLayer && previews.publicTab)
             webLayer.capture();
     }
     Component.onCompleted: {
@@ -326,9 +325,9 @@ ApplicationWindow {
 
     cover: Component {
         BrowserCover {
-            title: app.currentTab ? app.currentTab.title : ""
-            url: app.currentTab ? app.currentTab.url : ""
-            thumbnail: app.currentTab ? app.currentTab.thumbnail : ""
+            title: app.previews.title
+            url: app.previews.origin
+            thumbnail: app.previews.thumbnail
             onNewTabRequested: {
                 app.activate();
                 if (app.pageStack.depth > 1)

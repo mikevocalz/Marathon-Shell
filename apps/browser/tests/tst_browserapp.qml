@@ -248,7 +248,9 @@ TestCase {
 
     function test_thumbnailIsStoredOnTheTab() {
         const app = makeApp();
-        app.setThumbnail(app.currentTab.tabId, {
+        app.tabs.setProperty(0, "isLoading", false);
+        const publish = app.previews.begin(app.currentTab.tabId);
+        publish({
             url: "file:///thumb.png"
         });
         compare(app.currentTab.thumbnail, "file:///thumb.png");

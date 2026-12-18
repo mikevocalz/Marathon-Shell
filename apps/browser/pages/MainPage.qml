@@ -68,7 +68,7 @@ Page {
     }
 
     function showTabs() {
-        if (browser.webLayer)
+        if (browser.webLayer && !browser.isPrivateMode)
             browser.webLayer.capture();
         pageStack.push(Qt.resolvedUrl("TabsPage.qml"), {
             browser: browser

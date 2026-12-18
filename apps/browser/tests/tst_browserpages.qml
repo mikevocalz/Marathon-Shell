@@ -243,6 +243,18 @@ TestCase {
         compare(app.currentTabIndex, 0);
     }
 
+    function test_privateTabsRedactNamesAndImages() {
+        const app = makeApp();
+        app.setPrivateMode(true);
+        app.tabs.setProperty(0, "title", "Secret");
+        app.tabs.setProperty(0, "thumbnail", "image://theme/icon-l-browser");
+        const page = push(app, "TabsPage.qml");
+        const card = findChild(page, "tabsView").itemAtIndex(0);
+        compare(card.Accessible.name, "Private tab 1, current tab");
+        compare(findChild(card, "closeTabButton").Accessible.name, "Close tab: Private tab 1");
+        compare(findChild(card, "thumbnail").source.toString(), "");
+    }
+
     function test_tabsPageClosesTabs() {
         const app = makeApp();
         app.createNewTab("https://b.org", false);
