@@ -283,9 +283,17 @@ function persist(s, store) {
     return patch
 }
 
+// Only the action type is sent to the controls.
+function submitKind(query) {
+    const input = String(query || "").trim()
+    return !input ? 0 : Logic.isWebUrl(input) || Logic.looksLikeAddress(input) ? 2 : 1
+}
+
 // Keep search local. Never suggest a private page or a sensitive URL.
 function localResults(s, query) {
-    if (current(s).privateMode || !String(query || "").trim()) return []
+    const text = String(query || "").trim()
+    // Keep address keys available while the user is still entering a prefix.
+    if (current(s).privateMode || !text || /^(?:https?:\/\/)?(?:www\.)?$/i.test(text)) return []
     const tabs = []
     for (let i = 0; i < s.tabs.length; i++) {
         const t = s.tabs[i]

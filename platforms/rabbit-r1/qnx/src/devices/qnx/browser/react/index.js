@@ -11,6 +11,7 @@ import {IconButton} from '@nyc-tron/ui/components/IconButton';
 import {TronThemeProvider, useTronTheme} from '@nyc-tron/ui/components/theme/TronThemeProvider';
 import {createTronTheme} from '@nyc-tron/core/theme';
 import {tronDarkTheme, tronLightTheme} from '@nyc-tron/core/presets/tron';
+import {addressKeys} from './address-keys';
 import {MatchControls} from './MatchControls';
 import {actions, geometry} from './dock';
 import {imageFor} from './dock-art';
@@ -27,7 +28,7 @@ const light = createTronTheme(tronLightTheme, footer);
 const dark = createTronTheme(tronDarkTheme, footer);
 const useBrowser = create(() => ({
   busy:false, back:false, next:false, page:false, tabCount:1,
-  revision:0, matchCount:0, matchPosition:0, switchTab:false, focusIndex:-1, dark:false, width:220, height:44,
+  addressKeys:false, revision:0, submitKind:0, matchCount:0, matchPosition:0, switchTab:false, focusIndex:-1, dark:false, width:220, height:44,
 }));
 globalThis.marathonUpdateBrowser = snapshot => useBrowser.setState(snapshot);
 
@@ -55,6 +56,20 @@ function Dock() {
   if (!context) throw new Error('Shuri dock needs a Tron theme');
   if (model.matchCount) return <MatchControls {...model} dispatch={name=>globalThis.marathonBrowserAction(name,model.revision)}/>;
   const {colors, shape} = context.theme;
+  if (model.addressKeys) {
+    return <View style={{width:model.width,height:model.height,flexDirection:'row',justifyContent:'space-between'}}>
+      {addressKeys(model.width).map(key => (
+        <IconButton key={key.action} unstyled targetSize={44} aria-label={key.label}
+          onPress={()=>globalThis.marathonBrowserAction(key.action,model.revision)}
+          style={({pressed})=>({
+            width:key.width, height:model.height, borderRadius:shape.controlRadius,
+            alignItems:'center', justifyContent:'center', backgroundColor:colors.onPrimary,
+            opacity:pressed?0.7:1,
+          })}
+          icon={<Text numberOfLines={1} style={{fontSize:16,color:colors.text,fontWeight:'500'}}>{key.text}</Text>}/>
+      ))}
+    </View>;
+  }
   return (
     <View style={{width:model.width, height:model.height, flexDirection:'row'}}>
       {actions(model).map((item, index) => {

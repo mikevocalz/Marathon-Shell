@@ -31,7 +31,7 @@ list(APPEND files devices/qnx/browser/Browser.qml devices/qnx/browser/TronButton
     devices/qnx/browser/ReaderSurface.qml devices/qnx/browser/Tron.js devices/qnx/browser/Tron-LICENSE
     devices/qnx/browser/BrowserDock.qml devices/qnx/browser/SearchAccessibility.qml devices/qnx/browser/BrowserSheet.qml
     devices/qnx/browser/AddressBar.qml devices/qnx/browser/StartPage.qml
-    devices/qnx/browser/Session.js apps/browser/BrowserLogic.js)
+    devices/qnx/browser/Session.js devices/qnx/browser/react/address-keys.js apps/browser/BrowserLogic.js)
 if(NOT CMAKE_CROSSCOMPILING)
     list(APPEND files devices/qnx/browser/Journeys.js devices/qnx/browser/Journeys.qml)
 endif()

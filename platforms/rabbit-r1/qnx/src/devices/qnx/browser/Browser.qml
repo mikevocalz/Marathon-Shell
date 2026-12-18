@@ -41,6 +41,9 @@ Rectangle {
     property bool changed: false
     property var preview: null
     property int searchRevision: 0
+    readonly property bool showEditorControls: editing && dock.tronReady
+    readonly property real restingDockY: height - 88 - 17
+    onEditingChanged: ++searchRevision
     onMatchesChanged: ++searchRevision
     onPreviewChanged: ++searchRevision
     readonly property var matches: editing && changed && !tab.privateMode && dock.tronReady
@@ -56,6 +59,10 @@ Rectangle {
     }
     function matchAction(action,step) {
         if (!showMatches) return
+        if (action === "submitAddress") {
+            if (!preview) enter()
+            return
+        }
         if (action === "cancelMatch") { clearPreview(); return }
         if (action === "previewMatch") {
             const rows = matches
@@ -324,23 +331,9 @@ Rectangle {
         x: browser.pad
         width: parent.width-2*x
         height: browser.editing ? 79 : browser.pageMode ? 62 : 88
-        y: browser.editing ? 14 : browser.pageMode ? 7 : dock.y-height-8
+        y: browser.editing ? 14 : browser.pageMode ? 7 : browser.restingDockY-height-8
     }
     readonly property alias address: addressBar.field
-    Row {
-        visible: browser.editing && !browser.showMatches
-        x: browser.pad; y: addressBar.y+addressBar.height+12; spacing: 6
-        Repeater {
-            model: ["https://","www.",".com",".org",".net","-","@"]
-            TronButton {
-                required property string modelData
-                width: (browser.width-2*browser.pad-36) * (modelData === "https://" ? 0.2 : modelData.length === 1 ? 0.1 : 0.15)
-                height: 64
-                label: modelData
-                onClicked: browser.shell.typeAddress(modelData)
-            }
-        }
-    }
     Column {
         visible: !browser.editing && (!!browser.message || browser.busy)
         width: parent.width-64; x: 32; y: Math.max(90,(dock.y-height+76)/2); spacing: 18
@@ -372,9 +365,9 @@ Rectangle {
         id: dock
         owner: browser
         x: browser.pad
-        y: browser.showMatches ? addressBar.y+addressBar.height+12 : parent.height-height-17
-        width: parent.width-2*x; height: browser.showMatches ? 64 : 88
-        visible: browser.showDock || browser.showMatches
+        y: browser.showEditorControls ? addressBar.y+addressBar.height+12 : browser.restingDockY
+        width: parent.width-2*x; height: browser.showEditorControls ? 64 : 88
+        visible: browser.showDock || browser.showEditorControls
     }
     BrowserSheet { id: sheet; anchors.fill: parent; owner: browser }
     Rectangle {

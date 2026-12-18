@@ -1,5 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "react/address-keys.js" as KeysLayout
+import "Session.js" as Session
 Item {
     id: dock
     required property var owner
@@ -9,8 +11,12 @@ Item {
         : ["history","bookmarks","new","tabs","more"]
     readonly property var names: ({history:"History",bookmarks:"Bookmarks",new:"New tab",tabs:"Tabs",
         more:"More",back:"Back",next:"Forward",reload:"Reload",stop:"Stop loading"})
+    readonly property bool inserting: !!owner.showEditorControls && !owner.showMatches
+    readonly property var keys: inserting ? KeysLayout.addressKeys(width) : []
     readonly property var model: ({
+        addressKeys: inserting,
         revision: owner.searchRevision,
+        submitKind: owner.showMatches && !owner.preview ? Session.submitKind(owner.input.text) : 0,
         matchCount: owner.showMatches ? owner.matches.length : 0,
         matchPosition: owner.preview ? owner.preview.index + 1 : 0,
         switchTab: !!owner.preview && owner.preview.row.kind === "tab",
@@ -29,6 +35,11 @@ Item {
         enabled: visible && dock.visible
         function browserAction(action,revision) {
             if (!visible || !mounted || !dock.visible || revision !== dock.owner.searchRevision) return
+            if (dock.inserting) {
+                const key = dock.keys.find(item => item.action === action)
+                if (key) dock.owner.shell.typeAddress(key.text)
+                return
+            }
             if (dock.owner.showMatches) dock.owner.matchAction(action)
             else if (dock.actions.includes(action)) dock.owner.run(action)
         }
@@ -47,6 +58,20 @@ Item {
             }
         }
     }
+    Repeater {
+        model: dock.keys
+        delegate: Item {
+            required property var modelData
+            objectName: modelData.action
+            x: modelData.x
+            width: modelData.width
+            height: dock.height
+            Accessible.role: Accessible.Button
+            Accessible.name: modelData.label
+            Accessible.onPressAction: if (visible && enabled)
+                fabric.browserAction(modelData.action, dock.owner.searchRevision)
+        }
+    }
     SearchAccessibility {
         anchors.fill: parent
         snapshot: dock.owner.showMatches ? dock.model : null
@@ -55,7 +80,7 @@ Item {
     Row {
         anchors.fill: parent
         Repeater {
-            model: dock.owner.showMatches ? [] : dock.actions
+            model: dock.owner.showEditorControls ? [] : dock.actions
             delegate: Item {
                 id: key
                 required property string modelData

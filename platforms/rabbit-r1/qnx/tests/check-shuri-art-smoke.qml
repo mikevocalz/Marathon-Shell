@@ -18,6 +18,10 @@ Window {
         readonly property bool dark: !!(scene.stage % 2)
         readonly property bool pageMode: false
         readonly property bool editing: false
+        readonly property bool showEditorControls: false
+        readonly property bool showMatches: false
+        readonly property int searchRevision: 0
+        readonly property var preview: null
         readonly property bool changed: false
         readonly property bool busy: false
         readonly property string location: ""

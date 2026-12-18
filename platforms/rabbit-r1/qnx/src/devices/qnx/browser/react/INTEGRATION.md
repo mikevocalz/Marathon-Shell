@@ -1,6 +1,6 @@
 # Shuri controls on the Marathon target
 
-The Fabric surface owns the dock and the NYC-Tron search actions. While editing, it receives match count, position and a tab-switch flag. The address editor previews the selected URL locally. Search actions require the mounted surface. Qt owns the web renderer, active address editor, keyboard rotation, browser state, overlays and R1 input. Hermes receives navigation availability, page and busy flags, the tab count, the wheel focus index, dimensions and the system appearance. It sends an action name and the corresponding numeric search revision back to Qt. Qt drops queued actions from earlier queries or previews. While previewing, wheel steps cycle matches and pressing selects. Editing retains cursor control outside preview. The interface carries no URL, browsing history, credential or page script.
+The Fabric surface owns the dock, address shortcuts and NYC-Tron search actions. While editing, it receives match count, position and a tab-switch flag. The address editor previews the selected URL locally. Search actions require the mounted surface. Qt owns the web renderer, active address editor, keyboard rotation, browser state, overlays and R1 input. Hermes receives navigation availability, page and busy flags, the tab count, the wheel focus index, dimensions and the system appearance. It sends an action name and the corresponding numeric search revision back to Qt. Qt drops queued actions from earlier queries or previews. While previewing, wheel steps cycle matches and pressing selects. Editing retains cursor control outside preview. The interface carries no URL, browsing history, credential or page script.
 
 ## Component choices
 
@@ -22,3 +22,11 @@ node bundle.cjs "$RNQNX" "$TRON" "$OUT/shuri-fabric"
 ```
 
 The first command checks JavaScript types against React Native, Marathon and Tron declarations, tests integer hit areas, then mounts the installed components with React's test renderer and simulated native primitives. The second command builds Metro's Marathon target and compiles the Hermes bytecode. The QNX SDK step in the [browser build](../README.md) separately compiles the C++ adapter. Include the generated license notices in the image alongside the framework notices.
+
+## Address editing
+
+The same Fabric surface moves under the focused address field. With no matches it presents up to seven URL shortcuts from address-keys.js. The list shortens with available width to keep targets at least 44 units wide with eight-unit gaps. Qt uses the same layout for accessibility actions and sends only fixed commands to the system keyboard. Builds without Fabric retain the system keyboard and omit this shortcut row.
+
+When local matches exist the surface offers a separate Search or Go action. A preview never submits the address as a web search. Only the action type and result metadata cross the bridge. The browser resolves addresses and searches locally before handing navigation to the renderer.
+
+Run tests/check-search-qt.py from the QNX directory with PySide6 Essentials and QT_QPA_PLATFORM=offscreen. The test uses the Qt browser, keyboard and accessibility actions with a recording board that blocks network requests. The offscreen artwork fixtures run without Fabric. Their captures check the start page and sheet layout only.

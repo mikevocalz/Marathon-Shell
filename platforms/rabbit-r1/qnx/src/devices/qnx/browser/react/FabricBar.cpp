@@ -109,7 +109,9 @@ Image {
                     const auto name=QString::fromStdString(args[0].asString(runtime).utf8(runtime));
                     if (name=="back" || name=="next" || name=="stop" || name=="reload" ||
                         name=="new" || name=="tabs" || name=="more" || name=="history" || name=="bookmarks" ||
-                        name=="previewMatch" || name=="acceptMatch" || name=="cancelMatch")
+                        name=="keyHttps" || name=="keyWww" || name=="keyCom" || name=="keyOrg" ||
+                        name=="keyNet" || name=="keyHyphen" || name=="keyAt" ||
+                        name=="submitAddress" || name=="previewMatch" || name=="acceptMatch" || name=="cancelMatch")
                         QMetaObject::invokeMethod(item,"browserAction",Qt::QueuedConnection,Q_ARG(QVariant,QVariant(name)),
                                                   Q_ARG(QVariant,QVariant(args[1].asNumber())));
                 }
@@ -135,9 +137,9 @@ Image {
         host->taskQueue()->runSync([&] {
             auto &rt=host->runtime();
             auto model=jsi::Object(rt);
-            for (auto key: {"back","next","busy","page","dark","switchTab"})
+            for (auto key: {"back","next","busy","page","dark","switchTab","addressKeys"})
                 model.setProperty(rt,key,snapshot.value(QString::fromLatin1(key)).toBool());
-            for (auto key: {"matchCount","matchPosition","revision"})
+            for (auto key: {"submitKind", "matchCount","matchPosition","revision"})
                 model.setProperty(rt,key,snapshot.value(QString::fromLatin1(key)).toInt());
             model.setProperty(rt,"tabCount",snapshot.value(QStringLiteral("tabCount"),1).toInt());
             model.setProperty(rt,"focusIndex",snapshot.value(QStringLiteral("focusIndex"),-1).toInt());

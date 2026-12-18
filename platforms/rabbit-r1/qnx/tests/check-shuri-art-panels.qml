@@ -11,18 +11,20 @@ Window {
     QtObject {
         id: board
         readonly property bool fabricBrowser: false
+        readonly property bool testing: true
         readonly property bool webEngine: false
         readonly property bool pageJs: false
     }
     QtObject {
         id: controller
+        readonly property var palette: scene.palette
         property var browserSession: null
         property var browserDrafts: ({})
         property string browserTitle: ""
         property string browserAddress: ""
         property bool clockSet: true
         property string timeText: "11:09 AM"
-        property date now: new Date()
+        property date now: new Date(2026,8,30)
         property var dataStore: ({})
         function commit(changes) { dataStore=Object.assign({},dataStore,changes); return true }
     }
