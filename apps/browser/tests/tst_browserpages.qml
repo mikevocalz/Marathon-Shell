@@ -197,6 +197,40 @@ TestCase {
         compare(app.webLayer.captures, 1);
     }
 
+    function test_fabricTabActions() {
+        const app = makeApp();
+        const page = app.pageStack.currentPage;
+        const surface = findChild(page, "tronMatches");
+        app.webLayer.searchBridge = {
+            mountSearch: item => item,
+            updateSearch: (item, value) => true
+        };
+        const first = app.currentTab.tabId;
+        const second = app.createNewTab("https://example.org/?q=secret", false);
+        page.showTabs();
+        tryCompare(surface, "panelActive", true);
+        compare(app.pageStack.depth, 1);
+        verify(!surface.panelJson.includes("secret"));
+        verify(surface.panelRows[1].selected);
+        surface.browserAction("panelPick:0", surface.revision);
+        compare(app.currentTab.tabId, first);
+        page.showTabs();
+        const previous = surface.revision;
+        const confirm = surface.panelRows.findIndex(row => row.action === "confirmAll");
+        verify(confirm >= 0);
+        surface.browserAction("panelPick:" + confirm, previous);
+        compare(page.panelMode, "confirm");
+        surface.browserAction("panelRemove:1", previous);
+        compare(app.tabs.count, 2);
+        surface.browserAction("panelPick:0", surface.revision);
+        compare(page.panelMode, "tabs");
+        surface.browserAction("panelRemove:1", surface.revision);
+        compare(app.indexOfTab(second), -1);
+        compare(app.currentTab.tabId, first);
+        verify(!surface.panelActive);
+        compare(app.closedUrl, "");
+    }
+
     function test_fabricMenuOwnsOnlyOpenPanel() {
         const app = makeApp();
         const page = app.pageStack.currentPage;

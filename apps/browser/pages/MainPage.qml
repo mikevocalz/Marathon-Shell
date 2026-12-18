@@ -83,10 +83,14 @@ Page {
         browser.navigateTo(text);
     }
 
+    property string panelMode: "menu"
+    property int tabOffset: 0
+
     function toggleMenu() {
-        if (matches.bridge)
+        if (matches.bridge) {
+            panelMode = "menu";
             matches.panelOpen = !matches.panelOpen;
-        else if (menuPanel.open)
+        } else if (menuPanel.open)
             menuPanel.hide();
         else
             menuPanel.show();
@@ -120,6 +124,12 @@ Page {
     }
 
     function showTabs() {
+        if (matches.bridge) {
+            tabOffset = Math.max(0, Math.floor(browser.currentTabIndex / 26) * 26);
+            panelMode = "tabs";
+            matches.panelOpen = true;
+            return;
+        }
         if (browser.webLayer && !browser.isPrivateMode)
             browser.webLayer.capture();
         pageStack.push(Qt.resolvedUrl("TabsPage.qml"), {
@@ -128,8 +138,26 @@ Page {
     }
 
     function invokeMenuAction(action) {
+        if (action === "confirmAll" || action === "cancelAll") {
+            panelMode = action === "confirmAll" ? "confirm" : "tabs";
+            return;
+        }
+        if (action.startsWith("offset:")) {
+            tabOffset = Number(action.slice(7));
+            return;
+        }
         matches.panelOpen = false;
+        if (action.startsWith("switch:")) {
+            browser.switchToTab(Number(action.slice(7)));
+            return;
+        }
         switch (action) {
+        case "undo":
+            browser.reopenTab();
+            break;
+        case "closeAll":
+            browser.closeAllTabs();
+            break;
         case "newTab":
             browser.createNewTab();
             break;
@@ -282,8 +310,21 @@ Page {
         browser: root.browser
         editor: addressField
         bridge: webLoader.item?.searchBridge ?? null
-        panelTitle: qsTr("Menu")
-        panelRows: root.menuRows
+        panelTitle: root.panelMode === "tabs" ? qsTr("Tabs") : root.panelMode === "confirm" ? qsTr("Close all tabs?") : qsTr("Menu")
+        panelRows: !panelOpen ? [] : root.panelMode === "tabs" ? Logic.tabPanelRows(root.browser, root.tabOffset) : root.panelMode === "confirm" ? [
+            {
+                action: "cancelAll",
+                label: qsTr("Cancel")
+            },
+            {
+                action: "closeAll",
+                label: qsTr("Close all tabs")
+            }
+        ] : root.menuRows
+        onPanelRemove: tabId => {
+            panelOpen = false;
+            root.browser.closeTab(tabId);
+        }
         allowRecovery: root.visible && root.browser.applicationActive && pageStack.currentPage === root && !menuPanel.expanded && !panelOpen
         onPanelAction: action => root.invokeMenuAction(action)
         onPanelDismissed: panelOpen = false

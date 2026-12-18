@@ -2,6 +2,7 @@ import React from 'react';
 import {AppRegistry} from 'react-native/Libraries/ReactNative/AppRegistry';
 import {create} from 'zustand';
 import {createTronTheme} from '@nyc-tron/core/theme';
+import {PanelStyles, panelUtilities} from './native-peer';
 import {tronDarkTheme, tronLightTheme} from '@nyc-tron/core/presets/tron';
 import {TronThemeProvider} from '@nyc-tron/ui/components/theme/TronThemeProvider';
 import {StartControls} from './StartControls';
@@ -15,12 +16,17 @@ const useSearch = create(() => ({
 }));
 globalThis.marathonUpdateBrowser = snapshot => useSearch.setState(snapshot);
 
+const dayPanel=panelUtilities(tronLightTheme);
+const nightPanel=panelUtilities(tronDarkTheme);
+
 function MarathonBrowser() {
   const model = useSearch();
   return (
     <TronThemeProvider theme={model.dark ? night : day} colorScheme={model.dark ? 'dark' : 'light'}>
       {model.panelJson
-        ? <PanelControls panelJson={model.panelJson} revision={model.revision} dispatch={name => globalThis.marathonBrowserAction(name,model.revision)}/>
+        ? <PanelStyles.Provider value={model.dark ? nightPanel : dayPanel}>
+            <PanelControls panelJson={model.panelJson} revision={model.revision} dispatch={name => globalThis.marathonBrowserAction(name,model.revision)}/>
+          </PanelStyles.Provider>
         : model.start
         ? <StartControls {...model} dispatch={name => globalThis.marathonBrowserAction(name,model.revision)}/>
         : <MatchControls {...model} dispatch={name => globalThis.marathonBrowserAction(name,model.revision)}/>}

@@ -115,6 +115,34 @@ function reopenableUrl(tab, privateMode) {
         canPreview(tab.url) && !/[?#]/.test(tab.url) ? tab.url : "";
 }
 
+// Leave room for paging, undo and bulk actions in the 32-row native bridge.
+// Resolve presses by stable tab ID, never by the current position in the list.
+function tabPanelRows(browser, offset) {
+    const rows = [];
+    const count = browser.tabs.count;
+    const start = Math.max(0, Math.min(offset, Math.floor((count - 1) / 26) * 26));
+    if (start > 0)
+        rows.push({ action: "offset:" + (start - 26), label: qsTr("Previous tabs") });
+    for (let i = start; i < Math.min(start + 26, count); ++i) {
+        const tab = browser.tabs.get(i);
+        const url = reopenableUrl(tab, browser.isPrivateMode);
+        const host = url ? url.match(/^https?:\/\/[^/?#]+/i)[0] : "";
+        const title = host ? String(tab.title || "").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim() : "";
+        const label = browser.isPrivateMode ? qsTr("Private tab %1").arg(i + 1)
+            : tab.url === "about:blank" ? qsTr("Start page") : title || host || qsTr("Tab %1").arg(i + 1);
+        rows.push({ action: "switch:" + tab.tabId, tabId: tab.tabId, label: label,
+            detail: title ? host : "", selected: i === browser.currentTabIndex,
+            removeLabel: qsTr("Close tab %1").arg(label.slice(0, 96)) });
+    }
+    if (start + 26 < count)
+        rows.push({ action: "offset:" + (start + 26), label: qsTr("Next tabs") });
+    if (!browser.isPrivateMode && browser.closedUrl)
+        rows.push({ action: "undo", label: qsTr("Reopen closed tab"), disabled: count >= browser.maxTabs });
+    rows.push({ action: "newTab", label: qsTr("New tab"), disabled: count >= browser.maxTabs });
+    rows.push({ action: "confirmAll", label: qsTr("Close all tabs") });
+    return rows;
+}
+
 function systemPages(entries, privateMode) {
     return privateMode ? [] : entries.filter(entry => canPreview(entry.url));
 }

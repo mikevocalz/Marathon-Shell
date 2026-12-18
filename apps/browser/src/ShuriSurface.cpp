@@ -140,6 +140,8 @@ Flickable {
                         bool      panelOk = false;
                         const int panel   = name.startsWith(QStringLiteral("panelPick:")) ?
                             name.mid(10).toInt(&panelOk) :
+                            name.startsWith(QStringLiteral("panelRemove:")) ?
+                            name.mid(12).toInt(&panelOk) :
                             -1;
                         if (name == "submitAddress" || name == "previewMatch" ||
                             name == "acceptMatch" || name == "cancelMatch" ||

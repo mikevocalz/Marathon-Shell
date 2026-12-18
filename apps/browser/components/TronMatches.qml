@@ -26,12 +26,15 @@ Item {
         rows: panelRows.slice(0, 32).map(row => ({
                     label: String(row.label || "").slice(0, 96),
                     detail: String(row.detail || "").slice(0, 192),
+                    tabId: row.tabId,
+                    selected: row.selected,
+                    removeLabel: String(row.removeLabel || "").slice(0, 128),
                     disabled: !!row.disabled
                 }))
     }) : ""
     property bool panelActive: false
     readonly property var appearance: Qt.styleHints
-    readonly property bool eligible: !!bridge && browser.editingAddress && editor.activeFocus && width >= 220 && height >= 44
+    readonly property bool eligible: !!bridge && !panelOpen && browser.editingAddress && editor.activeFocus && width >= 220 && height >= 44
     // The same runtime serves the local start page, address editor and recovery.
     property bool allowStart: false
     readonly property var startTarget: {
@@ -107,6 +110,7 @@ Item {
     signal accepted
     signal submitted(string text)
     signal panelAction(string action)
+    signal panelRemove(int tabId)
     signal panelDismissed
 
     visible: !!host && (panelActive || starting || recovering || (!!controller && eligible))
@@ -285,10 +289,16 @@ Item {
                 panelDismissed();
                 return;
             }
-            const match = /^panelPick:(\d+)$/.exec(name);
-            const index = Number((match || [])[1]);
+            const match = /^panel(Pick|Remove):(\d+)$/.exec(name);
+            const index = Number((match || [])[2]);
             if (!Number.isInteger(index) || index < 0 || index >= 32 || index >= panelRows.length || panelRows[index].disabled)
                 return;
+            if (match[1] === "Remove") {
+                const row = panelRows[index];
+                if (row.removeLabel && Number.isInteger(row.tabId) && row.action === "switch:" + row.tabId)
+                    panelRemove(row.tabId);
+                return;
+            }
             panelAction(panelRows[index].action);
             return;
         }
@@ -385,7 +395,13 @@ Item {
         if (eligible && !controller)
             refresh();
     }
-    onBridgeChanged: reset()
+    onBridgeChanged: {
+        panelOpen = false;
+        panelActive = false;
+        displayedStart = null;
+        displayedRecovery = null;
+        reset();
+    }
     onPanelJsonChanged: syncPanel()
     onWidthChanged: {
         if (panelActive)

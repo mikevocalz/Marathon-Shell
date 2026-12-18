@@ -10,6 +10,27 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../BrowserLogic.js'), 'utf
     .replace(/^\.pragma library/, ''), logic);
 
 const page = { tabId: 21, url: 'https://example.org/', title: 'Marathon' };
+test('tab panel pages by stable ID and redacts private and sensitive labels', () => {
+    const tabs = Array.from({length:60}, (_, i) => ({...page,tabId:i+21}));
+    tabs[1] = {tabId:22, url:'https://find.test/?q=secret', title:'secret'};
+    tabs[2] = {tabId:23, url:'https://user:secret@shop.test/', title:'secret'};
+    const browser = {tabs:{count:tabs.length,get:i=>tabs[i]}, currentTabIndex:28,
+        maxTabs:60, isPrivateMode:false, closedUrl:page.url};
+    const all = [];
+    for (const offset of [0,26,52]) {
+        const rows = logic.tabPanelRows(browser,offset);
+        assert.ok(rows.length <= 32);
+        assert.doesNotMatch(JSON.stringify(rows),/secret|shop\.test|find\.test/);
+        assert.ok(rows.find(row => row.action==='newTab').disabled);
+        assert.ok(rows.find(row => row.action==='undo').disabled);
+        all.push(...rows.filter(row=>row.tabId));
+    }
+    assert.deepEqual(all.map(row=>row.tabId),tabs.map(t=>t.tabId));
+    assert.equal(all.find(row=>row.selected).action,'switch:49');
+    assert.equal(all[0].detail,'https://example.org');
+    browser.isPrivateMode=true;
+    assert.doesNotMatch(JSON.stringify(logic.tabPanelRows(browser,0)),/Marathon|secret|https|undo/);
+});
 test('prefer open pages, deduplicate bookmarks and history, and preserve IDs', () => {
     const rows = logic.suggestions(' MARATHON ', [page], [page], 'Bing', [page]);
     assert.deepEqual(Array.from(rows, row => row.kind), ['tab', 'search']);

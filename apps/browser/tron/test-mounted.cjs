@@ -36,7 +36,7 @@ function read(file) {
   if (/\.tsx?$/.test(file)) plugins.unshift([transformTypes,{isTSX:file.endsWith('.tsx')}]);
   const {code} = babel.transformFileSync(file,{configFile:false,babelrc:false,plugins});
   function resolve(name) {
-    if (name==='react-native') return rn;
+    if (name==='react-native') return read(path.join(__dirname,'native-peer.js'));
     if (name.startsWith('react-native/Libraries/')) {
       const symbol = name.split('/').pop();
       assert(Object.hasOwn(rn,symbol),symbol);
@@ -139,6 +139,27 @@ async function main() {
     {label:'Forward',detail:'No next page',disabled:true},
   ]});
   await act(async()=>globalThis.marathonUpdateBrowser({panelJson,start:false,revision:++revision}));
+  // Run the same RN peer as Metro. A mounted export with ignored className
+  // props would leave the sheet transparent and the rows below target size.
+  const flatten=style=>Object.assign({},...([style].flat(Infinity).filter(Boolean)));
+  const {tronDarkTheme,tronLightTheme}=read(path.join(tron,'packages/core/dist/presets/tron.js'));
+  for (const dark of [false,true]) {
+    await act(async()=>globalThis.marathonUpdateBrowser({dark}));
+    const {colors}=dark?tronDarkTheme:tronLightTheme;
+    const title=tree.root.findAllByType('Text').find(node=>node.props.accessibilityRole==='header');
+    assert.equal(flatten(title.props.style).color,colors.text);
+    assert.equal(flatten(tree.root.findAllByType('View').find(node=>node.props.accessibilityLabel==='Menu').props.style).backgroundColor,colors.surfaceRaised);
+    assert.equal(flatten(tree.root.findByType('ScrollView').props.contentContainerStyle).paddingBottom,24);
+    const row=tree.root.findAllByType('Pressable').find(node=>node.props.accessibilityLabel==='New tab');
+    const style=pressed=>flatten(row.props.style({pressed}));
+    assert.equal(style(false).minHeight,44);
+    assert.equal(style(false).outlineWidth,undefined);
+    assert.equal(style(true).opacity,0.8);
+    await act(async()=>row.props.onFocus());
+    assert.equal(style(false).outlineColor,colors.focus);
+    await act(async()=>row.props.onBlur());
+    assert.equal(style(false).outlineWidth,undefined);
+  }
   const panelKeys=tree.root.findAllByType('Pressable');
   const labeled=panelKeys.filter(key=>key.props.accessibilityLabel);
   assert.deepEqual(labeled.map(key=>key.props.accessibilityLabel),['Close','New tab','Forward, No next page']);
@@ -146,6 +167,12 @@ async function main() {
   await act(async()=>labeled.find(key=>key.props.accessibilityLabel==='New tab').props.onPress());
   await act(async()=>labeled.find(key=>key.props.accessibilityLabel==='Close').props.onPress());
   assert.deepEqual(emitted.splice(0),[['panelPick:0',revision],['panelClose',revision]]);
+  const tabs=JSON.stringify({title:'Tabs',rows:[{label:'Private tab 1',selected:true,removeLabel:'Close tab 1'}]});
+  await act(async()=>globalThis.marathonUpdateBrowser({panelJson:tabs,revision:++revision}));
+  const tabKeys=tree.root.findAllByType('Pressable');
+  assert.equal(tabKeys.find(key=>key.props.accessibilityLabel==='Private tab 1').props.accessibilityState.selected,true);
+  await act(async()=>tabKeys.find(key=>key.props.accessibilityLabel==='Close tab 1').props.onPress());
+  assert.deepEqual(emitted.splice(0),[['panelRemove:0',revision]]);
   await act(async()=>globalThis.marathonUpdateBrowser({panelJson:'',start:false,recoveryKind:0,submitKind:0,matchCount:0,revision:++revision}));
   assert.equal(tree.root.findAllByType('Pressable').length,0);
   await act(async()=>tree.unmount());
