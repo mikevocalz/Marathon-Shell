@@ -45,9 +45,12 @@ if(SHURI_RN_ROOT OR SHURI_TRON_ROOT)
     add_custom_command(OUTPUT "${bundle}"
         COMMAND "${SHURI_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tron/bundle.cjs"
                 "${SHURI_RN_ROOT}" "${SHURI_TRON_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/tron"
-        DEPENDS ${inputs}
+        DEPENDS ${inputs} "${CMAKE_CURRENT_SOURCE_DIR}/components/StartLayout.js"
         VERBATIM)
     set_source_files_properties("${bundle}" PROPERTIES GENERATED TRUE QT_RESOURCE_ALIAS "MarathonBrowser.hbc")
+    file(GLOB start_assets CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/start/*")
+    qt_add_resources(browser shuri_start PREFIX "/shuri"
+        BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/start" FILES ${start_assets})
     qt_add_resources(browser shuri_bundle PREFIX "/shuri" FILES "${bundle}")
     add_library(shuri_surface STATIC src/ShuriSurface.cpp)
     set_target_properties(shuri_surface PROPERTIES POSITION_INDEPENDENT_CODE ON AUTOMOC OFF)

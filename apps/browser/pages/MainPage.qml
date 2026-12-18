@@ -11,6 +11,7 @@ Page {
     property var browser
 
     readonly property var tab: browser.currentTab
+    readonly property bool localStart: !!webLoader.item?.searchBridge && tab?.url === "about:blank" && !tab.isLoading && !tab.loadError && !tab.isCrashed && width >= 360 && height >= 560
     readonly property bool loading: tab !== null && tab.isLoading === true
     readonly property bool bookmarked: tab !== null && Logic.isBookmarked(browser.bookmarks, tab.url)
     property bool toolbarShown: true
@@ -21,7 +22,7 @@ Page {
 
     function startEditing() {
         browser.editingAddress = true;
-        addressField.text = tab ? tab.url : "";
+        addressField.text = tab && tab.url !== "about:blank" ? tab.url : "";
         addressField.forceActiveFocus();
         addressField.selectAll();
     }
@@ -103,6 +104,8 @@ Page {
 
     Loader {
         id: webLoader
+        enabled: !root.localStart
+        visible: !root.localStart
 
         anchors {
             fill: parent
@@ -118,6 +121,15 @@ Page {
         target: webLoader.item
         function onScrolled(y) {
             root.followScroll(y);
+        }
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: root.localStart
+        sourceComponent: StartBackdrop {
+            dark: matches.appearance.colorScheme === Qt.ColorScheme.Dark
+            privateMode: root.browser.isPrivateMode
         }
     }
 
@@ -138,9 +150,40 @@ Page {
 
         objectName: "tronMatches"
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: toolbar.top
-        width: Math.min(Math.max(Math.min(220, parent.width), parent.width - 2 * Theme.horizontalPageMargin), root.browser.editingAddress ? 640 : 320)
-        height: Math.min(64, toolbar.y)
+        readonly property bool startSize: root.localStart && !root.browser.editingAddress
+        anchors.bottom: startSize ? parent.bottom : toolbar.top
+        anchors.bottomMargin: startSize ? Math.max(20, Math.round(root.height * 0.054)) : 0
+        allowStart: startSize && allowRecovery
+        onStartAction: action => {
+            switch (action) {
+            case "address":
+                root.startEditing();
+                break;
+            case "history":
+                root.showPage("HistoryPage.qml");
+                break;
+            case "bookmarks":
+                root.showPage("BookmarksPage.qml");
+                break;
+            case "newTab":
+                root.browser.createNewTab();
+                break;
+            case "tabs":
+                root.showTabs();
+                break;
+            case "more":
+                menuPanel.show();
+                break;
+            case "google":
+            case "youtube":
+            case "mobbin":
+            case "figma":
+                root.open("https://www." + action + ".com/");
+                break;
+            }
+        }
+        width: startSize ? Math.min(620, root.width - 40) : Math.min(Math.max(Math.min(220, parent.width), parent.width - 2 * Theme.horizontalPageMargin), root.browser.editingAddress ? 640 : 320)
+        height: startSize ? 260 : Math.min(64, toolbar.y)
         browser: root.browser
         editor: addressField
         bridge: webLoader.item?.searchBridge ?? null
@@ -233,6 +276,7 @@ Page {
         id: toolbar
 
         objectName: "toolbar"
+        visible: !matches.starting
         width: parent.width
         height: Theme.itemSizeMedium
         // Animating y itself would also animate page resizes.

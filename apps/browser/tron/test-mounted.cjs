@@ -115,6 +115,23 @@ async function main() {
       assert.equal(tree.root.findAllByType('Pressable').length,0);
     }
   }
+  for (const width of [320,480,620]) {
+    for (const dark of [false,true]) {
+      await act(async()=>globalThis.marathonUpdateBrowser({width,height:260,start:true,startFocus:6,tabCount:12,dark,revision:++revision}));
+      const controls = tree.root.findAllByType('Pressable');
+      assert.deepEqual(controls.map(x=>x.props.accessibilityLabel),
+        ['Google','YouTube','Figma','Mobbin','Search or enter URL','History','Bookmarks','New tab','Tabs, 12 open','More']);
+      for (const control of controls) {
+        const style = Object.assign({},...control.props.style({pressed:false}));
+        assert.equal(style.borderWidth,control.props.accessibilityLabel==="History"?3:0);
+        assert(style.width>=44 && style.height>=44 && style.left>=0 && style.left+style.width<=width && style.top+style.height<=260);
+        await act(async()=>control.props.onPress());
+      }
+      assert.deepEqual(emitted.splice(0),['google','youtube','figma','mobbin','address','history','bookmarks','newTab','tabs','more'].map(name=>[name,revision]));
+      await act(async()=>globalThis.marathonUpdateBrowser({start:false,submitKind:1,revision:++revision}));
+      assert.equal(tree.root.findAllByType('Pressable').length,1);
+    }
+  }
   await act(async()=>tree.unmount());
   console.log('PASS Marathon Tron search surface, four widths, both appearances and versioned dispatch');
 }

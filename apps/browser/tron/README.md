@@ -6,6 +6,12 @@ When the bridge is present, the editor uses NYC-Tron for local results and expli
 
 When a page fails or the renderer crashes, the same runtime presents Try again or Reload above the address bar. Qt keeps the destination and failure details local. Only a recovery type and the usual versioned layout state cross the bridge. Changing the tab, target, layout or active overlay invalidates queued actions. Ctrl+R and the Qt accessibility action use the same dispatch path. If the optional host cannot mount, the browser keeps its existing native recovery controls.
 
+## Local start page
+
+On a Fabric build select **Settings → Home page → Shuri start page**. The existing blank homepage uses this view. Existing remote homepage choices are preserved. The page is also reachable by entering `about:blank`. It needs at least 360 × 560 logical units. The local artwork, clock and private indicator stay in Qt. The ten actions use NYC-Tron IconButton on the existing Hermes surface. Qt owns navigation, editing, and the accessible action tree. No shortcut site is contacted until the user selects it.
+
+Verify a cold launch, private tab, keyboard focus, rotation during a press, and returning from History and Tabs. Compare portrait and landscape, both system appearances and a short window. Check that the dock disappears on navigation and only one press is delivered. The mounted React tests and offscreen Qt bridge tests exercise the two sides separately. A combined Qt/Fabric run is still required.
+
 ## Build
 
 Use the full React Native QNX host workspace with React Native 0.88.1 and its installed dependencies, a built NYC-Tron workspace, Qt 6.11.1 or newer with WebEngine, CMake 3.31.9 or newer, and the regular Marathon build dependencies. Supply the two workspace paths to the existing Marathon app build. For a Linux host the additional CMake arguments are

@@ -193,8 +193,8 @@ ApplicationWindow {
         previews.discard(currentTab.tabId);
         updatingTabUrl = true;
         tabs.setProperty(currentTabIndex, "url", target.url);
-        tabs.setProperty(currentTabIndex, "isLoading", true);
-        tabs.setProperty(currentTabIndex, "loadProgress", 10);
+        tabs.setProperty(currentTabIndex, "isLoading", target.url !== "about:blank");
+        tabs.setProperty(currentTabIndex, "loadProgress", target.url === "about:blank" ? 0 : 10);
         tabs.setProperty(currentTabIndex, "isNewTab", false);
         updatingTabUrl = false;
     }

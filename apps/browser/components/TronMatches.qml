@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "StartLayout.js" as Layout
 import "../BrowserLogic.js" as Logic
 
 Item {
@@ -19,7 +20,58 @@ Item {
     property int caret: 0
     readonly property var appearance: Qt.styleHints
     readonly property bool eligible: !!bridge && browser.editingAddress && editor.activeFocus && width >= 220 && height >= 44
-    // Keep one runtime for the address editor and the active tab's recovery action.
+    // The same runtime serves the local start page, address editor and recovery.
+    property bool allowStart: false
+    readonly property var startTarget: {
+        const tab = browser.currentTab;
+        if (!allowStart || !bridge || browser.editingAddress || width < 320 || height !== 260 || !tab || tab.url !== "about:blank" || tab.isLoading || tab.loadError || tab.isCrashed)
+            return null;
+        return {
+            tabId: tab.tabId,
+            tabCount: browser.tabs.count,
+            x: root.x,
+            y: root.y,
+            width: width,
+            privateMode: browser.isPrivateMode,
+            dark: appearance.colorScheme === Qt.ColorScheme.Dark
+        };
+    }
+    property var displayedStart: null
+    readonly property bool starting: !!startTarget && displayedStart === startTarget
+    signal startAction(string action)
+    onStartTargetChanged: {
+        displayedStart = null;
+        startFocus = 0;
+        if (startTarget)
+            Qt.callLater(showStart);
+    }
+    property int startFocus: 0
+    function syncStartFocus() {
+        if (starting)
+            showStart(true);
+    }
+    function showStart(refreshFocus = false) {
+        if (!startTarget || (starting && !refreshFocus))
+            return;
+        if (!host)
+            host = bridge.mountSearch(root);
+        const target = startTarget;
+        if (host && target && bridge.updateSearch(host, {
+            start: true,
+            startFocus: root.startFocus,
+            tabCount: target.tabCount,
+            dark: target.dark,
+            revision: ++revision,
+            recoveryKind: 0,
+            matchCount: 0,
+            matchPosition: 0,
+            submitKind: 0,
+            switchTab: false
+        }))
+            displayedStart = target;
+        else
+            displayedStart = null;
+    }
     property bool allowRecovery: false
     readonly property var recovery: {
         const tab = browser.currentTab;
@@ -42,7 +94,7 @@ Item {
     signal accepted
     signal submitted(string text)
 
-    visible: !!host && (recovering || (!!controller && eligible))
+    visible: !!host && (starting || recovering || (!!controller && eligible))
     enabled: visible
 
     // Fabric observes pointer events at the window. Keep the same press
@@ -65,6 +117,44 @@ Item {
         }
     }
 
+    // Fabric owns every visual and pointer target. Mirror only semantics and
+    // keyboard traversal for the native Qt screen reader.
+    Repeater {
+        model: root.starting ? Layout.startLayout(root.width, root.startTarget.tabCount) : []
+        delegate: Item {
+            required property int index
+            required property var modelData
+            objectName: "startAction_" + modelData.action
+            x: modelData.left
+            y: modelData.top
+            width: modelData.width
+            height: modelData.height
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: modelData.label
+            function trigger() {
+                if (visible && enabled && root.starting)
+                    root.browserAction(modelData.action, root.revision);
+            }
+            Accessible.onPressAction: trigger()
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    event.accepted = true;
+                    if (!event.isAutoRepeat)
+                        trigger();
+                }
+            }
+            onActiveFocusChanged: {
+                if (!root.starting)
+                    return;
+                if (activeFocus)
+                    root.startFocus = index + 1;
+                else if (root.startFocus === index + 1)
+                    root.startFocus = 0;
+                Qt.callLater(root.syncStartFocus);
+            }
+        }
+    }
     SearchAccessibility {
         id: semantics
         anchors.fill: parent
@@ -171,6 +261,11 @@ Item {
     }
 
     function browserAction(name, version) {
+        if (starting) {
+            if (visible && enabled && version === revision && Layout.startLayout(width, startTarget.tabCount).some(item => item.action === name))
+                startAction(name);
+            return;
+        }
         if (name === "recoverPage") {
             if (!visible || !enabled || !recovering || version !== revision)
                 return;

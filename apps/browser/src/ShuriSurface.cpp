@@ -98,6 +98,13 @@ Item {
 })QML"));
             factory.registerType(QStringLiteral("Text"),
                                  QByteArray("import QtQuick\nText { textFormat: Text.PlainText }"));
+            factory.registerType(QStringLiteral("Image"), QByteArray(R"QML(import QtQuick
+Image {
+    property var bridge: null
+    property string loadingSource: ""
+    onStatusChanged: if (bridge) bridge.notify()
+})QML"));
+            adapter.mapComponent(QStringLiteral("Image"), QStringLiteral("Image"));
             adapter.mapComponent(QStringLiteral("View"), QStringLiteral("View"));
             adapter.mapComponent(QStringLiteral("Paragraph"), QStringLiteral("Text"));
             adapter.setTouchDispatcher(&touch);
@@ -120,7 +127,11 @@ Item {
                         const auto name =
                             QString::fromStdString(args[0].asString(runtime).utf8(runtime));
                         if (name == "submitAddress" || name == "previewMatch" ||
-                            name == "acceptMatch" || name == "cancelMatch" || name == "recoverPage")
+                            name == "acceptMatch" || name == "cancelMatch" ||
+                            name == "recoverPage" || name == "google" || name == "youtube" ||
+                            name == "figma" || name == "mobbin" || name == "address" ||
+                            name == "history" || name == "bookmarks" || name == "newTab" ||
+                            name == "tabs" || name == "more")
                             QMetaObject::invokeMethod(
                                 item, "browserAction", Qt::QueuedConnection,
                                 Q_ARG(QVariant, QVariant(name)),
@@ -148,10 +159,10 @@ Item {
             host->taskQueue()->runSync([&] {
                 auto &rt    = host->runtime();
                 auto  model = jsi::Object(rt);
-                for (auto key : {"dark", "switchTab"})
+                for (auto key : {"dark", "switchTab", "start"})
                     model.setProperty(rt, key, snapshot.value(QString::fromLatin1(key)).toBool());
-                for (auto key :
-                     {"recoveryKind", "submitKind", "matchCount", "matchPosition", "revision"})
+                for (auto key : {"startFocus", "tabCount", "recoveryKind", "submitKind",
+                                 "matchCount", "matchPosition", "revision"})
                     model.setProperty(rt, key, snapshot.value(QString::fromLatin1(key)).toInt());
                 model.setProperty(rt, "width", dimensions.width());
                 model.setProperty(rt, "height", dimensions.height());

@@ -56,7 +56,7 @@ for (const [pkg, names] of [
   }
 }
 const config = getMarathonMetroConfig(__dirname, {
-  watchFolders:[__dirname,framework,core,ui,uniwind], maxWorkers:1,
+  watchFolders:[__dirname,path.resolve(__dirname,"../components"),framework,core,ui,uniwind], maxWorkers:1,
   resolver:{useWatchman:false,nodeModulesPaths:[path.join(framework,'apps/rn-playground/node_modules'),modules],disableHierarchicalLookup:false},
 });
 const resolve = config.resolver.resolveRequest;

@@ -183,6 +183,8 @@ function removeBookmark(bookmarks, url) {
 }
 
 function addHistory(history, url, title, now) {
+    if (url === "about:blank")
+        return history;
     const old = history.find(h => h.url === url);
     if (old) {
         return history.map(h => h.url !== url ? h : Object.assign({}, h, {
@@ -219,15 +221,16 @@ function dateGroup(timestamp, now) {
 }
 
 function tabRow(id, url, title, fresh) {
+    const loading = fresh && url !== "about:blank";
     return {
         tabId: id,
         url: url,
         title: title || "New tab",
         // WebEngineView takes seconds to spawn on the L5; show progress from t=0.
-        isLoading: fresh,
+        isLoading: loading,
         canGoBack: false,
         canGoForward: false,
-        loadProgress: fresh ? 5 : 0,
+        loadProgress: loading ? 5 : 0,
         isCrashed: false,
         isNewTab: fresh,
         crashCount: 0,

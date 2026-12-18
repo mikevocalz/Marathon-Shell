@@ -126,6 +126,41 @@ Window {
         viewport.returnToBounds()
         return viewport.height === viewport.contentHeight && details.y > 0
     }
+    property string lastStart: ""
+    function startPage() {
+        editingAddress = false
+        field.focus = false
+        surface.width = 620
+        surface.height = 260
+        rows.setProperty(currentTabIndex,"isCrashed",false)
+        rows.setProperty(currentTabIndex,"loadError","")
+        rows.setProperty(currentTabIndex,"url","about:blank")
+        surface.allowStart = true
+    }
+    function checkStart() {
+        if (!surface.starting || mounts !== 1 || !received.start || received.tabCount !== 2 ||
+            JSON.stringify(received).includes("private")) return false
+        const stale = received.revision
+        surface.width = 480
+        surface.browserAction("tabs",stale)
+        return !lastStart && !surface.starting
+    }
+    function checkKeyboard() {
+        if (lastStart !== "address") return false
+        lastStart = ""
+        action("startAction_history").forceActiveFocus()
+        return true
+    }
+    function leaveStart() {
+        if (lastStart !== "history") return false
+        lastStart = ""
+        const stale = received.revision
+        isPrivateMode = !isPrivateMode
+        surface.browserAction("google",stale)
+        rows.setProperty(currentTabIndex,"url","https://other.test/")
+        surface.browserAction("newTab",stale)
+        return !lastStart && !surface.visible
+    }
     property int dismissals: 0
     MouseArea { anchors.fill: parent; onClicked: win.dismissals++ }
     TextInput { id: field; focus: true; y: 80; Keys.forwardTo: [surface] }
@@ -148,6 +183,7 @@ Window {
         editor: field
         bridge: win
         allowRecovery: win.available
+        onStartAction: action => win.lastStart = action
         onRecover: tabId => {
             if (tabId === win.currentTab.tabId) win.recovered++
         }
@@ -281,4 +317,19 @@ assert window.editAfterRecovery()
 QTest.keyClick(window, Qt.Key_R, Qt.ControlModifier)
 assert window.property("recovered") == 3
 print("PASS Qt recovery, one host, target replacement, accessible retry, crash reload and overlay exclusion")
+window.startPage()
+app.processEvents()
+assert window.checkStart()
+app.processEvents()
+item = window.action("startAction_address")
+assert item and item.width() == 480 and item.height() >= 44
+interface = QAccessible.queryAccessibleInterface(item)
+assert interface.text(QAccessible.Text.Name) == "Search or enter URL"
+interface.actionInterface().doAction(QAccessibleActionInterface.pressAction())
+assert window.checkKeyboard()
+app.processEvents()
+assert window.property("received").toVariant()["startFocus"] == 6
+QTest.keyClick(window, Qt.Key_Return)
+assert window.leaveStart()
+print("PASS Qt start surface, resize, accessible address, keyboard, private transition and navigation")
 window.close()

@@ -82,3 +82,13 @@ test('typed and untouched previews suppress credentials and authentication callb
     assert.deepEqual(Array.from(logic.startingPoints(entries, entries), r=>r.value), [ordinary.url]);
     assert.deepEqual(Array.from(logic.localResults('atlas',entries,entries,entries,8), r=>r.value), [ordinary.url]);
 });
+
+test('the local start page needs no loading callback and does not enter history', () => {
+    const tab = logic.tabRow(17, 'about:blank', '', true);
+    assert.equal(tab.isNewTab, true);
+    assert.equal(tab.isLoading, false);
+    assert.equal(tab.loadProgress, 0);
+    const history = [page];
+    assert.equal(logic.addHistory(history, tab.url, tab.title, 100), history);
+    assert.equal(logic.tabRow(18, page.url, page.title, true).isLoading, true);
+});
