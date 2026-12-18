@@ -213,7 +213,7 @@ Page {
 
     Loader {
         id: webLoader
-        enabled: !root.localStart
+        enabled: !root.localStart && !matches.panelOpen
         visible: !root.localStart
 
         anchors {
@@ -422,6 +422,7 @@ Page {
         id: toolbar
 
         objectName: "toolbar"
+        enabled: !matches.panelOpen
         visible: !matches.starting
         width: parent.width
         height: Theme.itemSizeMedium

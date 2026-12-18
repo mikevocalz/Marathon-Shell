@@ -49,6 +49,7 @@ function read(file) {
       const manifest = require(path.join(dir,'package.json'));
       assert.equal(manifest.name,scope+'/'+pkg);
       const entry = manifest.exports['./'+members.join('/')];
+      if (name==='@nyc-tron/ui/components/overlays/Sheet') assert.ok(entry.qnx,'QNX sheet required');
       const native = entry.qnx || entry['react-native'];
       return read(path.join(dir,native));
     }
@@ -148,6 +149,11 @@ async function main() {
     const {colors}=dark?tronDarkTheme:tronLightTheme;
     const title=tree.root.findAllByType('Text').find(node=>node.props.accessibilityRole==='header');
     assert.equal(flatten(title.props.style).color,colors.text);
+    const surface=tree.root.findAllByType('View').map(node=>flatten(node.props.style))
+      .find(style=>style.width==='100%' && style.maxHeight==='100%');
+    assert.equal(surface.flexShrink,1,'keep the sheet header visible when scrolling long lists');
+    assert.equal(surface.maxWidth,720);
+    assert.equal(surface.alignSelf,'center');
     assert.equal(flatten(tree.root.findAllByType('View').find(node=>node.props.accessibilityLabel==='Menu').props.style).backgroundColor,colors.surfaceRaised);
     assert.equal(flatten(tree.root.findByType('ScrollView').props.contentContainerStyle).paddingBottom,24);
     const row=tree.root.findAllByType('Pressable').find(node=>node.props.accessibilityLabel==='New tab');

@@ -23,6 +23,7 @@ export function PanelControls({panelJson,revision,dispatch}) {
   }
   if (!panel || typeof panel.title!=='string' || !Array.isArray(panel.rows)) return null;
   return <Sheet open title={panel.title} closeLabel="Close"
+    style={{flexShrink:1,maxHeight:'100%',maxWidth:720,alignSelf:'center'}}
     onOpenChange={open=>{if(!open)dispatch('panelClose')}}>
     <List aria-label={panel.title}>
       {panel.rows.slice(0,32).map((row,index)=><View key={revision+':'+index} style={{flexDirection:'row',alignItems:'center'}}>

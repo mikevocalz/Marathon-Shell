@@ -246,11 +246,15 @@ TestCase {
         mouseClick(findChild(page, "menuButton"));
         tryCompare(surface, "panelActive", true);
         verify(!page.menuPanel.expanded);
+        verify(!findChild(page, "toolbar").enabled);
+        verify(!app.webLayer.enabled);
         compare(surface.width, page.width);
         compare(surface.height, page.height);
         const old = snapshot.revision;
         surface.browserAction("panelClose", old);
         verify(!surface.visible);
+        verify(findChild(page, "toolbar").enabled);
+        verify(app.webLayer.enabled);
         mouseClick(findChild(page, "menuButton"));
         tryCompare(surface, "panelActive", true);
         const index = page.menuRows.findIndex(row => row.action === "newTab");

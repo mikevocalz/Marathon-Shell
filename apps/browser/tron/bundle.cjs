@@ -51,6 +51,8 @@ for (const [pkg, names] of [
     if (pkg==='ui' && !registry.items.some(item=>item.preferred && item.importPath===key))
       throw new Error('Unregistered NYC-Tron component '+key);
     const entry = manifest.exports['./'+subpath];
+    if (subpath==='components/overlays/Sheet' && !entry?.qnx)
+      throw new Error('Use the NYC-Tron UI build with the QNX Sheet export for Marathon.');
     const target = entry?.qnx || entry?.['react-native'];
     if (!target) throw new Error('Missing React Native export '+key);
     subpaths.set(key,path.join(dir,target));
