@@ -21,16 +21,19 @@ export function MatchControls({width,height,matchCount,matchPosition,switchTab,d
     : 'Review ' + matchCount + (matchCount === 1 ? ' match' : ' matches');
   /** @param {'previewMatch'|'acceptMatch'|'cancelMatch'} name @param {string} title @param {number} size */
   function control(name,title,size) {
-    return <IconButton unstyled targetSize={44} aria-label={title} onPress={()=>dispatch(name)}
+    const primary = !active || name === 'acceptMatch';
+    const accessible = name === 'cancelMatch' ? 'Edit search' : name === 'previewMatch' && active
+      ? 'Next match' : active ? (switchTab ? 'Switch to tab' : 'Open page') + ', ' + matchPosition + ' of ' + matchCount : title;
+    return <IconButton unstyled targetSize={44} aria-label={accessible} onPress={()=>dispatch(name)}
       style={({pressed})=>({width:size,height,alignItems:'center',justifyContent:'center',
-        backgroundColor:colors.primary,borderRadius:shape.controlRadius,opacity:pressed?0.7:1})}
-      icon={<Text numberOfLines={1} style={{color:colors.onPrimary,fontWeight:'600',
+        backgroundColor:primary?colors.primary:colors.onPrimary,borderRadius:shape.controlRadius,opacity:pressed?0.7:1})}
+      icon={<Text numberOfLines={1} style={{color:primary?colors.onPrimary:colors.primary,fontWeight:primary?'600':'500',
         fontSize:Math.min(22,Math.max(14,width/20))}}>{title}</Text>}/>;
   }
   const next = active && matchCount > 1;
   return <View style={{width,height,flexDirection:'row',justifyContent:'space-between'}}>
     {active && control('cancelMatch','Edit',side)}
-    {control(active?'acceptMatch':'previewMatch',label,width-(active?side+4:0)-(next?side+4:0))}
+    {control(active?'acceptMatch':'previewMatch',label,width-(active?side+8:0)-(next?side+8:0))}
     {next && control('previewMatch','Next',side)}
   </View>;
 }
