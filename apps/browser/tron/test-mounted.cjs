@@ -94,6 +94,12 @@ async function main() {
       assert.equal(styles.reduce((n,s)=>n+s.width,0)+16,width);
       for (const key of keys) await act(async()=>key.props.onPress());
       assert.deepEqual(emitted.splice(0),[['cancelMatch',revision],['acceptMatch',revision],['previewMatch',revision]]);
+      await act(async()=>globalThis.marathonUpdateBrowser({...model,matchPosition:2,revision:++revision}));
+      const second = tree.root.findAllByType('Pressable')[1];
+      assert.notEqual(second,keys[1], 'press target reused after the result changed');
+      assert.equal(second.props.accessibilityLabel,'Switch to tab, 2 of 3');
+      await act(async()=>second.props.onPress());
+      assert.deepEqual(emitted.splice(0),[['acceptMatch',revision]]);
       await act(async()=>globalThis.marathonUpdateBrowser({...model,matchCount:0,matchPosition:0}));
       assert.equal(tree.root.findAllByType('Pressable').length,0);
     }

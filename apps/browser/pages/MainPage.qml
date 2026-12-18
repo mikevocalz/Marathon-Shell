@@ -49,6 +49,10 @@ Page {
             menuPanel.hide();
             return true;
         }
+        if (matches.reviewing) {
+            matches.browserAction("cancelMatch", matches.revision);
+            return true;
+        }
         if (browser.editingAddress) {
             stopEditing();
             return true;
@@ -319,7 +323,8 @@ Page {
             width: parent.width
             visible: root.browser.editingAddress
             placeholderText: qsTr("Search or enter address")
-            inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+            inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | (root.browser.isPrivateMode ? Qt.ImhSensitiveData : 0)
+            Keys.forwardTo: [matches]
             EnterKey.iconSource: "image://theme/icon-m-enter-accept"
             EnterKey.onClicked: matches.reviewing ? matches.browserAction("acceptMatch", matches.revision) : root.open(text)
         }

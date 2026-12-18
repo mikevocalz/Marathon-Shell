@@ -25,7 +25,8 @@ export function MatchControls({width,height,matchCount,matchPosition,submitKind,
     const accessible = name === 'submitAddress' ? (submitKind === 2 ? 'Go to address' : 'Search the web')
       : !active ? label : name === 'cancelMatch' ? 'Edit search' : name === 'previewMatch' && active
       ? 'Next match' : active ? (switchTab ? 'Switch to tab' : 'Open page') + ', ' + matchPosition + ' of ' + matchCount : title;
-    return <IconButton unstyled targetSize={44} aria-label={accessible} onPress={()=>dispatch(name)}
+    // A gesture that starts on one result must not finish on a different one.
+    return <IconButton key={name+':'+matchPosition+':'+submitKind} unstyled targetSize={44} aria-label={accessible} onPress={()=>dispatch(name)}
       style={({pressed})=>({width:size,height,alignItems:'center',justifyContent:'center',
         backgroundColor:primary?colors.primary:colors.onPrimary,borderRadius:shape.controlRadius,opacity:pressed?0.7:1})}
       icon={<Text numberOfLines={1} style={{color:primary?colors.onPrimary:colors.primary,fontWeight:primary?'600':'500',

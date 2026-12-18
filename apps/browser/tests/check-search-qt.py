@@ -3,10 +3,11 @@ The bridge double records commands and models. It does not render React Native.
 """
 from pathlib import Path
 import sys
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QGuiApplication, QAccessible, QAccessibleActionInterface
+from PySide6.QtCore import QPoint, Qt, QUrl
+from PySide6.QtGui import QGuiApplication, QAccessible, QAccessibleActionInterface, QInputMethodEvent
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQml import QQmlComponent, QQmlEngine
+from PySide6.QtTest import QTest
 
 app = QGuiApplication(sys.argv)
 engine = QQmlEngine()
@@ -17,6 +18,17 @@ import QtQuick
 import "../components"
 Window {
     id: win
+    function action(name) {
+        function find(item) {
+            if (item.objectName === name) return item
+            for (const child of item.children) {
+                const match = find(child)
+                if (match) return match
+            }
+            return null
+        }
+        return find(win.contentItem)
+    }
     width: 360
     height: 160
     visible: true
@@ -41,7 +53,20 @@ Window {
         ListElement { tabId: 1; title: "Home"; url: "https://home.test/" }
         ListElement { tabId: 2; title: "Atlas"; url: "https://atlas.test/" }
     }
-    TextInput { id: field; focus: true }
+    property int dismissals: 0
+    MouseArea { anchors.fill: parent; onClicked: win.dismissals++ }
+    TextInput { id: field; focus: true; y: 80; Keys.forwardTo: [surface] }
+    function prepare() { field.text = "atl"; field.select(3,1) }
+    function rotate() {
+        const before = received.revision
+        surface.width = 320
+        surface.browserAction("acceptMatch",before)
+        return surface.reviewing && !commits && !currentTabIndex && !destination
+    }
+    function value() { return field.text }
+    function restored() {
+        return field.activeFocus && field.text === "atl" && field.cursorPosition === 1 && field.selectedText === "tl"
+    }
     TronMatches {
         id: surface
         width: win.width
@@ -113,18 +138,8 @@ window.start()
 app.processEvents()
 
 
-def action(item, name):
-    if item.objectName() == name:
-        return item
-    for child in item.childItems():
-        match = action(child, name)
-        if match is not None:
-            return match
-    return None
-
-
 def press(name, label):
-    item = action(window.contentItem(), "searchAction_" + name)
+    item = window.action("searchAction_" + name)
     assert isinstance(item, QQuickItem) and item.width() >= 44 and item.height() >= 44
     interface = QAccessible.queryAccessibleInterface(item)
     assert interface.role() == QAccessible.Role.Button
@@ -133,6 +148,29 @@ def press(name, label):
     app.processEvents()
 
 
+# The window filter observes pointer events before Qt delivers them to QML.
+# An underlying dimmer must never close the editor before a queued action.
+QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(80, 28))
+assert window.property("dismissals") == 0, "pointer reached the address dimmer"
+QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(80, 130))
+assert window.property("dismissals") == 1, "outside dismissal blocked"
+window.prepare()
+app.sendEvent(window.focusObject(), QInputMethodEvent("z", []))
+assert window.focusObject().property("inputMethodComposing")
+composing = window.value()
+QTest.keyClick(window, Qt.Key_Down)
+assert window.value() == composing and window.focusObject().property("inputMethodComposing"), "review interrupted text composition"
+app.sendEvent(window.focusObject(), QInputMethodEvent("", []))
+window.prepare()
+QTest.keyClick(window, Qt.Key_Down, Qt.ControlModifier)
+assert window.value() == "atl"
+QTest.keyClick(window, Qt.Key_Up)
+assert window.value() == "https://book.test/", "up should start at the last local match"
+QTest.keyClick(window, Qt.Key_Down)
+assert window.value() == "https://atlas.test/", "wrap to first match"
+assert window.rotate(), "ignore queued acceptance from the previous layout"
+QTest.keyClick(window, Qt.Key_Escape)
+assert window.restored(), "Escape should restore the draft, caret and selection"
 press("review", "Review 2 matches")
 assert window.previewed()
 press("edit", "Edit search")

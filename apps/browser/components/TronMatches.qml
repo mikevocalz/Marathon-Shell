@@ -14,6 +14,9 @@ Item {
     property int revision: 0
     property bool reviewing: false
     property string original: ""
+    readonly property var input: editor._editor ?? editor
+    property int anchor: 0
+    property int caret: 0
     readonly property var appearance: Qt.styleHints
     readonly property bool eligible: !!bridge && browser.editingAddress && editor.activeFocus && width >= 220 && height >= 44
     signal accepted
@@ -21,6 +24,26 @@ Item {
 
     visible: !!host && !!controller && eligible
     enabled: visible
+
+    // Fabric observes pointer events at the window. Keep the same press
+    // from reaching the dismissal layer while the JS action is queued.
+    MouseArea {
+        anchors.fill: parent
+        preventStealing: true
+        Accessible.ignored: true
+    }
+
+    Keys.onPressed: event => {
+        if (event.modifiers !== Qt.NoModifier || input.inputMethodComposing || !semantics.snapshot?.matchCount)
+            return;
+        if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+            event.accepted = true;
+            perform("previewMatch", revision, event.key === Qt.Key_Up ? -1 : 1);
+        } else if (event.key === Qt.Key_Escape && reviewing) {
+            event.accepted = true;
+            browserAction("cancelMatch", revision);
+        }
+    }
 
     SearchAccessibility {
         id: semantics
@@ -35,9 +58,14 @@ Item {
         controller = null;
         if (reviewing) {
             reviewing = false;
-            assign(original);
+            restoreDraft();
         }
         original = "";
+    }
+
+    function restoreDraft() {
+        assign(original);
+        input.select(anchor, caret);
     }
 
     function assign(value) {
@@ -81,7 +109,11 @@ Item {
     }
 
     function browserAction(name, version) {
-        if (!visible || !eligible || !controller || version !== revision)
+        perform(name, version, 1);
+    }
+
+    function perform(name, version, step) {
+        if (!visible || !eligible || !controller || version !== revision || input.inputMethodComposing)
             return;
         if (name === "submitAddress") {
             if (reviewing || !semantics.snapshot?.submitKind || original !== editor.text)
@@ -96,7 +128,11 @@ Item {
         if ((name === "previewMatch" && !semantics.snapshot?.matchCount) || (name === "cancelMatch" && !reviewing))
             return;
         const current = controller;
-        const text = current.dispatch(name);
+        if (!reviewing) {
+            caret = input.cursorPosition;
+            anchor = input.selectionStart === caret ? input.selectionEnd : input.selectionStart;
+        }
+        const text = current.dispatch(name, step);
         if (text === null) {
             reviewing = false;
             reset();
@@ -104,8 +140,12 @@ Item {
             return;
         }
         reviewing = current.snapshot().matchPosition > 0;
-        assign(text);
-        editor.cursorPosition = reviewing ? 0 : text.length;
+        if (reviewing) {
+            assign(text);
+            input.cursorPosition = 0;
+        } else {
+            restoreDraft();
+        }
         sync();
     }
 
@@ -120,6 +160,10 @@ Item {
             refresh();
     }
     onBridgeChanged: reset()
+    onWidthChanged: if (eligible && controller)
+        sync()
+    onHeightChanged: if (eligible && controller)
+        sync()
     Connections {
         target: root.editor
         function onTextChanged() {

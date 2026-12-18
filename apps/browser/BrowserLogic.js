@@ -271,11 +271,11 @@ function matchController(browser, query, original = query) {
         return { matchCount: rows.length, matchPosition: position, switchTab: !!row && row.kind === "tab" };
     }
     // The host destroys the controller on edit, blur or profile change.
-    function dispatch(action) {
+    function dispatch(action, step = 1) {
         if (action === "cancelMatch")
             position = 0;
         else if (action === "previewMatch" && rows.length)
-            position = position % rows.length + 1;
+            position = step < 0 ? (position <= 1 ? rows.length : position - 1) : position % rows.length + 1;
         const row = rows[position - 1];
         if (!row)
             return original;
