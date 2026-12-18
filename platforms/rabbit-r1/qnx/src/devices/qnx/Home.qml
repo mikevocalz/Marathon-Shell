@@ -21,15 +21,6 @@ Window {
     minimumWidth: 340
     minimumHeight: 360
     visible: true
-    function launchAt(x, y) {
-        if (quickOpen || locked || alertShown || page !== "" || showTiles) return
-        const pt = grid.mapFromItem(root.contentItem, x, y)
-        const tile = grid.childAt(pt.x, pt.y)
-        if (tile && tile.modelData && apps.includes(tile.modelData)) {
-            selection = apps.indexOf(tile.modelData)
-            open(tile.modelData)
-        }
-    }
     readonly property bool typingTurn: Fold.rotateForTyping(true, keyboard.visible, width, height)
     property double selectionUntil: -1
     function touchActivity() {
@@ -182,6 +173,11 @@ Window {
         clearNotice.restart()
     }
     property string page: ""
+    property var browserSession: null
+    property var browserDrafts: ({})
+    readonly property bool browserOpen: page === "Browser"
+    readonly property bool keyRepeating: keyboard.repeating
+    function typeAddress(key) { if (keyboard.urlMode) keyboard.press(key) }
     property string browserAddress: ""
     property string browserTitle: ""
     property var openApps: []
@@ -200,7 +196,12 @@ Window {
     readonly property var readout: calculatorView.item ? calculatorView.item.displayItem : null
     property string draft: ""
     function dismiss(name) {
-        if (name === "Browser") { browserAddress = ""; browserTitle = "" }
+        if (name === "Browser") {
+            browserSession = null
+            browserDrafts = ({})
+            browserAddress = ""
+            browserTitle = ""
+        }
         if (name === "Calculator") {
             calc.clear()
             calc.undoStack = []
@@ -441,6 +442,7 @@ Window {
         selectionUntil = -1
         if (name) openApps = [name].concat(openApps.filter(x => x !== name))
         if (page === "Calendar" && eventName) draft = eventName.text
+        if (browserView.item && name !== "Browser") browserView.item.suspend()
         if (page === "Camera" && !exposing) board.releaseCamera()
         preview=0
         if (name === "Camera") { frontCamera = false; cameraReady = board.cameraAvailable() }
@@ -448,6 +450,7 @@ Window {
         page = name
         appGrid = false
         canvas.forceActiveFocus()
+        if (browserView.item) { browserView.item.forceActiveFocus(); browserView.item.resumeInput() }
     }
     function addEvent(title) {
         if (!dataStore || !title.trim())
@@ -496,10 +499,43 @@ Window {
         }
         onActivated: tileLoader.item ? tileLoader.item.activate() : root.open(root.apps[root.selection])
     }
-    Shortcut { sequence: "Esc"; enabled: !root.locked; onActivated: root.editing ? root.saveNote() : root.open("") }
+    Shortcut { sequence: "Esc"; enabled: !root.locked; onActivated: browserView.item ? browserView.item.back() : root.editing ? root.saveNote() : root.open("") }
     Shortcut { sequence: "Ctrl+S"; enabled: !root.locked && root.editing; onActivated: root.saveNote() }
     property bool repaintPhase: false
     Rectangle { anchors.fill: parent; color: root.repaintPhase ? "#06121e" : "#06121f" }
+    FontLoader {
+        id: statusFont
+        source: "../../shell/qml/ui/fonts/Phosphor-Bold.ttf"
+    }
+    Shell.MarathonStatusBarContent {
+        id: statusBar
+        objectName: "marathonStatusBar"
+        z: 101
+        width: parent.width
+        height: 34
+        visible: !root.alertShown &&
+                 ((root.powerState & 15) !== 0 || root.locked || root.quickOpen || (!root.browserOpen && !root.typingTurn))
+        iconFamily: statusFont.name
+        timeString: root.clockSet ? root.timeText : "Set clock"
+        isOnLockScreen: root.locked
+        isLocked: root.locked
+        isPluggedIn: root.cable === 2
+        // The R1 reports millivolts, not a calibrated state of charge.
+        // A link with an IP address has no signal-strength measurement yet.
+        unavailableBatteryLabel: isPluggedIn ? "" : "–"
+        wifiUnavailableLabel: root.wifiState < 2 ? root.wifiLabel : ""
+        isWifiOn: root.wifiState >= 3
+        wifiConnected: root.wifiState === 4
+        TapHandler {
+            enabled: !root.locked && !root.quickOpen && !(root.powerState & 15)
+            onTapped: point => {
+                if (Math.abs(point.position.x - statusBar.width / 2) <= 68)
+                    root.open("Clock")
+                else
+                    root.quickOpen = true
+            }
+        }
+    }
     Item {
         id: canvas
         visible: !root.quickOpen && !root.locked
@@ -507,52 +543,58 @@ Window {
         width: (root.typingTurn ? root.height : root.width) - 32
         height: (root.typingTurn ? root.width : root.height) - 32
         rotation: root.typingTurn ? -90 : 0
-        Row {
-            spacing: 10
-            Action {
-                id: navigationButton
-                visible: !!root.page || root.openApps.length > 0
-                label: root.page ? "Home" : root.showTiles ? "Apps" : "Tiles"
-                primary: !!tileLoader.item && tileLoader.item.appsSelected
-                onClicked: root.toggleHome()
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.page || "Marathon"
-                color: "white"
-                font.pixelSize: root.width < 410 ? 18 : 24
-                font.weight: Font.DemiBold
-            }
+        // Home and tile controls belong to navigation, below the status area.
+        Action {
+            id: navigationButton
+            visible: !root.browserOpen && (!!root.page || root.openApps.length > 0)
+            readonly property bool onGrid: !root.page && !root.showTiles
+            x: onGrid ? (parent.width - width) / 2 : 0
+            y: onGrid ? parent.height - height : 17
+            height: 40
+            z: 1
+            label: root.page ? "Home" : root.showTiles ? "Apps" : "Tiles"
+            primary: !!tileLoader.item && tileLoader.item.appsSelected
+            onClicked: root.toggleHome()
+        }
+        Text {
+            visible: !!root.page && !root.browserOpen
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 17
+            height: 40
+            width: parent.width - 174
+            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: root.page
+            color: "white"
+            font.pixelSize: root.width < 410 ? 17 : 20
+            font.weight: Font.DemiBold
         }
         Action {
-            x: 248; width: 80; label: "Snap"
-            visible: !root.showTiles && root.page !== "Camera" && root.page !== "Gallery"
+            y: 17; width: 78; height: 40
+            anchors.right: parent.right
+            label: "Snap"
+            Accessible.name: "Save screenshot to Gallery"
+            visible: !!root.page && !root.browserOpen && root.page !== "Camera" && root.page !== "Gallery"
             onClicked: root.saveScreen()
         }
         Action {
             id: closeAll
             visible: root.showTiles
             anchors.right: parent.right
-            width: 110; height: 44
+            y: 17; width: 110; height: 40
             label: "Close all"
             useTapHandler: false
             onClicked: root.dismissAll()
             MouseArea { anchors.fill: parent; onClicked: parent.clicked() }
         }
-        Text {
-            visible: !root.showTiles
-            anchors.right: parent.right
-            y: 9
-            color: root.mint
-            font.pixelSize: 17
-            text: root.clockSet ? root.timeText : "Set clock"
-            TapHandler { onTapped: root.open("Clock") }
-        }
         Item {
             id: body
             anchors.fill: parent
-            anchors.topMargin: 55
-            anchors.bottomMargin: (root.error ? 42 : 0) + (keyboard.visible ? keyboard.height + 6 : 0)
+            anchors.topMargin: root.browserOpen ? -16 : grid.visible ? 24 : 60
+            anchors.leftMargin: root.browserOpen ? -16 : 0
+            anchors.rightMargin: root.browserOpen ? -16 : 0
+            anchors.bottomMargin: (grid.visible && navigationButton.visible ? 48 : 0) + (root.error ? 42 : 0) + (keyboard.visible ? keyboard.height + 6 : root.browserOpen ? -16 : 0)
             Grid {
                 id: grid
                 visible: !root.page && !root.showTiles
@@ -586,11 +628,17 @@ Window {
                             anchors.top: icon.bottom
                             anchors.topMargin: 5
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: parent.modelData
+                            text: parent.modelData === "Browser" ? "Shuri Browser" : parent.modelData
                             font.pixelSize: 15
                             color: "white"
                         }
-                        TapHandler { onTapped: root.open(parent.modelData) }
+                        TapHandler {
+                            gesturePolicy: TapHandler.WithinBounds
+                            onTapped: {
+                                root.selection = parent.index
+                                root.open(parent.modelData)
+                            }
+                        }
                     }
                 }
             }
@@ -636,7 +684,7 @@ Window {
                             textFormat: Text.PlainText
                             text: Notes.titleOf(modelData.content) || "Untitled"
                             font.pixelSize: 19
-                            TapHandler { onTapped: root.edit(parent.modelData) }
+                            TapHandler { gesturePolicy: TapHandler.WithinBounds; onTapped: root.edit(parent.modelData) }
                         }
                     }
                     Flickable {
@@ -884,7 +932,7 @@ Window {
                                     required property var modelData
                                     width: 210; height: 199; fillMode:Image.PreserveAspectFit
                                     cache:false; source:modelData.path
-                                    TapHandler { onTapped: root.preview = parent.modelData.id }
+                                    TapHandler { gesturePolicy: TapHandler.WithinBounds; onTapped: root.preview = parent.modelData.id }
                                 }
                             }
                         }
@@ -1083,12 +1131,14 @@ Window {
         }
         Keyboard {
             id: keyboard
-            multiline: target === root.editor
+            multiline: !!target && target === root.editor
+            urlMode: root.browserOpen && !!browserView.item &&
+                     (target === browserView.item.input || target === browserView.item.panel.urlInput)
             width: parent.width
-            height: Math.min(180, Math.floor(parent.height * 0.47))
+            height: Math.min(root.browserOpen ? 248 : 220, Math.floor(parent.height * 0.56))
             anchors.bottom: parent.bottom
             anchors.bottomMargin: root.error ? 42 : 0
-            target: browserView.item && browserView.item.input.activeFocus ? browserView.item.input : root.editor && root.editor.activeFocus && root.editing ? root.editor : root.eventName && root.eventName.activeFocus ? root.eventName : null
+            target: browserView.item && browserView.item.editTarget ? browserView.item.editTarget : root.editor && root.editor.activeFocus && root.editing ? root.editor : root.eventName && root.eventName.activeFocus ? root.eventName : null
         }
         Text {
             anchors.bottom: parent.bottom
@@ -1136,9 +1186,21 @@ Window {
                 width: parent.width
                 height: 474
                 color: "#102336"
+                QuickAction {
+                    x: 352; y: 38; width: 106; height: 42
+                    label: "Snap"
+                    Accessible.name: "Save screenshot to Gallery"
+                    onClicked: {
+                        root.quickOpen = false
+                        Qt.callLater(function() {
+                            if (!root.locked && !root.quickOpen && !root.alertShown && !(root.powerState & 15))
+                                root.saveScreen()
+                        })
+                    }
+                }
                 Column {
-                    x: 22; y: 24; spacing: 18
-                    Text { text: root.clockSet ? root.timeText + "   ·   " + Qt.formatDate(root.now,"ddd, MMM d") : "Quick settings"; color: "white"; font.pixelSize: 24 }
+                    x: 22; y: 42; spacing: 14
+                    Text { width: 314; height: 32; elide: Text.ElideRight; text: root.clockSet ? Qt.formatDate(root.now,"dddd, MMMM d") : "Quick settings"; color: "white"; font.pixelSize: 22 }
                     Row {
                         spacing: 12
                         QuickAction { label: "Lock now"; primary: true; onClicked: root.locked = true }
@@ -1196,14 +1258,6 @@ Window {
         active: root.locked
         sourceComponent: Rectangle {
             color: root.repaintPhase ? "#06121e" : "#06121f"
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: 46
-                text: "Marathon"
-                color: root.mint
-                font.pixelSize: 23
-                font.weight: Font.DemiBold
-            }
             Column {
                 y: 168
                 width: parent.width
@@ -1299,7 +1353,6 @@ Window {
         visible: mode !== 0
     Rectangle { anchors.fill: parent; color: root.repaintPhase ? "#06121e" : "#06121f" }
         Rectangle { anchors.fill: parent; color: "#e606121f" }
-        Text { x: 24; y: 26; text: "Marathon"; color: root.mint; font.pixelSize: 20; font.weight: Font.DemiBold }
         Text {
             x: 24; y: 79; color: "white"; font.pixelSize: 34; font.weight: Font.DemiBold
             text: power.mode === 1 ? "Power" : power.mode === 2 ? (power.off ? "Power off?" : "Restart?")
@@ -1316,20 +1369,25 @@ Window {
         Text {
             x: 24; y: 165; width: 432; wrapMode: Text.Wrap; visible: power.mode !== 1; color: "white"; font.pixelSize: 19
             text: power.mode === 2 ? (board.persistent ? "Marathon data is on internal storage. The original system may start next time." : "Unsaved changes will be lost. The original system may start next time.")
-                : power.mode === 3 ? "Touch to cancel." : power.mode === 5 ? ["Starting","USB clock unavailable","Check USB mode","Controller busy","Waiting for Mac","Connecting","Mac connected","Restart requested"][root.powerState >> 16] || "Waiting for Mac"
+                : power.mode === 3 ? "Wait 3½ seconds. Touching the screen or using a control cancels." : power.mode === 5 ? ["Starting","USB clock unavailable","Check USB mode","Controller busy","Waiting for Mac","Connecting","Mac connected","Restart requested"][root.powerState >> 16] || "Waiting for Mac"
                 : "The device did not complete the request."
         }
         Text {
             x: 24; y: 322; width: 432; wrapMode: Text.Wrap; color: "#b9cce4"; font.pixelSize: 18
             visible: power.mode === 2 || power.mode === 5
-            text: power.mode === 2 ? "Tap the button below to confirm, or tap Cancel."
+            text: power.mode === 2 ? "Tap once below to confirm, then lift your finger and wait."
                 : (root.powerState >> 16) >= 1 && (root.powerState >> 16) <= 3 ? "USB is unavailable. Tap to close."
                 : power.checking ? "This check lasts one minute. Your device will stay on. Tap to close."
                 : "USB restart is enabled for five minutes. Tap to cancel."
         }
         Action { x: 24; y: 259; width: 432; height: 51; visible: power.mode === 2 && !power.off && !board.testing; label: "Allow USB restart for 5 minutes" }
-        Action { x: 24; y: 400; width: 432; height: 78; visible: power.mode === 2; label: power.off ? "Power off" : "Restart"; primary: power.choice === 7 }
+        Action { x: 24; y: 400; width: 432; height: 78; visible: power.mode === 2; label: power.off ? "Confirm power off" : "Confirm restart"; primary: power.choice === 7 }
         Action { x: 24; y: 510; width: 432; height: 74; label: power.mode === 4 ? "Back" : "Cancel"; primary: power.choice === 0 || power.choice === 6 }
+    }
+    Loader {
+        id: journeyRunner
+        active: board.testing && !!board.browserFixture && Qt.application.arguments.includes("--shuri-journeys")
+        source: active ? "browser/Journeys.qml" : ""
     }
     Timer {
         interval: 140; repeat: true
@@ -1345,6 +1403,11 @@ Window {
                     return
                 }
                 const b = browserView.item
+                if (Qt.application.arguments.includes("--shuri-journeys")) {
+                    phase = journeyRunner.item.step(phase,root,b,board,keyboard)
+                    if (phase < 0) { stop(); Qt.exit(0) }
+                    return
+                }
                 if (phase===1) {
                     b.input.forceActiveFocus()
                     if (!root.typingTurn) throw Error("browser keyboard")
@@ -1388,11 +1451,11 @@ Window {
                 }
                 if (phase===3) {
                     if (b.scrollOffset !== 0) throw Error("new page scroll position")
-                    board.drag(root,235,548,235,300)
+                    board.drag(root,235,500,235,252)
                     if (root.page !== "Browser") throw Error("page drag minimized browser")
                     if (!board.webEngine) {
                         if (b.scrollOffset !== 248) throw Error("touch did not scroll " + b.scrollOffset)
-                        board.drag(root,235,300,235,548)
+                        board.drag(root,235,252,235,500)
                         if (b.scrollOffset !== 0) throw Error("touch did not return to top")
                         console.log("PASS lower page drag and reverse")
                     }
@@ -1463,12 +1526,21 @@ Window {
             try {
                 if (!root.dataStore || root.error || navigationButton.visible) throw Error("initial state")
                 if (!root.locked) throw Error("boot lock")
+                if (statusFont.status !== FontLoader.Ready || !statusBar.visible ||
+                    !statusBar.lockGlyph.visible || !statusBar.lockGlyph.text ||
+                    statusBar.clockLabel.visible || !board.checkFrame(root)) throw Error("lock status bar")
                 root.dial(1)
-                root.launchAt(380,185)
+                board.drag(root,380,185,380,185)
                 board.drag(root,240,550,360,520)
                 if (!root.locked || root.page || root.openApps.length) throw Error("lock input leak")
                 board.drag(root,240,560,245,370)
                 if (root.locked) throw Error("unlock swipe")
+                if (!statusBar.visible || statusBar.lockGlyph.visible || !statusBar.clockLabel.visible ||
+                    statusBar.clockLabel.text !== (root.clockSet ? root.timeText : "Set clock") ||
+                    !board.checkFrame(root)) throw Error("Home status bar")
+                board.drag(root, 80, 148, 312, 148)
+                if (root.page || root.openApps.length) throw Error("app launched on drag")
+                console.log("PASS shared Marathon lock and Home status bar")
                 board.drag(root,230,26,215,160)
                 if (!root.quickOpen) throw Error("quick settings")
                 const v = root.volume
@@ -1599,7 +1671,13 @@ Window {
                 root.dial(1)
                 if (editor.cursorPosition !== pos) throw Error("wheel return")
                 const key = keyboard.mapToItem(root.contentItem, 30, 20)
-                if (Math.abs(key.x - 304) > 1 || Math.abs(key.y - 594) > 1) throw Error("keyboard transform")
+                if (Math.abs(key.x - (16 + canvas.height - keyboard.height + 20)) > 1 || Math.abs(key.y - 594) > 1) throw Error("keyboard transform")
+                const space = keyboard.mapToItem(root.contentItem, keyboard.width / 2, keyboard.height - keyboard.keyHeight / 2)
+                board.drag(root,space.x,space.y,space.x-19,space.y+3)
+                if (!editor.text.endsWith("QNX ")) throw Error("bottom row space tap lost")
+                const del = keyboard.mapToItem(root.contentItem, keyboard.width * 0.7, keyboard.height - keyboard.keyHeight / 2)
+                board.drag(root,del.x,del.y,del.x,del.y)
+                if (!editor.text.endsWith("QNX")) throw Error("rotated backspace lost")
                 keyboard.press("Done")
                 if (root.typingTurn || canvas.rotation !== 0 || !root.editing) throw Error("portrait restore")
                 editor.forceActiveFocus()
@@ -1615,6 +1693,12 @@ Window {
                 if (!root.showTiles) throw Error("missing minimized covers")
                 navigationButton.clicked()
                 if (root.showTiles || !grid.visible) throw Error("launcher toggle")
+                const tileButton = navigationButton.mapToItem(root.contentItem,
+                    navigationButton.width / 2, navigationButton.height / 2)
+                board.drag(root,tileButton.x,tileButton.y,tileButton.x+19,tileButton.y)
+                if (!root.showTiles) throw Error("R1 touch missed tile switch")
+                navigationButton.clicked()
+                if (root.showTiles || !grid.visible) throw Error("return from tile switch")
                 wheel.stepped(1)
                 wheel.stepped(1)
                 wheel.activated()
@@ -1714,15 +1798,17 @@ Window {
                 if (tileLoader.item || grid.visible) throw Error("locked tile content")
                 root.locked = false
                 board.checkFrame(root)
-                board.drag(root,95,117,95,117)
-                if (root.page !== "Settings") throw Error("tile reopen")
+                board.drag(root, 95,117, 130,119)
+                if (root.page || tileLoader.item.sheet !== 0) throw Error("tile opened on drag")
+                board.drag(root, 95,117, 114,121)
+                if (root.page !== "Settings") throw Error("tile reopen with thumb movement")
                 board.drag(root,240,635,240,609)
                 if (root.page !== "Settings") throw Error("short touch exited")
                 board.drag(root,240,576,247,513)
                 if (root.page || !root.showTiles) throw Error("edge swipe failed")
                 root.open("Calculator")
                 calc.clear()
-                board.drag(root, 180, 580, 180, 580)
+                board.drag(root, 180, 580, 199, 584)
                 if (root.page !== "Calculator" || calc.newNumber) throw Error("bottom row tap lost")
                 board.drag(root, 180, 580, 182, 516)
                 if (root.page || calc.newNumber) throw Error("bottom row drag mistyped")
@@ -1751,7 +1837,7 @@ Window {
                 if (root.openApps.includes("Camera") || root.page || root.openApps[0] !== "Gallery") throw Error("close tap failed")
                 countdown.toggle(board.monotonic())
                 board.checkFrame(root)
-                board.drag(root,412,37,412,37)
+                board.drag(root,412,51,412,51)
                 if (!countdown.ticking) throw Error("timer lost")
                 countdown.reset()
                 if (root.openApps.length || galleryView.item || cameraView.item || root.dataStore.notes.length !== 1 ||

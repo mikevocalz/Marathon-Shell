@@ -1,4 +1,7 @@
 #include "storage/shell-store.h"
+#include <QStyleHints>
+#include <QPalette>
+#include <QQmlProperty>
 #include <QDir>
 #include <QElapsedTimer>
 #include "camera-client.h"
@@ -179,6 +182,9 @@ public:
         return false;
 #endif
     }
+    Q_INVOKABLE bool canBookmark(const QString &url) const {
+        return PublicState::bookmark(url);
+    }
     Q_INVOKABLE bool webAddress(const QString &s) const {
         return PageReader::allowed(QUrl(s,QUrl::StrictMode));
     }
@@ -327,7 +333,28 @@ int main(int argc, char **argv) {
     engine.load(QUrl("qrc:/devices/qnx/Home.qml"));
     if (engine.rootObjects().isEmpty())
         return 5;
-    new HomeGesture(qobject_cast<QQuickWindow *>(engine.rootObjects().first()));
+    auto *window=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+#ifndef Q_OS_QNX
+    if (test) {
+        const auto fixture=qEnvironmentVariable("SHURI_SIZE");
+        if (fixture=="480x564" || fixture=="564x480" || fixture=="640x480")
+            window->resize(fixture.section('x',0,0).toInt(),fixture.section('x',1,1).toInt());
+        const auto theme=qEnvironmentVariable("SHURI_APPEARANCE");
+        if (theme=="night" || theme=="day") {
+            // The offscreen plugin can ignore a colorScheme request. Exercise
+            // the platform palette fallback as well as the native style hint.
+            QPalette colors=app.palette();
+            colors.setColor(QPalette::Window,theme=="night"?Qt::black:Qt::white);
+            app.setPalette(colors);
+            if (!QQmlProperty(window, QStringLiteral("palette.window"), &engine).write(colors.color(QPalette::Window))) return 6;
+            app.styleHints()->setColorScheme(theme=="night"?Qt::ColorScheme::Dark:Qt::ColorScheme::Light);
+        }
+        if (qEnvironmentVariableIsSet("SHURI_LARGE")) {
+            QFont font=app.font(); font.setPixelSize(25); app.setFont(font);
+        }
+    }
+#endif
+    new HomeGesture(window);
     if (test)
         QTimer::singleShot(15000, &app, [] { QCoreApplication::exit(8); });
 #ifdef Q_OS_QNX

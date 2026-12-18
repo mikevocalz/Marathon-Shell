@@ -17,10 +17,43 @@ static int check(const QString &dir,const QString &phase,Journal *j=nullptr) {
     if(!store.open(dir,j)) return 1;
     Roll photos;
     if(!photos.open(dir,j)) return 2;
-    const QString document=QString::fromUtf8(R"({"version":1,"notes":[{"id":1,"content":"coffee ☕"}],"nextId":2,"events":[{"title":"Dinner","date":"2026-12-17"}],"format":"24h","delayIndex":2})");
+    const QString document=QString::fromUtf8(R"({
+        "version":1,"notes":[{"id":1,"content":"coffee ☕"}],"nextId":2,
+        "events":[{"title":"Dinner","date":"2026-12-17"}],"format":"24h","delayIndex":2,
+        "bookmarks":[{"url":"https://example.org/","title":"Start","timestamp":12}],
+        "browser":{"v":1,"active":1,"tabs":[
+            {"id":2,"title":"","history":[],"index":-1,"scroll":0},
+            {"id":3,"title":"Help","history":["https://example.org/","https://example.org/help"],"index":1,"scroll":127}],
+            "history":[{"title":"Help","url":"https://example.org/help","timestamp":21}],
+            "shortcuts":[{"title":"Start","url":"https://example.org/"}]}
+    })");
     if(phase=="write") {
         if(!store.set("state",document)) return 3;
         if(store.set("state",QStringLiteral("{\"x\":\"")+QString(131072,'a')+"\"}")) return 4;
+        for (const char *record : {
+            R"({"version":1,"wifiPassword":"sample"})",
+            R"({"notes":[{"id":1,"content":"hello","token":"sample"}]})",
+            R"({"alarms":[{"repeat":[{"secret":"sample"}]}]})",
+            R"({"bookmarks":[{"url":"https://user@example.org/"}]})",
+            R"({"bookmarks":[{"url":"https://example.org/?code=sample"}]})",
+            R"({"bookmarks":[{"url":"https://example.org/#access_token=sample"}]})"}) {
+            if (store.set("state",QString::fromUtf8(record)) || store.getString("state")!=document) return 17;
+        }
+        if (!PublicState::bookmark("https://example.org/help")) return 18;
+        for (const auto &entry : {
+            QString(document).replace("\"active\":1", "\"active\":2"),
+            QString(document).replace("\"id\":3", "\"id\":2"),
+            QString(document).replace("\"id\":3", "\"id\":3,\"privateMode\":true"),
+            QString(document).replace("\"index\":1", "\"index\":8"),
+            QString(document).replace("\"scroll\":127", "\"scroll\":-1"),
+            QString(document).replace("\"scroll\":127", "\"draft\":\"unfinished\""),
+            QString(document).replace("example.org/help","example.org/oauth/callback"),
+            QString(document).replace("example.org/help","example.org/help?key=sample"),
+            QString(document).replace("example.org/help","user@example.org/help"),
+            QString(document).replace("\"timestamp\":21","\"private\":true"),
+            QString(document).replace("\"shortcuts\":[", "\"shortcuts\":[{},")}) {
+            if (store.set("state",entry) || store.getString("state")!=document) return 19;
+        }
         QImage frame(480,360,QImage::Format_RGBA8888);
         for(int i=1;i<=4;i++) {
             frame.fill(QColor(i,86,210));

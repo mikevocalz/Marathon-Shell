@@ -162,11 +162,11 @@ public:
 #endif
         child.setProcessEnvironment(environment);
         child.start();
-        QJsonObject location{{"protocol",url.scheme()+":"},{"hostname",url.host()},
-            {"host",url.authority()},{"origin",url.scheme()+"://"+url.authority()},
-            {"pathname",url.path()},{"search",url.hasQuery()?"?"+url.query():QString()},
-            {"hash",url.hasFragment()?"#"+url.fragment():QString()}};
-        send({{"url",url.toString()},{"location",location},{"html",QString::fromUtf8(data)}});
+        QJsonObject location{{"protocol",url.scheme()+":"},{"hostname",url.host(QUrl::FullyEncoded)},
+            {"host",url.authority(QUrl::FullyEncoded)},{"origin",url.scheme()+"://"+url.authority(QUrl::FullyEncoded)},
+            {"pathname",url.path(QUrl::FullyEncoded)},{"search",url.hasQuery()?"?"+url.query(QUrl::FullyEncoded):QString()},
+            {"hash",url.hasFragment()?"#"+url.fragment(QUrl::FullyEncoded):QString()}};
+        send({{"url",url.toString(QUrl::FullyEncoded)},{"location",location},{"html",QString::fromUtf8(data)}});
     }
     void click(int index) {
         if (stage!=Idle || index<0 || index>=24) return;

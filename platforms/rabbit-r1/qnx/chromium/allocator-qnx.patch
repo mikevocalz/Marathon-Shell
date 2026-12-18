@@ -72,3 +72,34 @@ index 386f86ac8..46758e862 100644
  #include <stddef.h>
  #include <stdint.h>
  #include <stdlib.h>
+diff --git a/base/allocator/partition_allocator/src/partition_alloc/starscan/stack/stack.cc b/base/allocator/partition_allocator/src/partition_alloc/starscan/stack/stack.cc
+index ec6ecbb6c..ed913d6ef 100644
+--- a/base/allocator/partition_allocator/src/partition_alloc/starscan/stack/stack.cc
++++ b/base/allocator/partition_allocator/src/partition_alloc/starscan/stack/stack.cc
+@@ -16,6 +16,9 @@
+ #include <windows.h>
+ #else
+ #include <pthread.h>
++#if BUILDFLAG(IS_QNX)
++#include <sys/storage.h>
++#endif
+ #endif
+ 
+ #if defined(LIBC_GLIBC)
+@@ -50,6 +53,16 @@ void* GetStackTop() {
+   return pthread_get_stackaddr_np(pthread_self());
+ }
+ 
++#elif BUILDFLAG(IS_QNX)
++
++void* GetStackTop() {
++  // QNX places its thread-local storage at the high end of each stack.
++  // Use the same exclusive upper bound as the V8 stack walker.
++  auto* tls = __tls();
++  PA_CHECK(tls);
++  return tls + 1;
++}
++
+ #elif BUILDFLAG(IS_POSIX) || BUILDFLAG(IS_FUCHSIA)
+ 
+ void* GetStackTop() {

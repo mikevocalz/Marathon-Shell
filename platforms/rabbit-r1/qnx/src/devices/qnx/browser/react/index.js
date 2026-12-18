@@ -1,54 +1,96 @@
-// The trusted Marathon browser controls run in Hermes. Page code runs in a
-// separate process and never receives these bindings or the shell's MMKV data.
-import React from 'react';
+// The trusted Marathon controls run in Hermes. The web page process never
+// receives this bridge or the shell's MMKV data.
+import React, {useMemo} from 'react';
 import {AppRegistry} from 'react-native/Libraries/ReactNative/AppRegistry';
 import View from 'react-native/Libraries/Components/View/View';
-import Pressable from 'react-native/Libraries/Components/Pressable/Pressable';
+import Image from 'react-native/Libraries/Image/Image';
 import Text from 'react-native/Libraries/Text/Text';
 import Platform from 'react-native/Libraries/Utilities/Platform';
 import {create} from 'zustand';
-import {tronDarkTheme} from 'marathon-tron';
+import {IconButton} from '@nyc-tron/ui/components/IconButton';
+import {TronThemeProvider, useTronTheme} from '@nyc-tron/ui/components/theme/TronThemeProvider';
+import {createTronTheme} from '@nyc-tron/core/theme';
+import {tronDarkTheme, tronLightTheme} from '@nyc-tron/core/presets/tron';
+import {actions, geometry} from './dock';
+import {imageFor} from './dock-art';
 
 if (Platform.OS !== 'marathon') throw new Error('Use the Marathon Metro target');
-const {colors, shape} = tronDarkTheme;
+
+// Both illustrated footers are dark teal. The high-contrast toolbar tokens
+// intentionally stay constant while the surface underneath follows the OS.
+const footer = {
+  colors:{primary:'#60f7df', onPrimary:'#062b31', focus:'#60f7df', text:'#ffffff'},
+  shape:{controlRadius:14},
+};
+const light = createTronTheme(tronLightTheme, footer);
+const dark = createTronTheme(tronDarkTheme, footer);
 const useBrowser = create(() => ({
-  busy: false, back: false, next: false, page: false,
-  saved: false, marked: false, canSave: false,
+  busy:false, back:false, next:false, page:false, tabCount:1,
+  focusIndex:-1, dark:false, width:220, height:44,
 }));
-globalThis.marathonUpdateBrowser = model => useBrowser.setState(model);
-const row = {flexDirection:'row', width:'100%', height:46, gap:6};
-const caption = {color:colors.text, fontSize:16, fontWeight:'600', textAlign:'center'};
-function Control({action, label, enabled = true, width}) {
+globalThis.marathonUpdateBrowser = snapshot => useBrowser.setState(snapshot);
+
+/** @param {{item:DockItem, size:number, ink:string}} props */
+function Glyph({item, size, ink}) {
+  const source = useMemo(() => item.name === 'tabs' ? undefined : imageFor(item.name, ink), [item.name, ink]);
+  if (item.name === 'tabs') {
+    const digits = String(item.count).length;
+    return (
+      <View style={{
+        width:size * (digits > 2 ? 1.48 : 1), height:size, borderWidth:size * 1.5 / 22,
+        borderRadius:size * 6 / 22, borderColor:ink, justifyContent:'center', alignItems:'center',
+      }}>
+        <Text style={{fontSize:size * 12 / 22, fontWeight:'600', color:ink, textAlign:'center'}}
+          numberOfLines={1} maxFontSizeMultiplier={1.15}>{item.count}</Text>
+      </View>
+    );
+  }
+  return <Image accessible={false} resizeMode="contain" source={source} style={{width:size, height:size}} />;
+}
+
+function Dock() {
+  const model = useBrowser();
+  const context = useTronTheme();
+  if (!context) throw new Error('Shuri dock needs a Tron theme');
+  const {colors, shape} = context.theme;
   return (
-    <Pressable
-      accessibilityRole="button" accessibilityLabel={label} disabled={!enabled}
-      onPress={() => globalThis.marathonBrowserAction(action)}
-      style={({pressed}) => ({
-        width, flexGrow:width ? 0 : 1, height:46, alignItems:'center', justifyContent:'center',
-        backgroundColor:pressed ? colors.border : colors.surfaceRaised,
-        borderRadius:shape.controlRadius, borderColor:colors.border, borderWidth:shape.borderWidth,
-        opacity:enabled ? 1 : 0.47,
-      })}>
-      <Text style={caption} numberOfLines={1}>{label}</Text>
-    </Pressable>
+    <View style={{width:model.width, height:model.height, flexDirection:'row'}}>
+      {actions(model).map((item, index) => {
+        const {width,height,scale} = geometry(model.width, model.height, index);
+        const primary = index === 2;
+        const focus = model.focusIndex === index;
+        return (
+          <IconButton key={item.name} aria-label={item.label} unstyled targetSize={44}
+            disabled={!!item.disabled}
+            onPress={() => globalThis.marathonBrowserAction(item.name)}
+            style={({pressed}) => ({
+              width, height, alignItems:'center', justifyContent:'center',
+              borderWidth:focus ? Math.max(2, 2 * scale) : 0,
+              borderColor:colors.focus, borderRadius:shape.controlRadius * scale,
+              opacity:item.disabled ? 0.35 : pressed ? 0.68 : 1,
+            })}
+            icon={
+              <View style={{
+                width:40 * scale, height:40 * scale,
+                backgroundColor:primary ? colors.primary : 'transparent',
+                borderRadius:shape.controlRadius * scale, alignItems:'center', justifyContent:'center',
+              }}>
+                <Glyph item={item} size={22 * scale} ink={primary ? colors.onPrimary : colors.text}/>
+              </View>
+            }
+          />
+        );
+      })}
+    </View>
   );
 }
+
 function MarathonBrowser() {
-  const busy = useBrowser(s => s.busy);
-  const back = useBrowser(s => s.back);
-  const next = useBrowser(s => s.next);
-  const page = useBrowser(s => s.page);
-  const saved = useBrowser(s => s.saved);
-  const marked = useBrowser(s => s.marked);
-  const canSave = useBrowser(s => s.canSave);
+  const night = useBrowser(state => state.dark);
   return (
-    <View style={row}>
-      <Control action="back" label="Back" enabled={!busy && back} width={65} />
-      <Control action="next" label="Next" enabled={!busy && next} width={65} />
-      <Control action="reload" label="Reload" enabled={!busy && page} width={77} />
-      <Control action="save" label={marked ? 'Unsave' : 'Save'} enabled={!busy && canSave} width={88} />
-      <Control action="saved" label={saved && page ? 'Page' : 'Saved'} enabled={!busy} />
-    </View>
+    <TronThemeProvider theme={night ? dark : light} colorScheme={night ? 'dark' : 'light'}>
+      <Dock/>
+    </TronThemeProvider>
   );
 }
 AppRegistry.registerComponent('MarathonBrowser', () => MarathonBrowser);

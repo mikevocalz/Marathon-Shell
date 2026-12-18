@@ -254,13 +254,28 @@ Item {
                     anchors.fill: parent
                     property real startX: 0
                     property real startY: 0
-                    onPressed: mouse => { startX = mouse.x; startY = mouse.y }
+                    property bool tapCandidate: false
+                    function inside(x, y) {
+                        return contains(Qt.point(x, y)) && (y < face.height || x < tile.width - closeTarget.width)
+                    }
+                    onPressed: mouse => {
+                        startX = mouse.x
+                        startY = mouse.y
+                        tapCandidate = inside(mouse.x, mouse.y)
+                    }
+                    onCanceled: tapCandidate = false
+                    onPositionChanged: mouse => {
+                        if (!inside(mouse.x, mouse.y) || Math.abs(mouse.x - startX) > 28 || Math.abs(mouse.y - startY) > 28)
+                            tapCandidate = false
+                    }
                     onReleased: mouse => {
+                        // A canceled panel contact is released outside the window.
+                        const scene = mapToItem(null, mouse.x, mouse.y)
+                        if (scene.x < 0 || scene.y < 0 || scene.x >= deck.shell.width || scene.y >= deck.shell.height) return
                         const dx = mouse.x - startX, dy = mouse.y - startY
                         if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy)*1.3)
                             deck.turn(deck.sheet + (dx < 0 ? 1 : -1))
-                        else if (Math.abs(dx) < 18 && Math.abs(dy) < 18 &&
-                                 (mouse.y < face.height || mouse.x < tile.width-56))
+                        else if (tapCandidate && Math.abs(dx) <= 28 && Math.abs(dy) <= 28 && inside(mouse.x, mouse.y))
                             deck.shell.open(tile.app)
                     }
                 }

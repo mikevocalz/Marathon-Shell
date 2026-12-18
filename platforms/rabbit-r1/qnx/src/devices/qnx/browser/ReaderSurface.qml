@@ -4,6 +4,9 @@ import Marathon.Reader 1.0
 import "Tron.js" as Theme
 Flickable {
     id: reader
+    property color ink: Theme.text
+    property color mutedInk: Theme.textMuted
+    property real fontScale: 1
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     contentWidth: width
@@ -50,7 +53,7 @@ Flickable {
             width: parent.width
             text: reader.article; textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            font.pixelSize: 18; lineHeight: 1.15; color: Theme.text
+            font.pixelSize: 22*reader.fontScale; lineHeight: 1.18; color: reader.ink
         }
         Repeater {
             model: reader.buttons
@@ -67,11 +70,11 @@ Flickable {
             visible: reader.partial
             text: "Some scripts could not run."
             wrapMode: Text.Wrap
-            font.pixelSize: 16; color: Theme.textMuted
+            font.pixelSize: 16; color: reader.mutedInk
         }
         Text {
             visible: reader.links.length > 0
-            text: "Links"; font.pixelSize: 18; font.weight: Font.DemiBold; color: Theme.textMuted
+            text: "Links"; font.pixelSize: 18; font.weight: Font.DemiBold; color: reader.mutedInk
         }
         Repeater {
             model: reader.links
@@ -82,7 +85,7 @@ Flickable {
                 Column {
                     anchors.verticalCenter: parent.verticalCenter; x: 12; width: parent.width-24
                     Text { width: parent.width; text: modelData.label; font.pixelSize: 17; textFormat: Text.PlainText; elide: Text.ElideRight; color: Theme.primary }
-                    Text { width: parent.width; text: modelData.url; font.pixelSize: 13; textFormat: Text.PlainText; elide: Text.ElideRight; color: Theme.textMuted }
+                    Text { width: parent.width; text: modelData.url; font.pixelSize: 13; textFormat: Text.PlainText; elide: Text.ElideRight; color: reader.mutedInk }
                 }
                 MouseArea { anchors.fill: parent; onClicked: reader.follow(parent.modelData.url) }
             }

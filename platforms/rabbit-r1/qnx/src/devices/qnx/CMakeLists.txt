@@ -23,11 +23,24 @@ set(files devices/qnx/storage/rn/createMMKV.mjs devices/qnx/storage/rn/platform.
     shell/qml/keyboard/Layouts/languages/en_US.json
     shell/qml/core/FoldLayout.js apps/clock/ClockLogic.js apps/clock/Cities.js shell/qml/core/Clock.js shell/qml/core/LauncherGrid.js shell/qml/core/OverviewGrid.js
     shell/qml/ui/MLightField.qml shell/qml/ui/MFocusPlate.qml
-    shell/qml/components/WheelNavigation.qml
+    shell/qml/components/WheelNavigation.qml shell/qml/components/MarathonStatusBarContent.qml
+    shell/qml/ui/PhosphorGlyphs.js shell/qml/ui/fonts/Phosphor-Bold.ttf
+    shell/qml/ui/fonts/LICENSE-Phosphor.txt
     apps/calculator/Calculator.qml apps/calendar/CalendarLogic.js apps/notes/NotesStore.js apps/gallery/GalleryModel.js)
 list(APPEND files devices/qnx/browser/Browser.qml devices/qnx/browser/TronButton.qml
     devices/qnx/browser/ReaderSurface.qml devices/qnx/browser/Tron.js devices/qnx/browser/Tron-LICENSE
-    apps/browser/BrowserLogic.js)
+    devices/qnx/browser/BrowserDock.qml devices/qnx/browser/BrowserSheet.qml
+    devices/qnx/browser/AddressBar.qml devices/qnx/browser/StartPage.qml
+    devices/qnx/browser/Session.js apps/browser/BrowserLogic.js)
+if(NOT CMAKE_CROSSCOMPILING)
+    list(APPEND files devices/qnx/browser/Journeys.js devices/qnx/browser/Journeys.qml)
+endif()
+file(GLOB shuri_art CONFIGURE_DEPENDS RELATIVE "${root}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/browser/art/*.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/browser/art/Clock.ttf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/browser/art/Clock-LICENSE.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/browser/glyph/*.svg")
+list(APPEND files ${shuri_art})
 if(R1_WEBENGINE)
     list(APPEND files devices/qnx/browser/WebEngineSurface.qml)
 endif()
@@ -40,6 +53,11 @@ install(TARGETS marathon-screen RUNTIME DESTINATION bin)
 if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
     add_test(NAME ScreenSession COMMAND marathon-screen --self-test)
+    find_program(R1_QML_TEST_RUNNER NAMES qmltestrunner6 qmltestrunner HINTS "${QT6_INSTALL_PREFIX}/bin")
+    if(R1_QML_TEST_RUNNER)
+        add_test(NAME R1Controls COMMAND "${R1_QML_TEST_RUNNER}" -input "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/input")
+        set_tests_properties(R1Controls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    endif()
     set_tests_properties(ScreenSession PROPERTIES TIMEOUT 20
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
         FAIL_REGULAR_EXPRESSION "ReferenceError;TypeError;Binding loop;Unable to assign;failed to load")
@@ -88,7 +106,9 @@ if(NOT CMAKE_CROSSCOMPILING AND (R1_WEBENGINE OR R1_JS_ROOT))
     find_program(r1_python python3 REQUIRED NO_CMAKE_FIND_ROOT_PATH)
     add_test(NAME BrowserSession COMMAND "${r1_python}" "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/check-browser.py"
         "$<TARGET_FILE:marathon-screen>")
-    set_tests_properties(BrowserSession PROPERTIES TIMEOUT 30)
+    add_test(NAME ShuriJourneys COMMAND "${r1_python}" "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/check-browser.py"
+        "$<TARGET_FILE:marathon-screen>" --shuri-journeys)
+    set_tests_properties(BrowserSession ShuriJourneys PROPERTIES TIMEOUT 30)
 endif()
 
 set(R1_MARATHON_SDK "" CACHE PATH "Exported React Native QNX AArch64 SDK and Marathon bundle")

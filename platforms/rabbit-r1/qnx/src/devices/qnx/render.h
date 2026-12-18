@@ -7,7 +7,7 @@ static void runPanel(QQuickWindow *win) {
  if(!b)qFatal("frame mapping failed");
  QTimer *timer=new QTimer(win);
  QObject::connect(timer,&QTimer::timeout,win,[win,b](){
-   static bool pressed=false, tile=false;
+   static bool pressed=false;
    static QPointF pt;
    static int idle=0;
    static unsigned prior=~0u;
@@ -18,12 +18,12 @@ static void runPanel(QQuickWindow *win) {
    }
    unsigned r=READ(b->reader);
    if(r==READ(b->writer) && idle>0){
-     if(!win->property("pageScrolling").toBool()){--idle;return;}
+     if(!win->property("pageScrolling").toBool() && !win->property("keyRepeating").toBool()){--idle;return;}
      // While a page coasts, keep presenting frames without a new touch.
      if(idle==1){--idle;return;}
      idle=0;
    }
-   idle=win->property("pageScrolling").toBool()?1:
+   idle=(win->property("pageScrolling").toBool() || win->property("keyRepeating").toBool())?1:
         r==READ(b->writer)?(win->property("fastClock").toBool()?5:39):2;
    win->setProperty("cable",int(READ(b->cable)));
    win->setProperty("batteryMv",int(READ(b->voltage)));
@@ -31,18 +31,8 @@ static void runPanel(QQuickWindow *win) {
      auto cmd=b->q[r%64];SEND(b->reader,++r);
      if(cmd.kind==1) QMetaObject::invokeMethod(win,"touchActivity");
      if(cmd.kind==3){QMetaObject::invokeMethod(win,"dial",Q_ARG(QVariant,QVariant(cmd.x)));continue;}
-     if(tile) {
-       if(cmd.kind!=1)tile=false;
-       continue;
-     }
-     if(!pressed && cmd.kind==1 && cmd.y>70 && !(state&15) && !win->property("alertShown").toBool()){
-       const auto page=win->property("page").toString();
-       if(page.isEmpty() && !win->property("showTiles").toBool() && !win->property("quickOpen").toBool() && !win->property("locked").toBool()){
-         QMetaObject::invokeMethod(win,"launchAt",Q_ARG(QVariant,QVariant(cmd.x)),Q_ARG(QVariant,QVariant(cmd.y)));
-         tile=true;
-         continue;
-       }
-     }
+     // The launcher uses the same press, move, cancel and release sequence
+     // as every other button. A press alone must never launch an app.
      if(cmd.kind==4 && pressed){
        QMouseEvent cancel(QEvent::MouseMove,QPointF(-100,-100),QPointF(-100,-100),QPointF(-100,-100),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
        QCoreApplication::sendEvent(win,&cancel);pt=QPointF(-100,-100);

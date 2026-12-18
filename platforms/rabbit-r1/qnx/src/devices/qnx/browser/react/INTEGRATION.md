@@ -1,0 +1,24 @@
+# Shuri controls on the Marathon target
+
+The existing Fabric surface owns the five dock controls. Qt owns the web renderer, active address editor, keyboard rotation, browser state, overlays and R1 input. Hermes receives navigation availability, page and busy flags, the tab count, the wheel focus index, dimensions and the system appearance. It sends a single action name back to Qt. The interface carries no URL, browsing history, credential or page script.
+
+## Component choices
+
+The build resolves the native exports from the installed NYC-Tron workspace and verifies the preferred component paths against its registry.
+
+- `@nyc-tron/ui/components/IconButton` supplies each accessible button, disabled state and press handling. The app supplies the reference paths as image children. React Native's existing base64 utility passes them to the framework's cached Qt image provider. The target does not include the optional RNSVG backend needed by `@nyc-tron/icons/native`.
+- `@nyc-tron/ui/components/theme/TronThemeProvider` supplies the resolved theme and native scoped variables. `@nyc-tron/core/theme` and `@nyc-tron/core/presets/tron` provide the validated appearance presets and the app's footer overrides. The existing Marathon platform resolves the OS appearance in the Qt owner. The controls read the provider's semantic colors and shape values. The provider uses the installed Uniwind native ScopedVariables implementation.
+- `AdaptiveDock` lays out workspace panels. Its minimum workspace alone exceeds the R1 dock height. The toolbar uses a single row of five IconButtons. Integer cell boundaries account for any remaining pixel in landscape.
+- `SearchBar` does not expose the native editor's cursor and selection, R1 keyboard or wheel integration. The existing Qt text owner retains them. The Fabric surface spans the dock only. Full-window sheets and dialogs, page progress, empty pages and failures belong to the enclosing Qt surface.
+- The native adapter reuses the current Hermes runtime and resizes the surface on geometry changes. It detaches pointer dispatch when hidden. The target framework has its optional OS accessibility bridge disabled. The QML owner exposes the dock labels to Qt. Hardware screen-reader behavior requires separate testing.
+
+## Reproduce the checks
+
+Use the same React Native QNX and NYC-Tron workspaces as the browser build, with their dependencies and compiled distribution directories in place. Keep the output on the QNX drive.
+
+```sh
+node check-dock.cjs "$RNQNX" "$TRON" "$OUT/shuri-fabric"
+node bundle.cjs "$RNQNX" "$TRON" "$OUT/shuri-fabric"
+```
+
+The first command checks JavaScript types against React Native, Marathon and Tron declarations, tests integer hit areas, then mounts the installed components with React's test renderer and simulated native primitives. The second command builds Metro's Marathon target and compiles the Hermes bytecode. The QNX SDK step in the [browser build](../README.md) separately compiles the C++ adapter. Include the generated license notices in the image alongside the framework notices.

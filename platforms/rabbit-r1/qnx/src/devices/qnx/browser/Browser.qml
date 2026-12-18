@@ -1,251 +1,350 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import "../../../apps/browser/BrowserLogic.js" as BrowserLogic
+import "Session.js" as Session
 import "Tron.js" as Theme
 
 Rectangle {
     id: browser
     required property var shell
-    color: Theme.surfaceSunken
-    radius: Theme.cardRadius
-    property alias input: address
-    readonly property Item documentView: surface.visible && !board.webEngine ? surface.item : null
-    readonly property bool scrolling: savedView ? list.moving :
-        !!surface.item && !board.webEngine && surface.item.moving
-    readonly property real scrollOffset: surface.item
-        ? (board.webEngine ? surface.item.scrollPosition.y : surface.item.contentY) : 0
-    property string message: ""
-    property bool busy: false
-    property bool savedView: true
-    property var history: []
-    property int current: -1
-    property int going: -1
-    property int choice: -1
-    readonly property string location: current >= 0 ? history[current] : ""
-    readonly property var bookmarks: shell.dataStore && Array.isArray(shell.dataStore.bookmarks)
-        ? shell.dataStore.bookmarks.filter(b => b && typeof b.title === "string" &&
-            typeof b.url === "string" && board.webAddress(b.url)).slice(0,24) : []
-    readonly property bool marked: BrowserLogic.isBookmarked(bookmarks,location)
+    readonly property bool dark: board.testing ? shell.palette.window.hslLightness < 0.5 :
+        Qt.styleHints.colorScheme === Qt.ColorScheme.Dark ||
+        (Qt.styleHints.colorScheme !== Qt.ColorScheme.Light && shell.palette.window.hslLightness < 0.5)
+    readonly property color ink: dark ? Theme.text : "#142f32"
+    readonly property color muted: dark ? "#b1c6ce" : "#425960"
+    readonly property color paper: dark ? "#0c1e29" : "#f5f8f6"
+    readonly property color aqua: "#60f7df"
+    readonly property color edge: dark ? "#36515c" : "#ccd9d6"
+    readonly property color actionInk: dark ? aqua : "#066455"
+    readonly property real textScale: Math.max(1,Math.min(1.6,Qt.application.font.pixelSize / 16))
+    readonly property int pad: Math.max(12,Math.round(width/24))
+    readonly property bool editing: address.activeFocus
+    readonly property var editTarget: editing ? address : sheet.editor
     readonly property string engine: board.webEngine ? "WebEngine" : board.pageJs ? "QuickJS" : "Reader"
+    readonly property var tab: Session.current(session)
+    readonly property string location: tab.url
+    readonly property var history: tab.history
+    readonly property int current: tab.index
+    readonly property var bookmarks: session.bookmarks
+    readonly property bool marked: bookmarks.some(b => b.url === location)
+    readonly property bool pageMode: !!location || busy || !!message
+    readonly property bool showDock: !editing && !overlay
+    readonly property Item documentView: page.visible && !overlay && !editing && !board.webEngine ? page.item : null
+    readonly property bool scrolling: !!documentView && documentView.moving
+    readonly property real scrollOffset: !page.item ? 0 : board.webEngine ? page.item.scrollPosition.y : page.item.contentY
+    property alias input: addressBar.field
+    property alias panel: sheet
+    property var session: shell.browserSession || Session.restore(shell.dataStore)
+    property string overlay: ""
+    property string message: ""
+    property string notification: ""
+    property bool busy: false
+    property bool changed: false
+    property bool assigning: false
+    property bool restoring: false
+    property string requested: ""
+    property int going: -1
+    property int focusIndex: -1
+    property real restoreY: 0
+    property bool initialized: false
+    property bool saved: true
+    color: pageMode ? (dark ? Theme.background : paper) : "#061a20"
+    clip: true
+
+    function notice(text) { notification = text; noticeTimer.restart() }
+    Timer { id: noticeTimer; interval: 2300; onTriggered: browser.notification = "" }
+    function apply(next, durable) {
+        if (next === session) return false
+        const delta = Session.persist(next,shell.dataStore)
+        saved = !!delta && shell.commit(delta)
+        if (!saved) {
+            notice("Couldn’t save this change on the device.")
+            if (durable) return false
+        }
+        session = next
+        shell.browserSession = session
+        return true
+    }
+    function setAddress(text) {
+        assigning = true
+        address.text = text
+        address.cursorPosition = text.length
+        assigning = false
+        changed = false
+    }
+    function rememberDraft() {
+        const drafts = shell.browserDrafts
+        if (changed || editing || (busy && !restoring) || message)
+            drafts[tab.id] = {text:address.text, start:address.selectionStart, end:address.selectionEnd,
+                cursor:address.cursorPosition, focused:editing}
+        else delete drafts[tab.id]
+    }
+    function resumeInput() {
+        const draft = shell.browserDrafts[tab.id]
+        if (!draft) return
+        setAddress(draft.text)
+        changed = true
+        if (draft.focused) address.forceActiveFocus()
+        if (draft.start !== draft.end)
+            address.select(draft.cursor === draft.start ? draft.end : draft.start, draft.cursor)
+        else address.cursorPosition = draft.cursor
+    }
+    function snapshot() {
+        rememberDraft()
+        if (location && !busy && !message && page.item)
+            apply(Session.setScroll(session,scrollOffset))
+        shell.browserSession = session
+    }
+    function cancel() {
+        busy = false
+        if (page.item) page.item.stop()
+        going = -1
+        restoring = false
+    }
+    function suspend() {
+        snapshot()
+        cancel()
+    }
+    function labelTile() {
+        const publicPage = !tab.privateMode && location && Session.safe(location)
+        shell.browserTitle = tab.privateMode ? "Private tab" : publicPage ? tab.title : "Shuri Browser"
+        shell.browserAddress = publicPage ? Session.origin(location) : ""
+    }
+    function activate() {
+        focusIndex = -1
+        overlay = ""
+        message = ""
+        requested = ""
+        address.focus = false
+        setAddress(location)
+        labelTile()
+        if (location) visit(location,current,true)
+        else page.active = false
+        if (initialized) resumeInput()
+    }
+    function tabAction(what,index) {
+        if (what === "switch" && index === session.active) { overlay = ""; return }
+        if ((what === "new" || what === "private" || what === "undo") && session.tabs.length >= Session.maxTabs()) {
+            notice("Close a tab to open another.")
+            return
+        }
+        snapshot()
+        const old = tab.id
+        const next = what === "switch" ? Session.switchTab(session,index)
+            : what === "close" ? Session.closeTab(session,index)
+            : what === "undo" ? Session.undoClose(session)
+            : what === "home" ? Session.home(session) : Session.newTab(session,what === "private")
+        if (next === session) return
+        if (what === "close") delete shell.browserDrafts[session.tabs[index].id]
+        if (what === "home") delete shell.browserDrafts[old]
+        const refresh = old !== Session.current(next).id || what === "home"
+        if (refresh) { cancel(); page.active = false }
+        apply(next)
+        if (refresh) activate()
+        if (what === "close") openPanel("tabs")
+    }
     function enter() {
-        const result = BrowserLogic.resolveInput(address.text, "https://html.duckduckgo.com/html/?q=")
-        if (!result.url) { message = result.error || "Enter a website or search"; return }
+        const result = Session.resolve(address.text)
+        if (!result.url || !board.webAddress(result.url)) {
+            notice(result.error || "Enter an HTTP or HTTPS address.")
+            return
+        }
         visit(result.url)
     }
-    function visit(url, index) {
-        if (!board.webAddress(url)) { message = "Enter an HTTP or HTTPS address"; return }
+    function visit(url,index,restore) {
+        if (!board.webAddress(url)) { notice("Enter an HTTP or HTTPS address."); return }
         address.focus = false
-        if (!surface.item) { message = "Page renderer unavailable"; return }
-        if (busy) surface.item.stop()
+        focusIndex = -1
+        overlay = ""
+        cancel()
         going = index === undefined ? -1 : index
+        restoring = !!restore
+        restoreY = restoring ? tab.scroll : 0
+        if (!restoring) delete shell.browserDrafts[tab.id]
+        requested = url
         message = ""
+        setAddress(url)
+        page.active = true
+        if (!page.item) { rejected("Page renderer unavailable."); return }
         busy = true
-        choice = -1
-        address.text = url
-        savedView = false
-        surface.item.navigate(url)
+        page.item.navigate(url)
     }
     function arrived(url,title) {
         if (!board.webAddress(url)) { rejected("This address is unavailable."); return }
-        if (going >= 0) {
-            current = going
-            const copy = history.slice()
-            copy[current] = url
-            history = copy
-        } else if (location !== url) {
-            history = history.slice(0,current+1).concat([url]).slice(-24)
-            current = history.length-1
-        }
+        const record = busy && !restoring && going !== current
+        const y = restoreY
+        apply(Session.arrive(session,url,title,going,Date.now(),record || (busy && !restoring && going < 0)))
         going = -1
-        busy = false
         message = ""
-        address.text = url
-        shell.browserAddress = url
-        shell.browserTitle = (title || BrowserLogic.displayHost(url)).slice(0,96)
+        busy = false
+        restoring = false
+        restoreY = 0
+        if (!changed && !editing) setAddress(url)
+        labelTile()
+        if (y > 0) Qt.callLater(function() {
+            if (page.item && browser.location === url && !browser.busy)
+                page.item.step(y/68)
+        })
     }
     function rejected(reason) {
         busy = false
-        going = -1
-        message = reason
+        restoring = false
+        message = reason || "Page unavailable. Check your connection."
     }
     function toggleSave() {
-        if (!location) return
-        if (!marked && bookmarks.length >= 24) { message = "Remove a bookmark to make room."; return }
-        const entries = marked ? BrowserLogic.removeBookmark(bookmarks,location) :
-            BrowserLogic.addBookmark(bookmarks,location,shell.browserTitle,Date.now())
-        if (!shell.commit({bookmarks:entries})) message = "Could not update bookmarks"
+        if (!location || tab.privateMode) return
+        if (!marked && !Session.safe(location)) { notice("This link contains private data and can’t be saved."); return }
+        if (!apply(Session.toggleBookmark(session),true)) { if (saved) notice("Remove a bookmark to make room.") }
+        else notice(marked ? "Bookmark saved" : "Bookmark removed")
+    }
+    function openPanel(name) {
+        address.focus = false
+        focusIndex = -1
+        overlay = name
+        sheet.reset()
+    }
+    function back() {
+        if (editTarget) { editTarget.focus = false; return }
+        if (overlay) { sheet.back(); return }
+        if (busy || message) { cancel(); message = ""; activate(); return }
+        if (current > 0) { visit(history[current-1],current-1); return }
+        shell.goHome()
+    }
+    function run(action) {
+        focusIndex = -1
+        if (action === "back") back()
+        else if (action === "next" && current+1 < history.length) visit(history[current+1],current+1)
+        else if (action === "stop") { const pending=going; cancel(); going=pending; rejected("Loading stopped.") }
+        else if (action === "reload") {
+            if (message && requested) visit(requested,going)
+            else if (location) visit(location,current)
+        } else if (action === "new" || action === "private" || action === "home" || action === "undo") tabAction(action)
+        else if (action === "save") toggleSave()
+        else if (action === "address") address.forceActiveFocus()
+        else openPanel(action)
     }
     function wheel(step) {
-        if (!savedView && surface.item) surface.item.step(step)
-        else if (bookmarks.length) {
-            choice = Math.max(0,Math.min(bookmarks.length-1,choice+step))
-            list.positionViewAtIndex(choice,ListView.Contain)
-        }
+        if (overlay) { sheet.wheel(step); return }
+        if (pageMode && !message && !busy && page.item && focusIndex < 0) { page.item.step(step); return }
+        const n = pageMode ? 6 : 6 + session.shortcuts.length + (session.shortcuts.length < Session.maxShortcuts() ? 1 : 0)
+        focusIndex = focusIndex < 0 ? (step > 0 ? 0 : n-1) : (focusIndex+step+n)%n
     }
     function select() {
-        if (address.activeFocus) enter()
-        else if (savedView && choice >= 0 && choice < bookmarks.length) visit(bookmarks[choice].url)
-        else shell.goHome()
+        if (editing) { enter(); return }
+        if (overlay) { sheet.choose(); return }
+        if (focusIndex < 0) { if (pageMode) openPanel("more"); else address.forceActiveFocus(); return }
+        if (focusIndex < 5) run(dock.actions[focusIndex])
+        else if (focusIndex === 5) address.forceActiveFocus()
+        else if (focusIndex === session.shortcuts.length+6) sheet.editShortcut(-1)
+        else visit(session.shortcuts[focusIndex-6].url)
     }
-    Component.onCompleted: if (shell.browserAddress) visit(shell.browserAddress)
+    Component.onCompleted: {
+        session = shell.browserSession || Session.restore(shell.dataStore)
+        activate()
+        initialized = true
+    }
+    Keys.onEscapePressed: back()
+    Keys.onBackPressed: back()
+    StartPage {
+        id: home
+        anchors.fill: parent
+        visible: !browser.pageMode && !browser.editing
+        owner: browser
+        controlTop: addressBar.y
+    }
+    Loader {
+        id: page
+        x: 0; y: 76; width: parent.width; height: Math.max(1,dock.y - y)
+        active: false
+        visible: browser.pageMode && !browser.editing && !browser.message && !browser.busy
+        source: board.webEngine ? "WebEngineSurface.qml" : "ReaderSurface.qml"
+    }
+    Binding { target: !board.webEngine ? page.item : null; property: "ink"; value: browser.ink; when: !board.webEngine && !!page.item }
+    Binding { target: !board.webEngine ? page.item : null; property: "mutedInk"; value: browser.muted; when: !board.webEngine && !!page.item }
+    Binding { target: !board.webEngine ? page.item : null; property: "fontScale"; value: browser.textScale; when: !board.webEngine && !!page.item }
+    Connections {
+        target: page.item
+        ignoreUnknownSignals: true
+        function onNavigationStarted(address) {
+            if (!browser.busy) { browser.going = -1; browser.restoring = false; browser.busy = true; browser.message = "" }
+            browser.requested = address
+        }
+        function onLoaded(address,title) { browser.arrived(address,title) }
+        function onFailed(message) { if (browser.busy || !board.webEngine) browser.rejected(message) }
+        function onFollow(address) { browser.visit(address) }
+    }
+    Rectangle {
+        visible: browser.editing
+        anchors.fill: parent; color: browser.paper
+    }
+    AddressBar {
+        id: addressBar
+        owner: browser
+        x: browser.pad
+        width: parent.width-2*x
+        height: browser.editing ? 79 : browser.pageMode ? 62 : 88
+        y: browser.editing ? 14 : browser.pageMode ? 7 : dock.y-height-8
+    }
+    readonly property alias address: addressBar.field
     Row {
-        id: bar
-        x: 8; y: 8; width: parent.width-16; height: 50; spacing: 8
-        Rectangle {
-            width: parent.width - go.width - 8; height: parent.height
-            radius: Theme.controlRadius; color: Theme.surfaceRaised
-            border.color: address.activeFocus ? Theme.focus : Theme.border
-            border.width: address.activeFocus ? 2 : Theme.borderWidth
-            Text {
-                x: 12; anchors.verticalCenter: parent.verticalCenter
-                color: Theme.textMuted; text: "Search or enter address"; font.pixelSize: 17
-                visible: !address.text && !address.activeFocus
+        visible: browser.editing
+        x: browser.pad; y: addressBar.y+addressBar.height+12; spacing: 6
+        Repeater {
+            model: ["https://","www.",".com",".org",".net","-","@"]
+            TronButton {
+                required property string modelData
+                width: (browser.width-2*browser.pad-36) * (modelData === "https://" ? 0.2 : modelData.length === 1 ? 0.1 : 0.15)
+                height: 64
+                label: modelData
+                onClicked: browser.shell.typeAddress(modelData)
             }
-            TextInput {
-                id: address
-                anchors.fill: parent; anchors.margins: 10
-                verticalAlignment: TextInput.AlignVCenter; clip: true
-                color: Theme.text; font.pixelSize: 17
-                selectionColor: Theme.primary; selectedTextColor: Theme.onPrimary
-                selectByMouse: true; maximumLength: 2048
-                inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
-                Accessible.name: "Search or enter address"
-                onAccepted: browser.enter()
-                onActiveFocusChanged: if (activeFocus) selectAll()
+        }
+    }
+    Column {
+        visible: !browser.editing && (!!browser.message || browser.busy)
+        width: parent.width-64; x: 32; y: Math.max(90,(dock.y-height+76)/2); spacing: 18
+        Text {
+            width: parent.width
+            text: browser.busy ? "Loading…" : browser.message
+            textFormat: Text.PlainText; color: browser.ink; font.pixelSize: 25*browser.textScale
+            wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
+            Accessible.role: Accessible.StaticText
+        }
+        Rectangle {
+            width: parent.width; height: 5; color: browser.edge; visible: browser.busy
+            Accessible.role: Accessible.ProgressBar
+            Accessible.name: "Loading page"
+            Rectangle {
+                width: parent.width/3; height: parent.height; color: browser.actionInk
+                anchors.horizontalCenter: parent.horizontalCenter
             }
         }
         TronButton {
-            id: go
-            width: 78; height: 50; primary: true; label: browser.busy ? "Stop" : "Go"
-            onClicked: {
-                if (browser.busy) { surface.item.stop(); browser.rejected("Loading stopped") }
-                else browser.enter()
-            }
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 204; height: 76; primary: true
+            label: browser.busy ? "Stop" : "Try again"
+            onClicked: browser.run(browser.busy ? "stop" : "reload")
         }
     }
-    Item {
-        id: tools
-        x: 8; y: bar.y + bar.height+8; width: parent.width-16; height: 46
-        readonly property var model: ({
-            busy: browser.busy, back: browser.current>0, next: browser.current+1<browser.history.length,
-            page: !!browser.location, saved: browser.savedView, marked: browser.marked,
-            canSave: !!browser.location && !browser.message
-        })
-        function run(action) {
-            if (model.busy) return
-            if (action === "back" && model.back) browser.visit(browser.history[browser.current-1],browser.current-1)
-            if (action === "next" && model.next) browser.visit(browser.history[browser.current+1],browser.current+1)
-            if (action === "reload" && model.page) browser.visit(browser.location,browser.current)
-            if (action === "save" && model.canSave) browser.toggleSave()
-            if (action === "saved") {
-                address.focus=false
-                browser.message=""
-                browser.savedView = !browser.location || !browser.savedView
-            }
-        }
-        Item {
-            id: fabric
-            anchors.fill: parent
-            visible: board.fabricBrowser
-            property bool mounted: false
-            property bool error: false
-            function browserAction(action) { if (visible && mounted) tools.run(action) }
-            function start() {
-                if (!board.fabricBrowser || mounted) return
-                mounted=board.mountControls(fabric)
-                error=!mounted || !board.updateControls(tools.model)
-            }
-            Component.onCompleted: if (board.fabricBrowser) Qt.callLater(start)
-            Component.onDestruction: if (mounted) board.releaseControls()
-            Connections {
-                target: tools
-                function onModelChanged() {
-                    if (fabric.mounted) fabric.error=!board.updateControls(tools.model)
-                }
-            }
-            Text {
-                visible: fabric.error
-                anchors.centerIn: parent
-                color: Theme.danger; font.pixelSize: 16
-                text: "Browser controls unavailable"
-            }
-        }
-        Row {
-            anchors.fill: parent; spacing: 6
-            visible: !board.fabricBrowser
-            TronButton { width: 65; label: "Back"; enabled: !tools.model.busy && tools.model.back; onClicked: tools.run("back") }
-            TronButton { width: 65; label: "Next"; enabled: !tools.model.busy && tools.model.next; onClicked: tools.run("next") }
-            TronButton { width: 77; label: "Reload"; enabled: !tools.model.busy && tools.model.page; onClicked: tools.run("reload") }
-            TronButton { width: 88; label: tools.model.marked ? "Unsave" : "Save"; enabled: !tools.model.busy && tools.model.canSave; onClicked: tools.run("save") }
-            TronButton { width: parent.width-319; label: tools.model.saved && tools.model.page ? "Page" : "Saved"; enabled: !tools.model.busy; onClicked: tools.run("saved") }
-        }
+    BrowserDock {
+        id: dock
+        owner: browser
+        x: browser.pad
+        y: parent.height-height-17
+        width: parent.width-2*x; height: 88
+        visible: browser.showDock
     }
-    Text {
-        id: status
-        x: 12; width: parent.width-24; y: tools.y+tools.height+12
-        textFormat: Text.PlainText; elide: Text.ElideRight
-        text: browser.busy ? "Loading…" : browser.savedView ? "Bookmarks" :
-            (browser.location.startsWith("http:") ? "Not secure    " : "") + BrowserLogic.displayHost(browser.location)
-        rightPadding: 96; color: browser.location.startsWith("http:") && !browser.savedView ? Theme.danger : Theme.text
-        font.pixelSize: 19; font.weight: Font.DemiBold
-    }
-    Text { anchors.right: parent.right; anchors.rightMargin: 12; y: status.y+2; text: browser.engine; color: Theme.accent; font.pixelSize: 15 }
-    Item {
-        anchors.fill: parent; anchors.topMargin: status.y + status.height + 8
-        anchors.bottomMargin: 6; anchors.leftMargin: 4; anchors.rightMargin: 4
-        clip: true
-        Loader {
-            id: surface
-            anchors.fill: parent
-            source: board.webEngine ? "WebEngineSurface.qml" : "ReaderSurface.qml"
-            visible: !browser.savedView && !browser.message && !browser.busy
-        }
-        Connections {
-            target: surface.item
-            function onLoaded(address,title) { browser.arrived(address,title) }
-            function onFailed(message) { browser.rejected(message) }
-            function onFollow(address) { browser.visit(address) }
-        }
-        ListView {
-            id: list
-            anchors.fill: parent; spacing: 6
-            visible: browser.savedView && !browser.message && browser.bookmarks.length>0
-            model: browser.bookmarks
-            delegate: Rectangle {
-                required property var modelData
-                required property int index
-                width: list.width; height: 68; radius: Theme.controlRadius
-                color: Theme.surfaceRaised; border.color: browser.choice === index ? Theme.focus : "transparent"
-                Column {
-                    x: 12; width: parent.width-76; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                    Text { width: parent.width; textFormat: Text.PlainText; elide: Text.ElideRight; text: modelData.title; color: Theme.text; font.pixelSize: 17 }
-                    Text { width: parent.width; textFormat: Text.PlainText; elide: Text.ElideRight; text: BrowserLogic.displayHost(modelData.url); color: Theme.textMuted; font.pixelSize: 15 }
-                }
-                MouseArea { anchors.fill: parent; anchors.rightMargin: 58; onClicked: browser.visit(parent.modelData.url) }
-                TronButton {
-                    width: 50; anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
-                    label: "×"; Accessible.name: "Remove bookmark"
-                    onClicked: browser.shell.commit({bookmarks:BrowserLogic.removeBookmark(browser.bookmarks,parent.modelData.url)})
-                }
-            }
-        }
-        Column {
-            anchors.centerIn: parent
-            width: parent.width-40; spacing: 12
-            visible: !!browser.message || (browser.savedView && !browser.bookmarks.length)
-            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 60; height: 60; sourceSize: Qt.size(64,64); source: "../../../apps/browser/assets/icon.svg" }
-            Text {
-                width: parent.width; horizontalAlignment: Text.AlignHCenter; textFormat: Text.PlainText; wrapMode: Text.Wrap
-                color: browser.message ? Theme.danger : Theme.text; font.pixelSize: 19
-                text: browser.message || "No bookmarks yet"
-            }
-            Text {
-                width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                color: Theme.textMuted; font.pixelSize: 16
-                visible: !browser.message
-                text: board.webEngine ? "Open a page and tap Save to keep it here." :
-                    board.pageJs ? "Open a website or search. Some sites need a full browser." : "Reader opens text and links only."
-            }
+    BrowserSheet { id: sheet; anchors.fill: parent; owner: browser }
+    Rectangle {
+        visible: !!browser.notification
+        color: "#112d36"; radius: 18
+        width: Math.min(browser.width-28,info.implicitWidth+36); height: info.height+24
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.max(4,browser.height-height-12)
+        Text {
+            id: info; anchors.centerIn: parent; width: parent.width-36
+            text: browser.notification; color: "#f5ffff"; font.pixelSize: 19
+            wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
         }
     }
 }

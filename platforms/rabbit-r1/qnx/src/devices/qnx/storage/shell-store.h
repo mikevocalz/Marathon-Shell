@@ -1,5 +1,6 @@
 #pragma once
 #include "journal.h"
+#include "public-state.h"
 #include "MMKV.h"
 #include <QObject>
 #include <QDir>
@@ -37,7 +38,7 @@ public:
         if(journal) {
             const auto &v=journal->restored[0];
             if(v.isEmpty()) db->removeValueForKey("state");
-            else if(!QJsonDocument::fromJson(v).isObject() || !db->set(v.toStdString(),"state")) return false;
+            else if(!PublicState::allowed(v) || !db->set(v.toStdString(),"state")) return false;
             db->sync();
         }
         return true;
@@ -52,7 +53,7 @@ public:
     Q_INVOKABLE bool set(const QString &key,const QString &value) {
         if (!db || key!="state") return false;
         const auto bytes=value.toUtf8();
-        if (bytes.size()>limit || !QJsonDocument::fromJson(bytes).isObject()) return false;
+        if (bytes.size()>limit || !PublicState::allowed(bytes)) return false;
         if(journal && !journal->healthy()) return false;
         const auto previous=journal?getString(key):QString();
         if (!db->set(bytes.toStdString(),"state")) return false;

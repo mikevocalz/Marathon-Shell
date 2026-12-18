@@ -13,7 +13,7 @@ Rectangle {
     activeFocusOnTab: visible && enabled
     Accessible.role: Accessible.Button
     Accessible.name: label
-    Accessible.onPressAction: clicked()
+    Accessible.onPressAction: if (enabled && visible) clicked()
     Keys.onSpacePressed: clicked()
     Keys.onReturnPressed: clicked()
     Text {
@@ -25,5 +25,10 @@ Rectangle {
         font.weight: Font.DemiBold
     }
     property bool useTapHandler: true
-    TapHandler { id: tap; enabled: button.useTapHandler; onTapped: button.clicked() }
+    TapHandler {
+        id: tap
+        enabled: button.useTapHandler
+        gesturePolicy: TapHandler.WithinBounds
+        onTapped: button.clicked()
+    }
 }

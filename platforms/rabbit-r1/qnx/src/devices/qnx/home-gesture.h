@@ -21,6 +21,20 @@ class HomeGesture final : public QObject {
             && !(window->property("powerState").toInt() & 15)
             && !window->property("alertShown").toBool();
     }
+    bool liveKey = false;
+    void cancelKey() {
+        if (!liveKey) return;
+        liveKey = false;
+        replay = true;
+        const QPointF outside(-100,-100);
+        for (auto type : {QEvent::MouseMove, QEvent::MouseButtonRelease}) {
+            QMouseEvent e(type, outside, outside, outside,
+                          type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseMove ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &e);
+        }
+        replay = false;
+    }
     void tap() {
         replay = true;
         for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
@@ -41,6 +55,7 @@ public:
         auto *mouse = static_cast<QMouseEvent *>(event);
         const auto pos = mouse->position();
         if (type == QEvent::MouseButtonPress) {
+            cancelKey();
             pending = swiped = panning = false;
             document.clear();
             page = window->property("page").toString();
@@ -50,7 +65,9 @@ public:
             top = (landscape ? pos.x() : pos.y()) <= 70;
             // Let the document receive drags up to the Home indicator.
             // Keep the larger swipe area over Calculator's bottom keys.
-            const qreal bottom = page == "Browser" && !landscape ? 24 : 96;
+            // The rotated keyboard ends 16 px from the edge. Its keys need
+            // the original press immediately for hold-to-delete and cancellation.
+            const qreal bottom = !landscape && page == "Browser" ? 16 : 96;
             if (!top && edge > bottom && page == "Browser") {
                 auto *view = window->property("browserDocument").value<QQuickItem *>();
                 if (view && view->isVisible() && view->contains(view->mapFromScene(pos)))
@@ -59,13 +76,15 @@ public:
             if (!document && !top && (page.isEmpty() || edge < 0 || edge > bottom)) return false;
             start = last = pos;
             pending = true;
-            return true;
+            liveKey = landscape && !top && edge > 16;
+            return !liveKey;
         }
         if (!pending) return false;
         if (!allowed() || page != window->property("page").toString() ||
             landscape != window->property("typingTurn").toBool() ||
             pos.x()<0 || pos.y()<0 || pos.x()>=window->width() || pos.y()>=window->height()) {
             pending = false;
+            cancelKey();
             return true;
         }
         // R1 reports a sequence of absolute contacts. Convert movement to
@@ -94,10 +113,22 @@ public:
         const qreal rise = landscape ? d.x() : d.y();
         const qreal drift = landscape ? d.y() : d.x();
         if ((top ? -rise : rise) >= 42 && qAbs(rise) > 1.35*qAbs(drift)) swiped = true;
+        if (swiped) cancelKey();
+        if (liveKey) {
+            if (type == QEvent::MouseButtonRelease) pending = liveKey = false;
+            return false;
+        }
         if (type == QEvent::MouseButtonRelease) {
             pending = false;
             if (swiped) QMetaObject::invokeMethod(window, top ? "showQuick" : "goHome");
-            else if (qAbs(d.x()) < 18 && qAbs(d.y()) < 18) tap();
+            else {
+                // Keep the thin Home strip strict. Allow normal thumb movement
+                // over the larger buttons intercepted by the edge recognizer.
+                const bool strip = !top && (landscape ? window->width() - start.x()
+                                                       : window->height() - start.y()) <= 16;
+                const int tolerance = strip ? 18 : 25;
+                if (qAbs(d.x()) < tolerance && qAbs(d.y()) < tolerance) tap();
+            }
         }
         return true;
     }

@@ -93,20 +93,23 @@ class PageReader : public QObject {
                 const auto ref=part.charFormat().anchorHref();
                 if (ref.isEmpty() || ref.startsWith('#')) continue;
                 const QUrl next=target.resolved(QUrl(ref));
-                if (!allowed(next) || next.toString()==prior) continue;
-                prior=next.toString();
+                if (!allowed(next)) continue;
+                const auto address=next.toString(QUrl::FullyEncoded);
+                if (address==prior) continue;
+                prior=address;
                 const auto label=part.text().simplified().left(90);
                 links.append(QVariantMap{{"url",prior},{"label",label.isEmpty()?next.host():label}});
             }
         }
         if (text.isEmpty() && links.empty() && buttons.empty()) return fail(tr("This page needs browser features that are unavailable."));
-        emit loaded(target.toString(),heading.isEmpty() ?
+        emit loaded(target.toString(QUrl::FullyEncoded),heading.isEmpty() ?
             page.metaInformation(QTextDocument::DocumentTitle).simplified().left(96) : heading,
             text,links,buttons,partial);
     }
 public:
     static bool allowed(const QUrl &u) {
-        return u.isValid() && !u.host().isEmpty() && u.userInfo().isEmpty() && u.toString().size()<=2048 &&
+        return u.isValid() && !u.host().isEmpty() && u.userInfo().isEmpty() &&
+            u.toString(QUrl::FullyEncoded).size()<=2048 &&
             (u.scheme()=="https" || u.scheme()=="http");
     }
     explicit PageReader(QObject *parent=nullptr) : QObject(parent) {

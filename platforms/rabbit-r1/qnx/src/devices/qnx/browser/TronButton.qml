@@ -8,7 +8,7 @@ Rectangle {
     signal clicked()
     implicitHeight: 48
     radius: Theme.controlRadius
-    color: primary ? Theme.primary : Theme.surfaceRaised
+    color: primary ? "#60f7df" : Qt.styleHints.colorScheme === Qt.ColorScheme.Light ? "#d6e8e6" : Theme.surfaceRaised
     border.color: activeFocus ? Theme.focus : Theme.border
     border.width: activeFocus ? 2 : Theme.borderWidth
     opacity: !enabled ? 0.47 : area.pressed ? 0.8 : 1
@@ -20,8 +20,8 @@ Rectangle {
     Keys.onSpacePressed: clicked()
     Text {
         anchors.centerIn: parent
-        color: button.primary ? Theme.onPrimary : Theme.text
-        font.pixelSize: 16; font.weight: Font.DemiBold
+        color: button.primary || Qt.styleHints.colorScheme === Qt.ColorScheme.Light ? "#092f34" : Theme.text
+        font.pixelSize: 19; font.weight: Font.DemiBold
         width: parent.width-8; horizontalAlignment: Text.AlignHCenter
         text: button.label; textFormat: Text.PlainText; elide: Text.ElideRight
     }

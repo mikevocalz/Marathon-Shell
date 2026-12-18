@@ -1,0 +1,80 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+Item {
+    id: dock
+    required property var owner
+    readonly property var actions: owner.pageMode
+        ? ["back","next",owner.busy ? "stop" : "reload","tabs","more"]
+        : ["history","bookmarks","new","tabs","more"]
+    readonly property var names: ({history:"History",bookmarks:"Bookmarks",new:"New tab",tabs:"Tabs",
+        more:"More",back:"Back",next:"Forward",reload:"Reload",stop:"Stop loading"})
+    readonly property var model: ({
+        back: owner.current > 0 || !!owner.message || owner.busy,
+        next: owner.current + 1 < owner.history.length && !owner.busy,
+        page: owner.pageMode, busy: owner.busy, tabCount: owner.session.tabs.length,
+        focusIndex: owner.focusIndex, dark: owner.dark
+    })
+    Rectangle { visible: dock.owner.pageMode; anchors.fill: parent; anchors.margins: -20; color: "#081e28" }
+    Item {
+        id: fabric
+        anchors.fill: parent
+        property bool mounted: false
+        property bool failed: false
+        visible: board.fabricBrowser && !failed
+        enabled: visible && dock.visible
+        function browserAction(action) {
+            if (visible && mounted && dock.actions.includes(action)) dock.owner.run(action)
+        }
+        function start() {
+            if (!board.fabricBrowser || failed || mounted || width < 220 || height < 44) return
+            mounted = board.mountControls(fabric)
+            failed = !mounted || !board.updateControls(dock.model)
+        }
+        Component.onCompleted: if (board.fabricBrowser) Qt.callLater(start)
+        onWidthChanged: if (board.fabricBrowser && !mounted) Qt.callLater(start)
+        Component.onDestruction: if (mounted) board.releaseControls()
+        Connections {
+            target: dock
+            function onModelChanged() {
+                if (fabric.mounted && !fabric.failed) fabric.failed = !board.updateControls(dock.model)
+            }
+        }
+    }
+    Row {
+        anchors.fill: parent
+        Repeater {
+            model: dock.actions
+            delegate: Item {
+                id: key
+                required property string modelData
+                required property int index
+                readonly property bool fallback: !fabric.mounted || fabric.failed
+                readonly property bool selected: dock.owner.focusIndex === index
+                width: dock.width/5; height: dock.height
+                enabled: modelData === "back" ? dock.model.back : modelData === "next" ? dock.model.next : true
+                Accessible.role: Accessible.Button
+                Accessible.name: dock.names[modelData] + (modelData === "tabs" ? ", " + dock.model.tabCount : "")
+                Accessible.onPressAction: if (enabled) dock.owner.run(modelData)
+                Rectangle {
+                    visible: key.fallback
+                    width: parent.width-8; height: parent.height-8; anchors.centerIn: parent
+                    color: key.index === 2 ? dock.owner.aqua : pointer.pressed ? "#44666d" : "transparent"
+                    border.color: key.selected ? dock.owner.aqua : "transparent"
+                    border.width: 3; radius: 27; opacity: key.enabled ? 1 : 0.38
+                    Image {
+                        anchors.centerIn: parent; width: 44; height: 44
+                        visible: key.modelData !== "tabs"
+                        source: visible ? "glyph/"+key.modelData+".svg" : ""
+                    }
+                    Rectangle {
+                        anchors.centerIn: parent; width: 41; height: width; radius: 11
+                        visible: key.modelData === "tabs"
+                        color: "transparent"; border.width: 3; border.color: "white"
+                        Text { anchors.centerIn: parent; text: dock.model.tabCount; color: "white"; font.pixelSize: 22; font.weight: Font.DemiBold }
+                    }
+                }
+                MouseArea { id: pointer; anchors.fill: parent; enabled: key.fallback; onClicked: dock.owner.run(key.modelData) }
+            }
+        }
+    }
+}
