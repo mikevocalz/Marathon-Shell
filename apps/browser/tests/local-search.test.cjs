@@ -10,6 +10,23 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../BrowserLogic.js'), 'utf
     .replace(/^\.pragma library/, ''), logic);
 
 const page = { tabId: 21, url: 'https://example.org/', title: 'Marathon' };
+test('library panels page records without exposing sensitive entries', () => {
+    const entries=Array.from({length:60},(_,i)=>({url:`https://example.org/page/${i}?q=${i}`,title:`Page ${i}`}));
+    entries[1]={url:'https://secret.test/reset-password?token=secret',title:'secret title'};
+    const browser={bookmarks:entries,history:entries};
+    const seen=[];
+    for (const mode of ['bookmarks','history']) {
+        for (const offset of [0,27,54]) {
+            const rows=logic.libraryPanelRows(browser,mode,offset);
+            assert.ok(rows.length<=30);
+            assert.doesNotMatch(JSON.stringify(rows),/token=secret|secret title/);
+            seen.push(...rows.filter(row=>/^(?:open|unavailable)/.test(row.action)).map(row=>row.action));
+        }
+    }
+    assert.equal(seen.length,120);
+    assert.equal(logic.libraryPanelRows(browser,'bookmarks',0)[1].action,'unavailableBookmark:1');
+    assert.deepEqual(Array.from(logic.libraryPanelRows({bookmarks:[],history:[]},'history',0),row=>row.disabled),[true]);
+});
 test('tab panel pages by stable ID and redacts private and sensitive labels', () => {
     const tabs = Array.from({length:60}, (_, i) => ({...page,tabId:i+21}));
     tabs[1] = {tabId:22, url:'https://find.test/?q=secret', title:'secret'};

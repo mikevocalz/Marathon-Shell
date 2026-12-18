@@ -143,6 +143,37 @@ function tabPanelRows(browser, offset) {
     return rows;
 }
 
+// The React Native panel receives presentation text only. Navigation and
+// deletion remain with the Qt owner, where a revision guards each row index.
+function libraryPanelRows(browser, mode, offset) {
+    const source = mode === "bookmarks" ? browser.bookmarks : browser.history;
+    const pageSize = 27;
+    const start = Math.max(0, Math.min(offset, Math.floor(Math.max(0, source.length - 1) / pageSize) * pageSize));
+    const rows = [];
+    if (start > 0)
+        rows.push({ action: "libraryOffset:" + (start - pageSize), label: qsTr("Previous") });
+    for (let i = start; i < Math.min(start + pageSize, source.length); ++i) {
+        const entry = source[i] || {};
+        const safe = canPreview(entry.url);
+        const origin = safe ? String(entry.url).match(/^https?:\/\/[^/?#]+/i)[0] : "";
+        const title = safe ? String(entry.title || "").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim() : "";
+        const label = title || origin || (mode === "bookmarks" ? qsTr("Saved page") : qsTr("Visited page"));
+        rows.push({
+            action: (safe ? (mode === "bookmarks" ? "openBookmark:" : "openHistory:") : (mode === "bookmarks" ? "unavailableBookmark:" : "unavailableHistory:")) + i,
+            label: label.slice(0, 96),
+            detail: origin,
+            removeLabel: (mode === "bookmarks" ? qsTr("Remove bookmark %1") : qsTr("Remove from history %1")).arg(label.slice(0, 96))
+        });
+    }
+    if (start + pageSize < source.length)
+        rows.push({ action: "libraryOffset:" + (start + pageSize), label: qsTr("Next") });
+    if (!source.length)
+        rows.push({ action: "empty", label: mode === "bookmarks" ? qsTr("No bookmarks yet") : qsTr("No browsing history yet"), disabled: true });
+    if (mode === "history" && source.length)
+        rows.push({ action: "clearHistoryPrompt", label: qsTr("Clear browsing history") });
+    return rows;
+}
+
 function systemPages(entries, privateMode) {
     return privateMode ? [] : entries.filter(entry => canPreview(entry.url));
 }

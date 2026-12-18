@@ -110,7 +110,7 @@ Item {
     signal accepted
     signal submitted(string text)
     signal panelAction(string action)
-    signal panelRemove(int tabId)
+    signal panelRemove(int rowIndex)
     signal panelDismissed
 
     visible: !!host && (panelActive || starting || recovering || (!!controller && eligible))
@@ -295,8 +295,8 @@ Item {
                 return;
             if (match[1] === "Remove") {
                 const row = panelRows[index];
-                if (row.removeLabel && Number.isInteger(row.tabId) && row.action === "switch:" + row.tabId)
-                    panelRemove(row.tabId);
+                if (row.removeLabel)
+                    panelRemove(index);
                 return;
             }
             panelAction(panelRows[index].action);

@@ -268,6 +268,77 @@ TestCase {
         verify(!surface.panelActive);
     }
 
+    function test_fabricLibraryPanelsKeepDataAndActionsInQt() {
+        const history = [];
+        const bookmarks = [];
+        for (let i = 0; i < 31; ++i) {
+            history.push({
+                url: "https://history.example/" + i + "?q=" + i,
+                title: "Visit " + i,
+                timestamp: i
+            });
+            bookmarks.push({
+                url: "https://bookmark.example/" + i,
+                title: "Saved " + i,
+                timestamp: i
+            });
+        }
+        history[1] = {
+            url: "https://private.example/reset-password?token=secret",
+            title: "secret title",
+            timestamp: 2
+        };
+        const app = makeApp(bookmarks, history);
+        const page = app.pageStack.currentPage;
+        const surface = findChild(page, "tronMatches");
+        let snapshot = null;
+        app.webLayer.searchBridge = {
+            mountSearch: item => item,
+            updateSearch: (item, value) => {
+                snapshot = value;
+                return true;
+            }
+        };
+        page.showLibrary("history");
+        tryCompare(surface, "panelActive", true);
+        compare(app.pageStack.depth, 1);
+        compare(page.panelMode, "history");
+        verify(!snapshot.panelJson.includes("secret"));
+        const old = snapshot.revision;
+        const first = surface.panelRows.findIndex(row => row.action === "openHistory:0");
+        verify(first >= 0);
+        surface.browserAction("panelRemove:" + first, old);
+        compare(app.history.length, 30);
+        surface.browserAction("panelRemove:" + first, old);
+        compare(app.history.length, 30);
+        const next = surface.panelRows.findIndex(row => row.action.startsWith("libraryOffset:"));
+        verify(next >= 0);
+        surface.browserAction("panelPick:" + next, surface.revision);
+        compare(page.libraryOffset, 27);
+        const open = surface.panelRows.findIndex(row => row.action.startsWith("openHistory:"));
+        const target = app.history[Number(surface.panelRows[open].action.slice(12))].url;
+        surface.browserAction("panelPick:" + open, surface.revision);
+        compare(app.currentTab.url, target);
+        verify(!surface.panelActive);
+
+        page.showLibrary("bookmarks");
+        tryCompare(surface, "panelActive", true);
+        const remove = surface.panelRows.findIndex(row => row.action === "openBookmark:0");
+        surface.browserAction("panelRemove:" + remove, surface.revision);
+        compare(app.bookmarks.length, 30);
+        page.showLibrary("history");
+        const clear = surface.panelRows.findIndex(row => row.action === "clearHistoryPrompt");
+        surface.browserAction("panelPick:" + clear, surface.revision);
+        compare(page.panelMode, "historyConfirm");
+        surface.browserAction("panelPick:0", surface.revision);
+        compare(page.panelMode, "history");
+        const liveClear = surface.panelRows.findIndex(row => row.action === "clearHistoryPrompt");
+        surface.browserAction("panelPick:" + liveClear, surface.revision);
+        surface.browserAction("panelPick:1", surface.revision);
+        compare(app.history.length, 0);
+        verify(!surface.panelActive);
+    }
+
     function test_menuPanelActions() {
         const app = makeApp();
         const page = app.pageStack.currentPage;

@@ -167,7 +167,7 @@ Window {
     property string lastStart: ""
     property string panelCommand: ""
     property int panelDismissals: 0
-    property int removedTab: -1
+    property int removedRow: -1
     function startPage() {
         editingAddress = false
         field.focus = false
@@ -220,7 +220,7 @@ Window {
         if (panelCommand) return false
         surface.browserAction("panelPick:1",received.revision)
         surface.browserAction("panelRemove:0",received.revision)
-        if (removedTab !== -1) return false
+        if (removedRow !== -1) return false
         if (panelCommand) return false
         const live = received.revision
         surface.browserAction("panelPick:0",live)
@@ -231,9 +231,9 @@ Window {
         const old = received.revision
         surface.panelRows = [{action:"switch:48",tabId:48,label:"Tab",removeLabel:"Close tab"}]
         surface.browserAction("panelRemove:0",old)
-        if (removedTab !== -1) return false
+        if (removedRow !== -1) return false
         surface.browserAction("panelRemove:0",received.revision)
-        return removedTab === 48 && !surface.panelActive
+        return removedRow === 0 && !surface.panelActive
     }
     property int dismissals: 0
     MouseArea { anchors.fill: parent; onClicked: win.dismissals++ }
@@ -264,8 +264,8 @@ Window {
         onAccepted: win.commits++
         onSubmitted: text => win.submissions.push(text)
         onPanelAction: action => win.panelCommand = action
-        onPanelRemove: tabId => {
-            win.removedTab = tabId
+        onPanelRemove: rowIndex => {
+            win.removedRow = rowIndex
             panelOpen = false
         }
         onPanelDismissed: {

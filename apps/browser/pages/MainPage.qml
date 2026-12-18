@@ -85,6 +85,7 @@ Page {
 
     property string panelMode: "menu"
     property int tabOffset: 0
+    property int libraryOffset: 0
 
     function toggleMenu() {
         if (matches.bridge) {
@@ -137,15 +138,63 @@ Page {
         });
     }
 
+    function showLibrary(mode) {
+        if (!matches.bridge) {
+            showPage(mode === "bookmarks" ? "BookmarksPage.qml" : "HistoryPage.qml");
+            return;
+        }
+        libraryOffset = 0;
+        panelMode = mode;
+        matches.panelOpen = true;
+    }
+
+    function removePanelRow(rowIndex) {
+        if (rowIndex < 0 || rowIndex >= matches.panelRows.length)
+            return;
+        const action = matches.panelRows[rowIndex].action;
+        if (action.startsWith("switch:")) {
+            matches.panelOpen = false;
+            browser.closeTab(Number(action.slice(7)));
+        } else if (action.startsWith("openBookmark:") || action.startsWith("unavailableBookmark:")) {
+            const index = Number(action.slice(action.startsWith("openBookmark:") ? 13 : 20));
+            if (index >= 0 && index < browser.bookmarks.length)
+                browser.removeBookmark(browser.bookmarks[index].url);
+        } else if (action.startsWith("openHistory:") || action.startsWith("unavailableHistory:")) {
+            const index = Number(action.slice(action.startsWith("openHistory:") ? 12 : 19));
+            if (index >= 0 && index < browser.history.length)
+                browser.removeHistory(browser.history[index].url);
+        }
+    }
+
     function invokeMenuAction(action) {
         if (action === "confirmAll" || action === "cancelAll") {
             panelMode = action === "confirmAll" ? "confirm" : "tabs";
+            return;
+        }
+        if (action === "clearHistoryPrompt" || action === "cancelClearHistory") {
+            panelMode = action === "clearHistoryPrompt" ? "historyConfirm" : "history";
             return;
         }
         if (action.startsWith("offset:")) {
             tabOffset = Number(action.slice(7));
             return;
         }
+        if (action.startsWith("libraryOffset:")) {
+            libraryOffset = Number(action.slice(14));
+            return;
+        }
+        if (action.startsWith("openBookmark:") || action.startsWith("openHistory:")) {
+            const bookmark = action.startsWith("openBookmark:");
+            const index = Number(action.slice(bookmark ? 13 : 12));
+            const source = bookmark ? browser.bookmarks : browser.history;
+            if (index >= 0 && index < source.length) {
+                matches.panelOpen = false;
+                browser.navigateTo(source[index].url);
+            }
+            return;
+        }
+        if (action.startsWith("unavailableBookmark:") || action.startsWith("unavailableHistory:"))
+            return;
         matches.panelOpen = false;
         if (action.startsWith("switch:")) {
             browser.switchToTab(Number(action.slice(7)));
@@ -158,6 +207,9 @@ Page {
         case "closeAll":
             browser.closeAllTabs();
             break;
+        case "clearHistory":
+            browser.clearHistory();
+            break;
         case "newTab":
             browser.createNewTab();
             break;
@@ -165,10 +217,10 @@ Page {
             browser.setPrivateMode(!browser.isPrivateMode);
             break;
         case "bookmarks":
-            showPage("BookmarksPage.qml");
+            showLibrary("bookmarks");
             break;
         case "history":
-            showPage("HistoryPage.qml");
+            showLibrary("history");
             break;
         case "settings":
             showPage("SettingsPage.qml");
@@ -283,10 +335,10 @@ Page {
                 root.startEditing();
                 break;
             case "history":
-                root.showPage("HistoryPage.qml");
+                root.showLibrary("history");
                 break;
             case "bookmarks":
-                root.showPage("BookmarksPage.qml");
+                root.showLibrary("bookmarks");
                 break;
             case "newTab":
                 root.browser.createNewTab();
@@ -310,8 +362,8 @@ Page {
         browser: root.browser
         editor: addressField
         bridge: webLoader.item?.searchBridge ?? null
-        panelTitle: root.panelMode === "tabs" ? qsTr("Tabs") : root.panelMode === "confirm" ? qsTr("Close all tabs?") : qsTr("Menu")
-        panelRows: !panelOpen ? [] : root.panelMode === "tabs" ? Logic.tabPanelRows(root.browser, root.tabOffset) : root.panelMode === "confirm" ? [
+        panelTitle: root.panelMode === "tabs" ? qsTr("Tabs") : root.panelMode === "confirm" ? qsTr("Close all tabs?") : root.panelMode === "bookmarks" ? qsTr("Bookmarks") : root.panelMode === "history" ? qsTr("History") : root.panelMode === "historyConfirm" ? qsTr("Clear browsing history?") : qsTr("Menu")
+        panelRows: !panelOpen ? [] : root.panelMode === "tabs" ? Logic.tabPanelRows(root.browser, root.tabOffset) : root.panelMode === "bookmarks" || root.panelMode === "history" ? Logic.libraryPanelRows(root.browser, root.panelMode, root.libraryOffset) : root.panelMode === "confirm" ? [
             {
                 action: "cancelAll",
                 label: qsTr("Cancel")
@@ -320,11 +372,17 @@ Page {
                 action: "closeAll",
                 label: qsTr("Close all tabs")
             }
+        ] : root.panelMode === "historyConfirm" ? [
+            {
+                action: "cancelClearHistory",
+                label: qsTr("Cancel")
+            },
+            {
+                action: "clearHistory",
+                label: qsTr("Clear browsing history")
+            }
         ] : root.menuRows
-        onPanelRemove: tabId => {
-            panelOpen = false;
-            root.browser.closeTab(tabId);
-        }
+        onPanelRemove: rowIndex => root.removePanelRow(rowIndex)
         allowRecovery: root.visible && root.browser.applicationActive && pageStack.currentPage === root && !menuPanel.expanded && !panelOpen
         onPanelAction: action => root.invokeMenuAction(action)
         onPanelDismissed: panelOpen = false
