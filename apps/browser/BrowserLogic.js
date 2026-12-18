@@ -108,6 +108,17 @@ function canPreview(url) {
     return false;
 }
 
+// A single public destination can be reopened during this session. Never
+// retain credentials, callbacks, searches, fragments or private destinations.
+function reopenableUrl(tab, privateMode) {
+    return !privateMode && tab && !tab.isCrashed && !tab.loadError && !tab.isLoading &&
+        canPreview(tab.url) && !/[?#]/.test(tab.url) ? tab.url : "";
+}
+
+function systemPages(entries, privateMode) {
+    return privateMode ? [] : entries.filter(entry => canPreview(entry.url));
+}
+
 // An untouched address field offers the bookmarks, then the latest visits.
 function startingPoints(bookmarks, history) {
     const out = bookmarks.filter(b => b && canPreview(b.url)).slice(0, suggestionLimit).map(b => ({ kind: "bookmark", title: b.title || b.url, subtitle: b.url, value: b.url }));

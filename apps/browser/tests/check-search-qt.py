@@ -126,6 +126,19 @@ Window {
         viewport.returnToBounds()
         return viewport.height === viewport.contentHeight && details.y > 0
     }
+    property bool handleKeys: false
+    property string closedUrl: "https://example.org/"
+    property string command: ""
+    function createNewTab() { command += "new" }
+    function closeTab(id) { command += "close" + id }
+    function reopenTab() { command += "reopen" }
+    BrowserShortcuts {
+        browser: win
+        active: win.handleKeys
+        composing: field.inputMethodComposing
+        onEditAddress: win.editingAddress = true
+        onDismiss: win.editingAddress = false
+    }
     property string lastStart: ""
     function startPage() {
         editingAddress = false
@@ -332,4 +345,30 @@ assert window.property("received").toVariant()["startFocus"] == 6
 QTest.keyClick(window, Qt.Key_Return)
 assert window.leaveStart()
 print("PASS Qt start surface, resize, accessible address, keyboard, private transition and navigation")
+window.setProperty("currentTabIndex", 0)
+window.setProperty("isPrivateMode", False)
+window.setProperty("editingAddress", False)
+window.setProperty("handleKeys", True)
+window.requestActivate()
+app.processEvents()
+QTest.keyClick(window, Qt.Key_Tab, Qt.ControlModifier)
+assert window.property("currentTabIndex") == 1
+QTest.keyClick(window, Qt.Key_Tab, Qt.ControlModifier | Qt.ShiftModifier)
+assert window.property("currentTabIndex") == 0
+QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
+assert window.property("editingAddress")
+QTest.keyClick(window, Qt.Key_W, Qt.ControlModifier)
+assert not window.property("command")
+QTest.keyClick(window, Qt.Key_Escape)
+assert not window.property("editingAddress")
+QTest.keyClick(window, Qt.Key_T, Qt.ControlModifier)
+QTest.keyClick(window, Qt.Key_W, Qt.ControlModifier)
+QTest.keyClick(window, Qt.Key_T, Qt.ControlModifier | Qt.ShiftModifier)
+assert window.property("command") == "newclose1reopen", window.property("command")
+window.setProperty("isPrivateMode", True)
+QTest.keyClick(window, Qt.Key_T, Qt.ControlModifier | Qt.ShiftModifier)
+window.setProperty("handleKeys", False)
+QTest.keyClick(window, Qt.Key_W, Qt.ControlModifier)
+assert window.property("command") == "newclose1reopen"
+print("PASS tablet keyboard navigation, address editing, private reopen and inactive page guards")
 window.close()

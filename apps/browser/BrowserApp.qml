@@ -94,6 +94,7 @@ ApplicationWindow {
     }
 
     function restoreTabs() {
+        closedUrl = "";
         previews.reset();
         const rows = Logic.restoreTabs(tabStore.value, homepageUrl);
         tabs.clear();
@@ -134,10 +135,17 @@ ApplicationWindow {
         return -1;
     }
 
+    property string closedUrl: ""
+    function reopenTab() {
+        if (!isPrivateMode && closedUrl && createNewTab(closedUrl, false) >= 0)
+            closedUrl = "";
+    }
+
     function closeTab(tabId) {
         const i = indexOfTab(tabId);
         if (i < 0)
             return;
+        closedUrl = Logic.reopenableUrl(tabs.get(i), isPrivateMode);
         if (webLayer)
             webLayer.discard(i);
         previews.discard(tabId);
@@ -152,6 +160,7 @@ ApplicationWindow {
     }
 
     function closeAllTabs() {
+        closedUrl = "";
         for (let i = 0; webLayer && i < tabs.count; i++)
             webLayer.discard(i);
         previews.reset();
@@ -168,6 +177,7 @@ ApplicationWindow {
     function setPrivateMode(enabled) {
         if (isPrivateMode === enabled)
             return;
+        closedUrl = "";
         if (enabled)
             saveTabs();
         previews.reset();
@@ -245,14 +255,18 @@ ApplicationWindow {
     }
 
     function removeHistory(url) {
+        if (closedUrl === url)
+            closedUrl = "";
         historyStore.value = JSON.stringify(Logic.removeHistory(history, url));
     }
 
     function clearHistory() {
+        closedUrl = "";
         historyStore.value = "[]";
     }
 
     function clearSiteData() {
+        closedUrl = "";
         if (webLayer && webLayer.clearSiteData())
             Notices.show(qsTr("Cookies and site data cleared"));
         else

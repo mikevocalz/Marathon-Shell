@@ -145,6 +145,19 @@ Page {
         }
     }
 
+    BrowserShortcuts {
+        browser: root.browser
+        active: matches.allowRecovery
+        composing: !!matches.input.inputMethodComposing
+        onEditAddress: {
+            if (root.browser.editingAddress)
+                addressField.selectAll();
+            else
+                root.startEditing();
+        }
+        onDismiss: root.closeOverlays()
+    }
+
     TronMatches {
         id: matches
 

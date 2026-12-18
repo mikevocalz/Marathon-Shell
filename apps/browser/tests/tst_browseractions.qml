@@ -121,6 +121,20 @@ TestCase {
         compare(KeelActions.invoke("tabs.list", {}).errorCode, "NotAvailable");
     }
 
+    function test_libraryWithheldInPrivateBrowsing() {
+        app.setPrivateMode(true);
+        for (const name of ["bookmarks.find", "history.search"])
+            compare(KeelActions.invoke(name, {
+                query: "ferry"
+            }).errorCode, "NotAvailable");
+    }
+
+    function test_contextExcludesSensitiveDestinations() {
+        app.navigateTo("https://example.org/callback?code=secret");
+        compare(JSON.stringify(KeelActions.context()), "{}");
+        compare(KeelActions.invoke("tabs.list", {}).result.result.length, 0);
+    }
+
     function test_bookmarksFind() {
         const call = KeelActions.invoke("bookmarks.find", {
             query: "FERRY"

@@ -92,3 +92,14 @@ test('the local start page needs no loading callback and does not enter history'
     assert.equal(logic.addHistory(history, tab.url, tab.title, 100), history);
     assert.equal(logic.tabRow(18, page.url, page.title, true).isLoading, true);
 });
+
+test('private and sensitive pages stay out of system results and reopen state', () => {
+    const pages = [page, {...page,url:'https://login.test/callback?code=secret'},
+        {...page,url:'https://user:pass@example.org/'}, {...page,url:'about:blank'}];
+    assert.deepEqual(Array.from(logic.systemPages(pages,false)),[page]);
+    assert.equal(logic.systemPages(pages,true).length,0);
+    assert.equal(logic.reopenableUrl(page,false),page.url);
+    assert.equal(logic.reopenableUrl(page,true),'');
+    for (const tab of [...pages.slice(1),{...page,isLoading:true},{...page,url:page.url+'?q=search'},{...page,url:page.url+'#fragment'}])
+        assert.equal(logic.reopenableUrl(tab,false),'');
+});

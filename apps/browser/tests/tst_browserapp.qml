@@ -85,6 +85,42 @@ TestCase {
         compare(JSON.parse(app.tabStore.value).length, 1);
     }
 
+    function test_reopenIsPublicTransientAndSingleUse() {
+        const url = "https://news.example/story";
+        const app = makeApp({
+            tabs: JSON.stringify([
+                {
+                    id: 1,
+                    url: url,
+                    title: "Story"
+                }
+            ])
+        });
+        app.closeTab(1);
+        compare(app.closedUrl, url);
+        verify(!app.tabStore.value.includes(url));
+        app.reopenTab();
+        compare(app.currentTab.url, url);
+        compare(app.closedUrl, "");
+        app.reopenTab();
+        compare(app.tabs.count, 2);
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        app.closeTab(app.currentTab.tabId);
+        compare(app.closedUrl, url);
+        app.clearHistory();
+        compare(app.closedUrl, "");
+        app.createNewTab(url, false);
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        app.closeTab(app.currentTab.tabId);
+        compare(app.closedUrl, url);
+        app.setPrivateMode(true);
+        compare(app.closedUrl, "");
+        app.createNewTab(url, false);
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        app.closeTab(app.currentTab.tabId);
+        compare(app.closedUrl, "");
+    }
+
     function test_restoresSavedTabs() {
         const app = makeApp({
             tabs: JSON.stringify([
