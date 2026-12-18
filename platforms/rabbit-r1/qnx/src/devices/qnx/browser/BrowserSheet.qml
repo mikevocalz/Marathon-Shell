@@ -35,7 +35,9 @@ Rectangle {
         if (mode === "tabs") {
             for (let i = 0; i < s.tabs.length; i++) {
                 const tab = s.tabs[i];
-                data.push(item("switch", tab.privateMode ? "Private tab" : tab.title || "Start page", i, tab.privateMode ? "" : Session.origin(tab.url)));
+                const preview = !tab.privateMode && Session.safe(tab.url);
+                const label = tab.privateMode ? qsTr("Private tab") : !tab.url ? qsTr("Start page") : preview ? tab.title || Session.origin(tab.url) : qsTr("Tab %1").arg(i + 1);
+                data.push(item("switch", label, i, preview ? Session.origin(tab.url) : ""));
             }
             if (s.closed)
                 data.push(item("undo", "Undo close"));

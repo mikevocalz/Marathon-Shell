@@ -9,6 +9,31 @@ from PySide6.QtTest import QTest
 
 app = QGuiApplication(sys.argv)
 engine = QQmlEngine()
+
+
+def check_sheet_viewport():
+    # Load the primitive registered by this host, including its real QML bindings.
+    host = (Path(__file__).resolve().parents[1] / "src/devices/qnx/browser/react/FabricBar.cpp").read_text()
+    assert 'adapter.mapComponent(QStringLiteral("ScrollView"), QStringLiteral("ScrollView"))' in host
+    source = host.split('factory.registerType(QStringLiteral("ScrollView"), QByteArray(R"QML(', 1)[1].split(')QML"', 1)[0]
+    primitive = QQmlComponent(engine)
+    primitive.setData(source.encode(), QUrl())
+    assert primitive.isReady(), primitive.errorString()
+    viewport = primitive.create()
+    assert viewport.clip()
+    viewport.setWidth(320)
+    viewport.setHeight(180)
+    viewport.setProperty("contentHeight", 49 * 48)
+    last = QQuickItem()
+    last.setParentItem(viewport.property("contentItem"))
+    last.setY(48 * 48)
+    last.setHeight(48)
+    assert last.mapToItem(viewport, 0, 0).y() > viewport.height()
+    viewport.setProperty("contentY", 49 * 48 - 180)
+    assert last.mapToItem(viewport, 0, 48).y() == viewport.height()
+
+
+check_sheet_viewport()
 base = Path(__file__).resolve().with_name("SearchHarness.qml")
 
 
@@ -225,6 +250,24 @@ Window {
         browser.back()
         const old = board.model.revision
         browser.openPanel("tabs")
+        const tabSession = browser.session
+        const pending = board.model.revision
+        const tabs = tabSession.tabs.map(t => Object.assign({},t,{
+            title:"secret title",url:t.privateMode ? "https://secret.test/" : "https://search.test/?q=secret"
+        }))
+        browser.session = Object.assign({},tabSession,{tabs:tabs})
+        panel = JSON.parse(board.model.sheetJson)
+        if (board.model.sheetJson.includes("secret") || board.model.sheetJson.includes("search.test") ||
+            panel.rows[tabSession.active].label !== "Private tab" || panel.rows[0].label !== "Tab 1")
+            return "sensitive tab label"
+        board.controls.browserAction("sheetRemove:0",pending)
+        if (browser.session.tabs.length !== tabSession.tabs.length) return "stale sheet remove"
+        browser.session = tabSession
+        browser.width = 640
+        browser.height = 480
+        if (board.controls.width !== 640 || board.controls.height !== 480) return "landscape sheet"
+        browser.width = 480
+        browser.height = 640
         browser.overlay = ""
         board.controls.browserAction("new",old)
         if (!browser.tab.privateMode) return "queued action survived overlay"

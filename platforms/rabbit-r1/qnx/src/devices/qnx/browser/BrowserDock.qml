@@ -16,7 +16,8 @@ Item {
     readonly property bool tronReady: board.fabricBrowser && fabric.mounted && !fabric.failed && width >= 220 && height >= 44
     // Shortcut editing still owns native QML text fields; every list-style
     // browser panel is rendered by NYC-Tron's QNX Sheet and List exports.
-    readonly property bool sheetMode: !!owner.overlay && owner.overlay !== "edit" && tronReady
+    // Expanding the dock changes its own size. Decide eligibility from the host.
+    readonly property bool sheetMode: !!owner.overlay && owner.overlay !== "edit" && board.fabricBrowser && fabric.mounted && !fabric.failed && owner.width >= 220 && owner.height >= 44
     readonly property var actions: owner.pageMode ? ["back", "next", owner.busy ? "stop" : "reload", "tabs", "more"] : ["history", "bookmarks", "new", "tabs", "more"]
     readonly property var names: ({
             history: "History",
@@ -56,7 +57,7 @@ Item {
                     detail: String(row.detail || "").slice(0, 256),
                     selected: owner.panel.selected === index || (row.action === "switch" && row.n === owner.session.active),
                     removable: row.action === "switch" || (owner.overlay === "bookmarks" && row.action === "visit"),
-                    removeLabel: (row.action === "switch" ? "Close tab " : "Remove bookmark ") + String(row.label || "").slice(0, 96)
+                    removeLabel: row.action === "switch" ? qsTr("Close tab %1").arg(row.label.slice(0, 96)) : owner.overlay === "bookmarks" && row.action === "visit" ? qsTr("Remove bookmark %1").arg(row.label.slice(0, 96)) : ""
                 }));
         return JSON.stringify({
             title: String(owner.panel.titles[owner.overlay] || "Browser").slice(0, 96),

@@ -119,12 +119,12 @@ function SheetControls({model}) {
     return null;
   }
   if (!sheet || typeof sheet.title!=='string' || !Array.isArray(sheet.rows)) return null;
-  /** @param {string} name */
-  const dispatch=name=>globalThis.marathonBrowserAction(/** @type {any} */(name),model.revision);
+  /** @param {'sheetClose' | `sheetPick:${number}` | `sheetRemove:${number}`} name */
+  const dispatch=name=>globalThis.marathonBrowserAction(name,model.revision);
   return <Sheet open title={sheet.title} closeLabel="Close"
     onOpenChange={open=>{if(!open)dispatch('sheetClose')}}>
     <List aria-label={sheet.title}>
-      {sheet.rows.slice(0,64).map((row,index)=><View key={index} style={{flexDirection:'row',alignItems:'center'}}>
+      {sheet.rows.slice(0,64).map((row,index)=><View key={`${model.revision}:${index}`} style={{flexDirection:'row',alignItems:'center'}}>
         <View style={{flex:1}}>
           <ListItem supportingText={row.detail||undefined} selected={!!row.selected}
             onPress={()=>dispatch(`sheetPick:${index}`)}>{String(row.label||'')}</ListItem>
