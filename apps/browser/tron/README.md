@@ -4,6 +4,8 @@ The optional Fabric surface runs NYC-Tron MatchControls inside the browser plugi
 
 When the bridge is present, the editor uses NYC-Tron for local results and explicit Go or Search actions. The unedited address offers saved and recent destinations. Private sessions only allow explicit submission of typed input. Reviewing a match disables submission until the user returns to editing. Below 220 units of width or 44 units of height, the native keyboard can still submit the text.
 
+When a page fails or the renderer crashes, the same runtime presents Try again or Reload above the address bar. Qt keeps the destination and failure details local. Only a recovery type and the usual versioned layout state cross the bridge. Changing the tab, target, layout or active overlay invalidates queued actions. Ctrl+R and the Qt accessibility action use the same dispatch path. If the optional host cannot mount, the browser keeps its existing native recovery controls.
+
 ## Build
 
 Use the full React Native QNX host workspace with React Native 0.88.1 and its installed dependencies, a built NYC-Tron workspace, Qt 6.11.1 or newer with WebEngine, CMake 3.31.9 or newer, and the regular Marathon build dependencies. Supply the two workspace paths to the existing Marathon app build. For a Linux host the additional CMake arguments are

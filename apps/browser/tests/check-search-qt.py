@@ -41,6 +41,48 @@ Window {
     property var history: []
     property var received: null
     property int mounts: 0
+    property int recovered: 0
+    property bool available: true
+    function fail() {
+        surface.width = 300
+        editingAddress = false
+        rows.setProperty(currentTabIndex,"loadError","private error message")
+        rows.setProperty(currentTabIndex,"failedUrl","https://private.test/one")
+    }
+    function changeTarget() {
+        const old = received.revision
+        rows.setProperty(currentTabIndex,"failedUrl","https://private.test/two")
+        surface.browserAction("recoverPage",old)
+        return !recovered && mounts === 1
+    }
+    function verifyRetry() {
+        return surface.recovering && received.recoveryKind === 1 && !received.matchCount &&
+            !received.submitKind && !JSON.stringify(received).includes("private")
+    }
+    function crash() {
+        surface.browserAction("recoverPage",received.revision)
+        if (recovered !== 1 || surface.recovering) return false
+        rows.setProperty(currentTabIndex,"loadError","")
+        rows.setProperty(currentTabIndex,"isCrashed",true)
+        return true
+    }
+    function block() {
+        available = false
+        surface.browserAction("recoverPage",received.revision)
+        return recovered === 1 && !surface.visible
+    }
+    function resume() { available = true }
+    function restartRecovery() {
+        rows.setProperty(currentTabIndex,"isCrashed",false)
+        rows.setProperty(currentTabIndex,"loadError","offline")
+    }
+    function editAfterRecovery() {
+        editingAddress = true
+        field.forceActiveFocus()
+        field.text = "atlas"
+        return !surface.recovering && received.recoveryKind === 0 && received.matchCount && mounts === 1
+    }
+    function verifyResume() { return surface.visible && mounts === 1 && received.recoveryKind === 2 }
     property string destination: ""
     property int commits: 0
     property var submissions: []
@@ -50,8 +92,39 @@ Window {
     function updateSearch(host, model) { received = model; return true }
     ListModel {
         id: rows
-        ListElement { tabId: 1; title: "Home"; url: "https://home.test/" }
-        ListElement { tabId: 2; title: "Atlas"; url: "https://atlas.test/" }
+        ListElement { isLoading: false; loadError: ""; failedUrl: ""; isCrashed: false; tabId: 1; title: "Home"; url: "https://home.test/" }
+        ListElement { isLoading: false; loadError: ""; failedUrl: ""; isCrashed: false; tabId: 2; title: "Atlas"; url: "https://atlas.test/" }
+    }
+    Item {
+        id: pane
+        width: 300; height: 180
+        visible: surface.recovering
+        RecoveryViewport {
+            id: viewport
+            bottomInset: surface.height
+            message: details
+            Column {
+                id: details
+                width: parent.width
+                anchors.centerIn: parent
+                Text {
+                    width: parent.width
+                    font.pixelSize: 32
+                    wrapMode: Text.Wrap
+                    text: "Check your connection and try again. ".repeat(6)
+                }
+            }
+        }
+    }
+    function layoutCheck() {
+        if (!viewport.clip || viewport.height !== pane.height - surface.height ||
+            viewport.contentHeight <= viewport.height || details.y !== 0) return false
+        viewport.contentY = viewport.contentHeight - viewport.height
+        if (details.mapToItem(pane,0,details.height).y !== viewport.height) return false
+        pane.width = 720
+        pane.height = 800
+        viewport.returnToBounds()
+        return viewport.height === viewport.contentHeight && details.y > 0
     }
     property int dismissals: 0
     MouseArea { anchors.fill: parent; onClicked: win.dismissals++ }
@@ -74,6 +147,10 @@ Window {
         browser: win
         editor: field
         bridge: win
+        allowRecovery: win.available
+        onRecover: tabId => {
+            if (tabId === win.currentTab.tabId) win.recovered++
+        }
         onAccepted: win.commits++
         onSubmitted: text => win.submissions.push(text)
     }
@@ -179,4 +256,29 @@ result = window.exercise()
 if result != "pass":
     raise AssertionError(result)
 print("PASS Qt search owner, isolated bridge, stale actions, private mode, navigation and width")
+window.fail()
+app.processEvents()
+assert window.verifyRetry()
+assert window.layoutCheck()
+assert window.changeTarget()
+app.processEvents()
+assert window.verifyRetry()
+press("recover", "Try again")
+assert window.crash()
+app.processEvents()
+assert window.block()
+window.resume()
+app.processEvents()
+assert window.verifyResume()
+press("recover", "Reload")
+assert window.property("recovered") == 2
+window.restartRecovery()
+app.processEvents()
+QTest.keyClick(window, Qt.Key_R, Qt.ControlModifier)
+QTest.keyClick(window, Qt.Key_R, Qt.ControlModifier)
+assert window.property("recovered") == 3
+assert window.editAfterRecovery()
+QTest.keyClick(window, Qt.Key_R, Qt.ControlModifier)
+assert window.property("recovered") == 3
+print("PASS Qt recovery, one host, target replacement, accessible retry, crash reload and overlay exclusion")
 window.close()

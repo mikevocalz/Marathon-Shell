@@ -10,6 +10,13 @@ Item {
 
     readonly property var searchBridge: BrowserData.searchAvailable ? BrowserData : null
     property var browser
+    property real recoveryHeight: 0
+
+    function recover(tabId) {
+        const tab = repeater.itemAt(browser.currentTabIndex) as BrowserTab;
+        if (tab && tab.tabId === tabId && !browser.editingAddress)
+            tab.recover();
+    }
     property alias normalProfile: normalProfile
     property alias privateProfile: privateProfile
 
@@ -40,7 +47,6 @@ Item {
             view.triggerWebAction(WebEngineView.Stop);
         } else {
             view.triggerWebAction(WebEngineView.ReloadAndBypassCache);
-            view.reload();
         }
     }
 

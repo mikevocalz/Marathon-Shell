@@ -120,7 +120,7 @@ Item {
                         const auto name =
                             QString::fromStdString(args[0].asString(runtime).utf8(runtime));
                         if (name == "submitAddress" || name == "previewMatch" ||
-                            name == "acceptMatch" || name == "cancelMatch")
+                            name == "acceptMatch" || name == "cancelMatch" || name == "recoverPage")
                             QMetaObject::invokeMethod(
                                 item, "browserAction", Qt::QueuedConnection,
                                 Q_ARG(QVariant, QVariant(name)),
@@ -150,7 +150,8 @@ Item {
                 auto  model = jsi::Object(rt);
                 for (auto key : {"dark", "switchTab"})
                     model.setProperty(rt, key, snapshot.value(QString::fromLatin1(key)).toBool());
-                for (auto key : {"submitKind", "matchCount", "matchPosition", "revision"})
+                for (auto key :
+                     {"recoveryKind", "submitKind", "matchCount", "matchPosition", "revision"})
                     model.setProperty(rt, key, snapshot.value(QString::fromLatin1(key)).toInt());
                 model.setProperty(rt, "width", dimensions.width());
                 model.setProperty(rt, "height", dimensions.height());

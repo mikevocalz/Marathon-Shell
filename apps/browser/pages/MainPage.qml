@@ -15,7 +15,7 @@ Page {
     readonly property bool bookmarked: tab !== null && Logic.isBookmarked(browser.bookmarks, tab.url)
     property bool toolbarShown: true
     property real _lastScrollY: 0
-    readonly property bool toolbarOpen: toolbarShown || loading || browser.editingAddress || menuPanel.open
+    readonly property bool toolbarOpen: toolbarShown || loading || !!tab?.loadError || !!tab?.isCrashed || browser.editingAddress || menuPanel.open
     readonly property alias addressField: addressField
     readonly property alias menuPanel: menuPanel
 
@@ -139,13 +139,22 @@ Page {
         objectName: "tronMatches"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: toolbar.top
-        width: Math.min(parent.width - 2 * Theme.horizontalPageMargin, 640)
+        width: Math.min(Math.max(Math.min(220, parent.width), parent.width - 2 * Theme.horizontalPageMargin), root.browser.editingAddress ? 640 : 320)
         height: Math.min(64, toolbar.y)
         browser: root.browser
         editor: addressField
         bridge: webLoader.item?.searchBridge ?? null
+        allowRecovery: root.visible && root.browser.applicationActive && pageStack.currentPage === root && !menuPanel.expanded
+        onRecover: tabId => webLoader.item.recover(tabId)
         onAccepted: root.stopEditing()
         onSubmitted: text => root.open(text)
+    }
+
+    Binding {
+        target: webLoader.item
+        property: "recoveryHeight"
+        when: !!webLoader.item?.searchBridge
+        value: matches.recovering ? matches.height : 0
     }
 
     SilicaListView {

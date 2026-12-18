@@ -19,10 +19,30 @@ Item {
     property int caret: 0
     readonly property var appearance: Qt.styleHints
     readonly property bool eligible: !!bridge && browser.editingAddress && editor.activeFocus && width >= 220 && height >= 44
+    // Keep one runtime for the address editor and the active tab's recovery action.
+    property bool allowRecovery: false
+    readonly property var recovery: {
+        const tab = browser.currentTab;
+        if (!allowRecovery || !bridge || browser.editingAddress || width < 220 || height < 44 || !tab || tab.isLoading || (!tab.loadError && !tab.isCrashed))
+            return null;
+        // A changed destination invalidates queued taps even when the label is unchanged.
+        return {
+            tabId: tab.tabId,
+            url: tab.url,
+            failed: tab.failedUrl,
+            kind: tab.loadError ? 1 : 2,
+            dark: root.appearance.colorScheme === Qt.ColorScheme.Dark,
+            width: root.width,
+            height: root.height
+        };
+    }
+    property var displayedRecovery: null
+    readonly property bool recovering: !!recovery && displayedRecovery === recovery
+    signal recover(int tabId)
     signal accepted
     signal submitted(string text)
 
-    visible: !!host && !!controller && eligible
+    visible: !!host && (recovering || (!!controller && eligible))
     enabled: visible
 
     // Fabric observes pointer events at the window. Keep the same press
@@ -50,6 +70,47 @@ Item {
         anchors.fill: parent
         snapshot: null
         onInvoked: (action, version) => root.browserAction(action, version)
+    }
+
+    Item {
+        objectName: "searchAction_recover"
+        anchors.fill: parent
+        visible: root.recovering
+        Accessible.role: Accessible.Button
+        Accessible.name: root.recovery?.kind === 2 ? qsTr("Reload") : qsTr("Try again")
+        Accessible.onPressAction: if (visible && enabled)
+            root.browserAction("recoverPage", root.revision)
+    }
+
+    Shortcut {
+        sequence: "Ctrl+R"
+        enabled: root.visible && root.enabled && root.recovering
+        autoRepeat: false
+        onActivated: root.browserAction("recoverPage", root.revision)
+    }
+
+    onRecoveryChanged: {
+        displayedRecovery = null;
+        if (recovery)
+            Qt.callLater(showRecovery);
+    }
+
+    function showRecovery() {
+        if (!recovery || recovering)
+            return;
+        if (!host)
+            host = bridge.mountSearch(root);
+        const target = recovery;
+        if (host && target && bridge.updateSearch(host, {
+            recoveryKind: target.kind,
+            dark: target.dark,
+            revision: ++revision,
+            matchCount: 0,
+            matchPosition: 0,
+            submitKind: 0,
+            switchTab: false
+        }))
+            displayedRecovery = target;
     }
 
     function reset() {
@@ -99,6 +160,7 @@ Item {
             return;
         const model = controller.snapshot();
         const input = original.trim();
+        model.recoveryKind = 0;
         model.submitKind = !input || reviewing ? 0 : Logic.isWebUrl(input) || Logic.looksLikeAddress(input) ? 2 : 1;
         model.revision = ++revision;
         model.dark = root.appearance.colorScheme === Qt.ColorScheme.Dark;
@@ -109,6 +171,15 @@ Item {
     }
 
     function browserAction(name, version) {
+        if (name === "recoverPage") {
+            if (!visible || !enabled || !recovering || version !== revision)
+                return;
+            const tabId = recovery.tabId;
+            displayedRecovery = null;
+            ++revision;
+            recover(tabId);
+            return;
+        }
         perform(name, version, 1);
     }
 
@@ -167,10 +238,11 @@ Item {
     Connections {
         target: root.editor
         function onTextChanged() {
-            root.refresh();
+            if (root.browser.editingAddress)
+                root.refresh();
         }
         function onActiveFocusChanged() {
-            if (!root.editor.activeFocus)
+            if (!root.editor.activeFocus && root.controller)
                 root.reset();
         }
     }

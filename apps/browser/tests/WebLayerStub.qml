@@ -5,6 +5,8 @@ Rectangle {
     id: root
 
     property var browser
+    property var searchBridge: null
+    property real recoveryHeight: 0
     property int backs: 0
     property int forwards: 0
     property int reloads: 0

@@ -74,7 +74,18 @@ async function main() {
   let revision = 0;
   for (const width of [220,320,480,640]) {
     for (const dark of [false,true]) {
-      const model = {width,height:56,dark,submitKind:0,matchCount:3,matchPosition:1,switchTab:true,revision:++revision};
+      for (const [recoveryKind,label] of [[1,'Try again'],[2,'Reload']]) {
+        await act(async()=>globalThis.marathonUpdateBrowser({width,height:56,dark,recoveryKind,revision:++revision}));
+        const controls = tree.root.findAllByType('Pressable');
+        assert.equal(controls.length,1);
+        assert.equal(controls[0].props.accessibilityLabel,label);
+        const style = Object.assign({},...controls[0].props.style({pressed:false}));
+        assert.equal(style.width,width);
+        assert.equal(style.height,56);
+        await act(async()=>controls[0].props.onPress());
+        assert.deepEqual(emitted.splice(0),[['recoverPage',revision]]);
+      }
+      const model = {width,height:56,dark,recoveryKind:0,submitKind:0,matchCount:3,matchPosition:1,switchTab:true,revision:++revision};
       for (const [submitKind,count,labels] of [
         [1,0,['Search the web']],
         [2,0,['Go to address']],
