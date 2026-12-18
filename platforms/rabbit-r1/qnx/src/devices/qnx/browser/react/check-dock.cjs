@@ -38,6 +38,9 @@ run(process.execPath,['test-mounted.cjs',framework,tron]);
 const qnx = path.resolve(__dirname,'../..');
 const cmake = fs.readFileSync(path.join(qnx,'CMakeLists.txt'),'utf8');
 const dock = fs.readFileSync(path.join(__dirname,'../BrowserDock.qml'),'utf8');
+const host = fs.readFileSync(path.join(__dirname,'FabricBar.cpp'),'utf8');
 assert.match(cmake,/CMAKE_SYSTEM_NAME STREQUAL "QNX" AND NOT R1_MARATHON_SDK/);
 assert.match(dock,/board\.testing === true && !dock\.tronReady/);
+assert.match(host,/dynamic_cast<BrowserBar \*>\(bar\)/,
+  'native updates must reject a stale or foreign QObject instead of casting it unchecked');
 console.log('PASS QNX images require the NYC-Tron SDK and keep QML dock art in host fixtures');

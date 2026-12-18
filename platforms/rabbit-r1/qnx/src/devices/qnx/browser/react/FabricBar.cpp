@@ -223,10 +223,11 @@ QObject *mountMarathonBrowser(QQuickItem *root) {
     }
 }
 bool syncMarathonBrowser(QObject *bar, const QVariantMap &model) {
-    if (!bar)
+    auto *browser = dynamic_cast<BrowserBar *>(bar);
+    if (!browser)
         return false;
     try {
-        static_cast<BrowserBar *>(bar)->update(model);
+        browser->update(model);
         return true;
     } catch (const std::exception &error) {
         qWarning("Marathon browser update failed: %s", error.what());
