@@ -27,7 +27,7 @@ const light = createTronTheme(tronLightTheme, footer);
 const dark = createTronTheme(tronDarkTheme, footer);
 const useBrowser = create(() => ({
   busy:false, back:false, next:false, page:false, tabCount:1,
-  matchCount:0, matchPosition:0, switchTab:false, focusIndex:-1, dark:false, width:220, height:44,
+  revision:0, matchCount:0, matchPosition:0, switchTab:false, focusIndex:-1, dark:false, width:220, height:44,
 }));
 globalThis.marathonUpdateBrowser = snapshot => useBrowser.setState(snapshot);
 
@@ -53,7 +53,7 @@ function Dock() {
   const model = useBrowser();
   const context = useTronTheme();
   if (!context) throw new Error('Shuri dock needs a Tron theme');
-  if (model.matchCount) return <MatchControls {...model} dispatch={globalThis.marathonBrowserAction}/>;
+  if (model.matchCount) return <MatchControls {...model} dispatch={name=>globalThis.marathonBrowserAction(name,model.revision)}/>;
   const {colors, shape} = context.theme;
   return (
     <View style={{width:model.width, height:model.height, flexDirection:'row'}}>
@@ -64,7 +64,7 @@ function Dock() {
         return (
           <IconButton key={item.name} aria-label={item.label} unstyled targetSize={44}
             disabled={!!item.disabled}
-            onPress={() => globalThis.marathonBrowserAction(item.name)}
+            onPress={() => globalThis.marathonBrowserAction(item.name, model.revision)}
             style={({pressed}) => ({
               width, height, alignItems:'center', justifyContent:'center',
               borderWidth:focus ? Math.max(2, 2 * scale) : 0,

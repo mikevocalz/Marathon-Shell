@@ -67,7 +67,11 @@ async function main() {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const emitted = [];
   const sources = new Set();
-  globalThis.marathonBrowserAction = name => emitted.push(name);
+  let expectedRevision = 0;
+  globalThis.marathonBrowserAction = (name,revision) => {
+    assert.equal(revision,expectedRevision);
+    emitted.push(name);
+  };
   read(path.join(__dirname,'index.js'));
   let tree;
   await act(async()=>{ tree = create(react.createElement(Browser)); });
@@ -106,7 +110,7 @@ async function main() {
       [1,1,false,['Edit search','Open page, 1 of 1'],['cancelMatch','acceptMatch']],
       [8,8,false,['Edit search','Open page, 8 of 8','Next match'],['cancelMatch','acceptMatch','previewMatch']],
     ]) {
-      await act(async()=>globalThis.marathonUpdateBrowser({width,height,dark,matchCount,matchPosition,switchTab}));
+      await act(async()=>globalThis.marathonUpdateBrowser({width,height,dark,matchCount,matchPosition,switchTab,revision:++expectedRevision}));
       const keys = tree.root.findAllByType('Pressable');
       assert.deepEqual(keys.map(key=>key.props.accessibilityLabel),labels);
       const styles = keys.map(key=>Object.assign({},...key.props.style({pressed:false})));

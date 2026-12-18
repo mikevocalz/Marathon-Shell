@@ -1,6 +1,6 @@
 # Shuri controls on the Marathon target
 
-The Fabric surface owns the dock and the NYC-Tron search actions. While editing, it receives match count, position and a tab-switch flag. The address editor previews the selected URL locally. Search actions require the mounted surface. Qt owns the web renderer, active address editor, keyboard rotation, browser state, overlays and R1 input. Hermes receives navigation availability, page and busy flags, the tab count, the wheel focus index, dimensions and the system appearance. It sends a single action name back to Qt. The interface carries no URL, browsing history, credential or page script.
+The Fabric surface owns the dock and the NYC-Tron search actions. While editing, it receives match count, position and a tab-switch flag. The address editor previews the selected URL locally. Search actions require the mounted surface. Qt owns the web renderer, active address editor, keyboard rotation, browser state, overlays and R1 input. Hermes receives navigation availability, page and busy flags, the tab count, the wheel focus index, dimensions and the system appearance. It sends an action name and the corresponding numeric search revision back to Qt. Qt drops queued actions from earlier queries or previews. While previewing, wheel steps cycle matches and pressing selects. Editing retains cursor control outside preview. The interface carries no URL, browsing history, credential or page script.
 
 ## Component choices
 

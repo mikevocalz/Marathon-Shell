@@ -3,13 +3,14 @@ import QtQuick
 Item {
     id: dock
     required property var owner
-    readonly property bool tronReady: board.fabricBrowser && fabric.mounted && !fabric.failed
+    readonly property bool tronReady: board.fabricBrowser && fabric.mounted && !fabric.failed && width >= 220
     readonly property var actions: owner.pageMode
         ? ["back","next",owner.busy ? "stop" : "reload","tabs","more"]
         : ["history","bookmarks","new","tabs","more"]
     readonly property var names: ({history:"History",bookmarks:"Bookmarks",new:"New tab",tabs:"Tabs",
         more:"More",back:"Back",next:"Forward",reload:"Reload",stop:"Stop loading"})
     readonly property var model: ({
+        revision: owner.searchRevision,
         matchCount: owner.showMatches ? owner.matches.length : 0,
         matchPosition: owner.preview ? owner.preview.index + 1 : 0,
         switchTab: !!owner.preview && owner.preview.row.kind === "tab",
@@ -26,8 +27,8 @@ Item {
         property bool failed: false
         visible: board.fabricBrowser && !failed
         enabled: visible && dock.visible
-        function browserAction(action) {
-            if (!visible || !mounted || !dock.visible) return
+        function browserAction(action,revision) {
+            if (!visible || !mounted || !dock.visible || revision !== dock.owner.searchRevision) return
             if (dock.owner.showMatches) dock.owner.matchAction(action)
             else if (dock.actions.includes(action)) dock.owner.run(action)
         }
@@ -45,6 +46,11 @@ Item {
                 if (fabric.mounted && !fabric.failed) fabric.failed = !board.updateControls(dock.model)
             }
         }
+    }
+    SearchAccessibility {
+        anchors.fill: parent
+        snapshot: dock.owner.showMatches ? dock.model : null
+        onInvoked: (action, version) => fabric.browserAction(action, version)
     }
     Row {
         anchors.fill: parent

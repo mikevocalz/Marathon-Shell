@@ -61,6 +61,10 @@ Window {
             else settingsView.item.networks = false
             return
         }
+        if (step && page === "Browser" && browserView.item && browserView.item.preview) {
+            browserView.item.wheel(reverse ? -step : step)
+            return
+        }
         if (keyboard.visible && step) {
             board.cursor(root, reverse ? step < 0 : step > 0)
             return

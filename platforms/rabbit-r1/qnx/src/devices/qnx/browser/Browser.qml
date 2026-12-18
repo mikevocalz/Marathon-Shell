@@ -40,6 +40,9 @@ Rectangle {
     property bool busy: false
     property bool changed: false
     property var preview: null
+    property int searchRevision: 0
+    onMatchesChanged: ++searchRevision
+    onPreviewChanged: ++searchRevision
     readonly property var matches: editing && changed && !tab.privateMode && dock.tronReady
         ? (preview ? preview.rows : Session.localResults(session,address.text)) : []
     readonly property bool showMatches: matches.length > 0
@@ -51,12 +54,12 @@ Rectangle {
         setAddress(query)
         changed = true
     }
-    function matchAction(action) {
+    function matchAction(action,step) {
         if (!showMatches) return
         if (action === "cancelMatch") { clearPreview(); return }
         if (action === "previewMatch") {
             const rows = matches
-            const index = preview ? (preview.index+1)%rows.length : 0
+            const index = preview ? (preview.index+(step < 0 ? -1 : 1)+rows.length)%rows.length : 0
             preview = {rows:rows, index:index, row:rows[index], query:preview ? preview.query : address.text}
             assigning = true
             address.text = preview.row.value
@@ -261,6 +264,7 @@ Rectangle {
         else openPanel(action)
     }
     function wheel(step) {
+        if (preview) { matchAction("previewMatch",step); return }
         if (overlay) { sheet.wheel(step); return }
         if (pageMode && !message && !busy && page.item && focusIndex < 0) { page.item.step(step); return }
         const n = pageMode ? 6 : 6 + session.shortcuts.length + (session.shortcuts.length < Session.maxShortcuts() ? 1 : 0)
