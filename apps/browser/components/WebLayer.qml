@@ -8,6 +8,7 @@ import MarathonApp.Browser
 Item {
     id: root
 
+    readonly property var searchBridge: BrowserData.searchAvailable ? BrowserData : null
     property var browser
     property alias normalProfile: normalProfile
     property alias privateProfile: privateProfile

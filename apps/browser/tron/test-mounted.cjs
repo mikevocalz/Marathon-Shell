@@ -1,0 +1,93 @@
+// Host-only component test. The RN primitives are test-renderer host nodes.
+// Render NYC-Tron's installed IconButton, native provider, Uniwind variables,
+// the real Zustand store and the app's action handlers without loading Qt.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {createRequire} = require('node:module');
+const {compileFunction} = require('node:vm');
+const [framework, tron] = process.argv.slice(2).map(x => path.resolve(x));
+const sdk = createRequire(path.join(framework,'package.json'));
+const react = sdk('react');
+const {create, act} = sdk('react-test-renderer');
+const babel = sdk('@babel/core');
+const store = path.join(framework,'node_modules/.pnpm');
+const ts = fs.readdirSync(store).filter(x=>x.startsWith('@babel+plugin-transform-typescript@'));
+assert.equal(ts.length,1);
+const transformTypes = path.join(store,ts[0],'node_modules/@babel/plugin-transform-typescript');
+const uniwind = path.join(tron,'packages/ui/node_modules/uniwind/src/components/ScopedVariables/ScopedVariables.native.tsx');
+const mounted = new Map();
+const platform = {OS:'marathon'};
+let Browser;
+const rn = {
+  AppRegistry:{registerComponent:(name, make) => {
+    assert.equal(name,'MarathonBrowser');
+    Browser = make();
+  }},
+  Platform:platform, View:'View', Text:'Text', Image:'Image', Pressable:'Pressable',
+  useColorScheme:() => null,
+  binaryToBase64:bytes => Buffer.from(bytes).toString('base64'),
+};
+function read(file) {
+  if (mounted.has(file)) return mounted.get(file);
+  const module = {exports:{}};
+  const plugins = [sdk.resolve('@babel/plugin-transform-react-jsx'),sdk.resolve('@babel/plugin-transform-modules-commonjs')];
+  if (/\.tsx?$/.test(file)) plugins.unshift([transformTypes,{isTSX:file.endsWith('.tsx')}]);
+  const {code} = babel.transformFileSync(file,{configFile:false,babelrc:false,plugins});
+  function resolve(name) {
+    if (name==='react-native') return rn;
+    if (name.startsWith('react-native/Libraries/')) {
+      const symbol = name.split('/').pop();
+      assert(Object.hasOwn(rn,symbol),symbol);
+      return symbol==='AppRegistry' ? rn : rn[symbol];
+    }
+    if (name==='uniwind') return read(uniwind);
+    if (name.startsWith('@nyc-tron/')) {
+      const [scope,pkg,...members] = name.split('/');
+      const dir = path.join(tron,'packages',pkg);
+      const manifest = require(path.join(dir,'package.json'));
+      assert.equal(manifest.name,scope+'/'+pkg);
+      const native = manifest.exports['./'+members.join('/')]['react-native'];
+      return read(path.join(dir,native));
+    }
+    if (name.startsWith('.')) {
+      const source = path.resolve(path.dirname(file),name);
+      const target = [source,source+'.js',source+'.ts'].find(p=>fs.existsSync(p));
+      assert(target,source);
+      return read(target);
+    }
+    return sdk(name);
+  }
+  compileFunction(code,['module','exports','require','__DEV__'],{filename:file})(module,module.exports,resolve,false);
+  mounted.set(file,module.exports);
+  return module.exports;
+}
+
+async function main() {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const emitted = [];
+  globalThis.marathonBrowserAction = (name,revision) => emitted.push([name,revision]);
+  read(path.join(__dirname,'index.js'));
+  let tree;
+  await act(async()=>{ tree = create(react.createElement(Browser)); });
+  assert.equal(tree.root.findAllByType('Pressable').length,0);
+  let revision = 0;
+  for (const width of [220,320,480,640]) {
+    for (const dark of [false,true]) {
+      const model = {width,height:56,dark,matchCount:3,matchPosition:1,switchTab:true,revision:++revision};
+      await act(async()=>globalThis.marathonUpdateBrowser(model));
+      const keys = tree.root.findAllByType('Pressable');
+      assert.deepEqual(keys.map(k=>k.props.accessibilityLabel),['Edit search','Switch to tab, 1 of 3','Next match']);
+      const styles = keys.map(key=>Object.assign({},...key.props.style({pressed:false})));
+      assert(styles.every(s=>s.width>=44 && s.height>=44));
+      assert.equal(styles.reduce((n,s)=>n+s.width,0)+16,width);
+      for (const key of keys) await act(async()=>key.props.onPress());
+      assert.deepEqual(emitted.splice(0),[['cancelMatch',revision],['acceptMatch',revision],['previewMatch',revision]]);
+      await act(async()=>globalThis.marathonUpdateBrowser({...model,matchCount:0,matchPosition:0}));
+      assert.equal(tree.root.findAllByType('Pressable').length,0);
+    }
+  }
+  await act(async()=>tree.unmount());
+  console.log('PASS Marathon Tron search surface, four widths, both appearances and versioned dispatch');
+}
+main().catch(error=>{ console.error(error); process.exitCode=1; });

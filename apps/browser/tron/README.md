@@ -1,0 +1,28 @@
+# Shuri search on Marathon
+
+The optional Fabric surface runs NYC-Tron MatchControls inside the browser plugin. The existing WebEngine layer exposes BrowserData to a Qt Quick item positioned above the editor. The native owner retains the text, results and current profile. Hermes receives sizes, system appearance, counts, position, tab-switch state and a revision. Actions echo that revision so an old tap cannot select a newer result. The accessibility nodes in SearchAccessibility expose the actions on builds with the framework's experimental accessibility bridge off.
+
+## Build
+
+Use the full React Native QNX host workspace with React Native 0.88.1 and its installed dependencies, a built NYC-Tron workspace, Qt 6.11.1 or newer with WebEngine, CMake 3.31.9 or newer, and the regular Marathon build dependencies. Supply the two workspace paths to the existing Marathon app build. For a Linux host the additional CMake arguments are
+
+```sh
+-DSHURI_RN_ROOT="$RNQNX" -DSHURI_TRON_ROOT="$TRON" \
+-DBUILD_TESTING=ON -DRNQNX_BUILD_HERMES=ON -DRNQNX_FETCH_REACT_NATIVE_DEPS=ON \
+-DRNQNX_REQUIRE_FULL_HOST_RENDERER=ON -DRNQNX_ENABLE_HOST_SANITIZERS=OFF
+```
+
+Build the browser target and install the app and its QML plugin together. The plugin embeds the release bytecode as a Qt resource. Keep the generated third-party notices with the deployment. Leaving both paths unset preserves the existing Qt build without the new search surface. Setting only one path fails configuration.
+
+## Host checks
+
+Run from apps/browser with an absolute output directory outside the source tree.
+
+```sh
+node --test tests/local-search.test.cjs
+QT_QPA_PLATFORM=offscreen python3 tests/check-search-qt.py
+node tron/check.cjs "$RNQNX" "$TRON" "$OUT"
+node tron/bundle.cjs "$RNQNX" "$TRON" "$OUT"
+```
+
+The Qt check requires PySide6 Essentials. It exercises the editor owner and Qt accessibility actions against a recording bridge. The React test mounts the native Tron exports using test primitives. Verify the combined plugin separately with real input, rotation, private browsing, keyboard visibility, touch cancellation and screen readers before release.

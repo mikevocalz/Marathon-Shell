@@ -1,0 +1,32 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const {execFileSync} = require('node:child_process');
+const [framework, tron, output] = process.argv.slice(2).map(x=>path.resolve(x));
+const modules = path.join(framework,'node_modules');
+const ui = path.join(tron,'packages/ui/dist');
+const types = path.join(modules,'react-native/types_generated');
+const config = {
+  compilerOptions:{
+    allowJs:true, checkJs:true, strict:true, noEmit:true, target:'ES2022', module:'preserve',
+    moduleResolution:'bundler', allowImportingTsExtensions:true, jsx:'react-jsx',
+    esModuleInterop:true, skipLibCheck:true, types:[],
+    paths:{
+      react:[path.join(modules,'@types/react/index.d.ts')],
+      'react/*':[path.join(modules,'@types/react/*')],
+      'react-native':[path.join(types,'index.d.ts')],
+      'react-native/*':[path.join(types,'*')],
+      'react-native/Libraries/Utilities/Platform':[path.join(framework,'packages/react-native-marathon/Libraries/Utilities/Platform.js')],
+      zustand:[path.join(modules,'zustand/index.d.ts')],
+      '@nyc-tron/ui/components/theme/TronThemeProvider':[path.join(ui,'components/theme/TronThemeProvider.native.d.ts')],
+      '@nyc-tron/ui/*':[path.join(ui,'*')],
+      '@nyc-tron/core/*':[path.join(tron,'packages/core/dist/*')],
+    },
+  },
+  files:['index.js','native-peer.js','contract.d.ts'].map(x=>path.join(__dirname,x)),
+};
+fs.mkdirSync(output,{recursive:true});
+const project = path.join(output,'types.json');
+fs.writeFileSync(project,JSON.stringify(config,null,2));
+const run = (file, args) => execFileSync(file,args,{cwd:__dirname,stdio:'inherit'});
+run(path.join(modules,'.bin/tsc'),['--noEmit','-p',project]);
+run(process.execPath,['test-mounted.cjs',framework,tron]);

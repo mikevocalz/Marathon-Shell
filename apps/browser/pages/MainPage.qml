@@ -129,6 +129,20 @@ Page {
         }
     }
 
+    TronMatches {
+        id: matches
+
+        objectName: "tronMatches"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: toolbar.top
+        width: Math.min(parent.width - 2 * Theme.horizontalPageMargin, 640)
+        height: Math.min(64, toolbar.y)
+        browser: root.browser
+        editor: addressField
+        bridge: webLoader.item?.searchBridge ?? null
+        onAccepted: root.stopEditing()
+    }
+
     SilicaListView {
         id: suggestionView
 
@@ -142,7 +156,7 @@ Page {
         visible: root.browser.editingAddress && count > 0
         verticalLayoutDirection: ListView.BottomToTop
         clip: true
-        model: root.browser.editingAddress ? Logic.suggestions(addressField.text === (root.tab ? root.tab.url : "") ? "" : addressField.text, root.browser.bookmarks, root.browser.history, root.browser.searchEngineName) : []
+        model: root.browser.editingAddress && !matches.visible ? Logic.suggestions(addressField.text === (root.tab ? root.tab.url : "") ? "" : addressField.text, root.browser.isPrivateMode ? [] : root.browser.bookmarks, root.browser.isPrivateMode ? [] : root.browser.history, root.browser.searchEngineName) : []
 
         delegate: ListItem {
             id: suggestion
@@ -306,7 +320,7 @@ Page {
             placeholderText: qsTr("Search or enter address")
             inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
             EnterKey.iconSource: "image://theme/icon-m-enter-accept"
-            EnterKey.onClicked: root.open(text)
+            EnterKey.onClicked: matches.reviewing ? matches.browserAction("acceptMatch", matches.revision) : root.open(text)
         }
     }
 
