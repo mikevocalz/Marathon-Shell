@@ -231,3 +231,51 @@ function indexOfName(list, name) {
 function indexOfUrl(list, url) {
     return list.findIndex(e => e.url === url);
 }
+
+// Keep raw page data on the Marathon owner side of the Tron surface.
+function matchController(browser, query) {
+    const ownerId = browser.currentTab && browser.currentTab.tabId;
+    let position = 0;
+    function collect() {
+        if (browser.isPrivateMode || !browser.currentTab || browser.currentTab.tabId !== ownerId)
+            return [];
+        const tabs = [];
+        for (let i = 0; i < browser.tabs.count; ++i) {
+            const tab = browser.tabs.get(i);
+            if (tab.tabId !== ownerId)
+                tabs.push(tab);
+        }
+        return localResults(query, tabs, browser.bookmarks, browser.history, 8);
+    }
+    const rows = collect();
+    function snapshot() {
+        const row = rows[position - 1];
+        return { matchCount: rows.length, matchPosition: position, switchTab: !!row && row.kind === "tab" };
+    }
+    // The host destroys the controller on edit, blur or profile change.
+    function dispatch(action) {
+        if (action === "cancelMatch")
+            position = 0;
+        else if (action === "previewMatch" && rows.length)
+            position = position % rows.length + 1;
+        const row = rows[position - 1];
+        if (!row)
+            return query;
+        if (!collect().some(r => r.kind === row.kind && r.tabId === row.tabId && r.value === row.value)) {
+            position = 0;
+            rows.length = 0;
+            return query;
+        }
+        if (action === "acceptMatch") {
+            rows.length = 0;
+            position = 0;
+            if (row.kind === "tab")
+                browser.switchToTab(row.tabId);
+            else
+                browser.navigateTo(row.value);
+            return null;
+        }
+        return row.value;
+    }
+    return {snapshot: snapshot, dispatch: dispatch};
+}

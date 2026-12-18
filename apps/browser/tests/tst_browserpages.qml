@@ -94,39 +94,6 @@ TestCase {
         compare(app.currentTab.url, "https://kde.org/");
     }
 
-    function test_switchByStableIdAndIgnoreClosedResults() {
-        const app = makeApp();
-        const page = app.pageStack.currentPage;
-        const target = app.createNewTab("https://target.example/", false);
-        app.createNewTab("https://other.example/", false);
-        const before = app.tabs.count;
-        page.startEditing();
-        page.addressField.text = "TARGET";
-        const row = page.addressResults()[0];
-        compare(row.kind, "tab");
-        compare(row.tabId, target);
-        page.chooseResult(row);
-        compare(app.tabs.count, before);
-        compare(app.currentTab.tabId, target);
-        verify(!app.editingAddress);
-        app.closeTab(target);
-        page.startEditing();
-        const current = app.currentTab.tabId;
-        page.chooseResult(row);
-        compare(app.currentTab.tabId, current);
-        verify(app.editingAddress);
-    }
-
-    function test_privateSuggestionsExcludeNormalRecords() {
-        const app = makeApp([{ url: "https://secret.example/", title: "Secret" }]);
-        app.setPrivateMode(true);
-        const page = app.pageStack.currentPage;
-        page.startEditing();
-        page.addressField.text = "secret";
-        compare(page.addressResults().length, 1);
-        compare(page.addressResults()[0].kind, "search");
-    }
-
     function test_rejectedAddressKeepsTheTypedText() {
         const app = makeApp();
         const page = app.pageStack.currentPage;

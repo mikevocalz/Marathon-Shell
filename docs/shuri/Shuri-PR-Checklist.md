@@ -2,12 +2,12 @@
 
 Track implementation across Marathon phones, foldables, dual screens, tablets and compact R1. Check an item only after attaching evidence for each applicable host. Record unsupported capabilities and remaining work separately.
 
-Keep the mountain artwork, editorial clock, shortcuts and bottom address bar. Follow system appearance. Omit the logo and manual theme switch. Extend Marathon’s native Qt/QML WebEngine browser and reuse NYC-Tron UI on supported React Native surfaces. Preserve existing sessions, preferences and default handlers.
+Keep the mountain artwork, editorial clock, shortcuts and bottom address bar. Follow system appearance. Omit the logo and manual theme switch. Use NYC-Tron UI exclusively for Shuri controls across Marathon and R1. Retain native WebEngine, input and session services. Preserve existing sessions, preferences and default handlers.
 
 ### UI/UX consistency across all releases
 
 - [ ] Use Shuri UI/UX and relevant design, native engineering, anti-slop, accessibility and performance guidance. Identify the actual references and tools used.
-- [ ] Map shared tokens and control states to Marathon Silica and supported NYC-Tron surfaces. Explain platform-specific deviations.
+- [ ] Verify NYC-Tron component imports, theme tokens and states on both hosts. Track remaining legacy controls and missing mounts. Do not ship substitute UI.
 - [ ] Preserve the logo-free, system-themed start screen. Inspect controls, panels and overlays for inconsistent typography, icons, spacing, redundant decoration, invented data and inactive actions.
 - [ ] Compare the same task across device sizes and both appearances. Preserve origin visibility, privacy cues, action order, scroll, focus and drafts across changes of posture.
 - [ ] Exercise keyboard, wheel, touch, pointer, assistive technology, larger text, RTL and reduced motion where supported. Verify error recovery and offline behavior.

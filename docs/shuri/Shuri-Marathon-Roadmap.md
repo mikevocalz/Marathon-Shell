@@ -79,7 +79,7 @@ The inspected v2 branch declares the browser in apps/browser/manifest.json. Brow
 
 - Extend the existing suggestions with stable tab IDs and archive actions. Keep user defaults, the current maximum-tab setting, search engine and legacy import. Preserve the registered browser ID and user-selected default handler. Check the actual routing on target images because Marathon also documents Pacific [27].
 - WebLayer.clearSiteData() currently calls clearCookiesAndCache for the normal and private profiles. It cannot implement Forget this site. Inspect the native data store and test its actual scope. Keep broad cleanup separate and clearly labeled. Omit site-specific erasure if the engine cannot honor it.
-- Use Marathon.Silica, Sailfish.Silica and the platform's QML controls on native Marathon surfaces. Use NYC-Tron UI directly in compatible React Native surfaces. Share semantic tokens, command identifiers, behaviors and fixtures across hosts. Do not import React Native packages in QML or install another runtime solely for styling.
+- Use NYC-Tron UI exclusively for visible browser controls on both hosts. Mount the native exports through React Native. Keep Qt for rendering web content, input, storage and platform integration. Track remaining legacy controls until migrated. A missing host blocks the feature. Do not create Silica or lookalike QML alternatives.
 
 ## Implementation decisions for the agent
 

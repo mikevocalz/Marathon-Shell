@@ -34,3 +34,27 @@ test('local results exclude unsupported schemes and keep distinct URLs', () => {
     assert.deepEqual(Array.from(logic.localResults('marathon', [], [], entries, 8), r => r.value),
         [page.url, page.url + 'other']);
 });
+
+test('Tron snapshot excludes URLs, cancel restores query, stale and private matches fail closed', () => {
+    const active = {tabId: 5};
+    const tabs = [active, {...page}];
+    const switched = [];
+    const browser = {currentTab: active, tabs: {count: 2, get: i => tabs[i]},
+        bookmarks: [], history: [], switchToTab: id => switched.push(id)};
+    const c = logic.matchController(browser, 'atlas');
+    assert.equal(c.snapshot().matchCount, 0);
+    const hit = logic.matchController(browser, 'marathon');
+    assert.equal(hit.dispatch('previewMatch'), page.url);
+    assert.deepEqual({...hit.snapshot()}, {matchCount: 1, matchPosition: 1, switchTab: true});
+    assert.equal(hit.dispatch('cancelMatch'), 'marathon');
+    hit.dispatch('previewMatch');
+    tabs[1].url += 'changed';
+    hit.dispatch('acceptMatch');
+    assert.deepEqual(switched, []);
+    const fresh = logic.matchController(browser, 'marathon');
+    fresh.dispatch('previewMatch');
+    fresh.dispatch('acceptMatch');
+    assert.deepEqual(switched, [21]);
+    browser.isPrivateMode = true;
+    assert.equal(logic.matchController(browser, 'marathon').snapshot().matchCount, 0);
+});
