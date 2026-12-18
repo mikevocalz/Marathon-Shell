@@ -102,6 +102,20 @@ async function main() {
     assert.equal(emitted.length,before+1);
     assert.equal(emitted.at(-1),page ? (busy?'stop':'reload') : 'new');
   }
+  for (const [width,height] of [[220,44],[440,44],[440,88],[524,88]]) {
+    await act(async()=>globalThis.marathonUpdateBrowser({width,height,page:true,busy:false,retry:true,revision:++expectedRevision}));
+    const keys = tree.root.findAllByType('Pressable');
+    assert.equal(keys.length,5);
+    assert.equal(keys[2].props.accessibilityLabel,'Try again');
+    assert.equal(keys[2].findAllByType('Text').some(t=>t.props.children==='Retry'),height>=72 && width>=360);
+    const before = emitted.length;
+    await act(async()=>keys[2].props.onPress());
+    assert.deepEqual(emitted.slice(before),['reload']);
+    await act(async()=>globalThis.marathonUpdateBrowser({retry:false,revision:++expectedRevision}));
+    const reload = tree.root.findAllByType('Pressable')[2];
+    assert.notEqual(reload,keys[2]);
+    assert.equal(reload.props.accessibilityLabel,'Reload');
+  }
   for (const [width,height,dark] of [[220,44,false],[440,64,true],[524,88,false]]) {
     for (const [matchCount,matchPosition,switchTab,labels,commands,submitKind=0] of [
       [2,0,false,['Review 2 matches','Search the web'],['previewMatch','submitAddress'],1],

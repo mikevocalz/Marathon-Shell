@@ -13,7 +13,7 @@ Item {
         ? ["back","next",owner.busy ? "stop" : "reload","tabs","more"]
         : ["history","bookmarks","new","tabs","more"]
     readonly property var names: ({history:"History",bookmarks:"Bookmarks",new:"New tab",tabs:"Tabs",
-        more:"More",back:"Back",next:"Forward",reload:"Reload",stop:"Stop loading"})
+        more:"More",back:"Back",next:"Forward",reload:owner.message ? "Try again" : "Reload",stop:"Stop loading"})
     readonly property bool inserting: !!owner.showEditorControls && !owner.showMatches
     readonly property var keys: inserting ? KeysLayout.addressKeys(width) : []
     readonly property var model: ({
@@ -25,7 +25,7 @@ Item {
         switchTab: !!owner.preview && owner.preview.row.kind === "tab",
         back: owner.current > 0 || !!owner.message || owner.busy,
         next: owner.current + 1 < owner.history.length && !owner.busy,
-        page: owner.pageMode, busy: owner.busy, tabCount: owner.session.tabs.length,
+        page: owner.pageMode, busy: owner.busy, retry: !!owner.message && !owner.busy, tabCount: owner.session.tabs.length,
         focusIndex: owner.focusIndex, dark: owner.dark
     })
     Rectangle { visible: dock.owner.pageMode; anchors.fill: parent; anchors.margins: -20; color: "#081e28" }
@@ -92,13 +92,17 @@ Item {
                 id: key
                 required property string modelData
                 required property int index
+                objectName: "dock_" + modelData
                 readonly property bool fallback: !fabric.mounted || fabric.failed
                 readonly property bool selected: dock.owner.focusIndex === index
                 width: dock.width/5; height: dock.height
                 enabled: modelData === "back" ? dock.model.back : modelData === "next" ? dock.model.next : true
                 Accessible.role: Accessible.Button
                 Accessible.name: dock.names[modelData] + (modelData === "tabs" ? ", " + dock.model.tabCount : "")
-                Accessible.onPressAction: if (enabled) dock.owner.run(modelData)
+                Accessible.onPressAction: if (visible && enabled) {
+                    if (fallback) dock.owner.run(modelData)
+                    else fabric.browserAction(modelData, dock.owner.searchRevision)
+                }
                 Rectangle {
                     visible: key.fallback
                     width: parent.width-8; height: parent.height-8; anchors.centerIn: parent

@@ -9,6 +9,7 @@ interface DockSnapshot {
   switchTab: boolean;
   page: boolean;
   busy: boolean;
+  retry: boolean;
   back: boolean;
   next: boolean;
   dark: boolean;

@@ -142,7 +142,7 @@ Image {
         host->taskQueue()->runSync([&] {
             auto &rt=host->runtime();
             auto model=jsi::Object(rt);
-            for (auto key: {"back","next","busy","page","dark","switchTab","addressKeys"})
+            for (auto key: {"back","next","busy","retry","page","dark","switchTab","addressKeys"})
                 model.setProperty(rt,key,snapshot.value(QString::fromLatin1(key)).toBool());
             for (auto key: {"submitKind", "matchCount","matchPosition","revision"})
                 model.setProperty(rt,key,snapshot.value(QString::fromLatin1(key)).toInt());

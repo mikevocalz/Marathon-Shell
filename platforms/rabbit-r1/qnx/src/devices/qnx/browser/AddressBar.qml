@@ -5,6 +5,7 @@ Rectangle {
     id: bar
     required property var owner
     property alias field: address
+    property bool actionInDock: false
     readonly property bool night: owner.dark
     readonly property color textColor: night ? "#f3fcfb" : "#223733"
     readonly property bool atStart: !owner.pageMode && !owner.editing
@@ -31,7 +32,7 @@ Rectangle {
     }
     TextInput {
         id: address
-        x: bar.atStart ? 74 : 21; y: 0; width: parent.width-x-84; height: parent.height
+        x: bar.atStart ? 74 : 21; y: 0; width: parent.width-x-(bar.actionInDock ? 21 : 84); height: parent.height
         verticalAlignment: TextInput.AlignVCenter; clip: true
         color: activeFocus ? bar.textColor : "transparent"
         font.pixelSize: 27*Math.min(bar.owner.textScale,1.2)
@@ -61,10 +62,12 @@ Rectangle {
     }
     MouseArea {
         enabled: !address.activeFocus
-        anchors.fill: parent; anchors.rightMargin: 82
+        anchors.fill: parent; anchors.rightMargin: bar.actionInDock ? 0 : 82
         onClicked: address.forceActiveFocus()
     }
     Rectangle {
+        objectName: "addressAction"
+        visible: !bar.actionInDock
         anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
         width: Math.min(64,parent.height-12); height: width
         radius: width*0.37

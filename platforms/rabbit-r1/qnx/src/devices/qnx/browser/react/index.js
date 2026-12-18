@@ -27,7 +27,7 @@ const footer = {
 const light = createTronTheme(tronLightTheme, footer);
 const dark = createTronTheme(tronDarkTheme, footer);
 const useBrowser = create(() => ({
-  busy:false, back:false, next:false, page:false, tabCount:1,
+  busy:false, retry:false, back:false, next:false, page:false, tabCount:1,
   addressKeys:false, revision:0, submitKind:0, matchCount:0, matchPosition:0, switchTab:false, focusIndex:-1, dark:false, width:220, height:44,
 }));
 globalThis.marathonUpdateBrowser = snapshot => useBrowser.setState(snapshot);
@@ -76,8 +76,9 @@ function Dock() {
         const {width,height,scale} = geometry(model.width, model.height, index);
         const primary = index === 2;
         const focus = model.focusIndex === index;
+        const retry = model.retry && item.name === 'reload';
         return (
-          <IconButton key={item.name} aria-label={item.label} unstyled targetSize={44}
+          <IconButton key={retry ? 'retry' : item.name} aria-label={item.label} unstyled targetSize={44}
             disabled={!!item.disabled}
             onPress={() => globalThis.marathonBrowserAction(item.name, model.revision)}
             style={({pressed}) => ({
@@ -92,7 +93,9 @@ function Dock() {
                 backgroundColor:primary ? colors.primary : 'transparent',
                 borderRadius:shape.controlRadius * scale, alignItems:'center', justifyContent:'center',
               }}>
-                <Glyph item={item} size={22 * scale} ink={primary ? colors.onPrimary : colors.text}/>
+                {retry && 40 * scale >= 64
+                  ? <Text numberOfLines={1} style={{fontSize:16,fontWeight:'600',color:colors.onPrimary}}>Retry</Text>
+                  : <Glyph item={item} size={22 * scale} ink={primary ? colors.onPrimary : colors.text}/>}
               </View>
             }
           />

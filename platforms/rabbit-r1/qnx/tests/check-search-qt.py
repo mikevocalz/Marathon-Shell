@@ -102,6 +102,26 @@ Window {
     function goHome() { exits++ }
     function commit(delta) { return true }
     Browser { id: browser; anchors.fill: parent; shell: win }
+    function beginRequest() {
+        browser.input.focus = false
+        browser.changed = false
+        browser.requested = "https://private.test/secret?token=private"
+        browser.busy = true
+        return board.model.busy && !board.model.retry && !action("addressAction").visible &&
+            !action("legacyRecovery").visible && !JSON.stringify(board.model).includes("private")
+    }
+    function checkRetry() {
+        if (browser.busy || !board.model.retry || !browser.message ||
+            action("addressAction").visible || action("legacyRecovery").visible) return false
+        const stale = board.model.revision
+        browser.requested = "https://private.test/next"
+        board.controls.browserAction("reload",stale)
+        return board.requests.length === 2 && !JSON.stringify(board.model).includes("private")
+    }
+    function retried() {
+        return board.requests.length === 3 && board.requests[2] === browser.requested &&
+            browserTitle === "Private tab" && !browserAddress
+    }
     function exercise() {
         browser.input.clear()
         if (!board.model.addressKeys) return "address keys not mounted"
@@ -114,6 +134,7 @@ Window {
         board.controls.browserAction("keyCom",before)
         if (browser.input.text !== "atl" || board.model.addressKeys) return "stale insertion"
         if (!browser.showMatches || board.model.matchCount !== 3) return "no results"
+        if (action("addressAction").visible) return "duplicate submit"
         if (JSON.stringify(board.model).includes("atl")) return "query leak"
         if (board.model.submitKind !== 1 || board.requests.length) return "automatic search"
         board.controls.browserAction("submitAddress",board.model.revision)
@@ -203,5 +224,11 @@ assert window.restored(), "Escape should restore the draft, caret and selection"
 result = window.exercise()
 if result != "pass":
     raise AssertionError(result)
-print("PASS R1 Qt search, stale actions, wheel, cancellation, edit and privacy")
+assert window.beginRequest()
+app.processEvents()
+press("dock_stop", "Stop loading")
+assert window.checkRetry()
+press("dock_reload", "Try again")
+assert window.retried()
+print("PASS R1 Qt search, stale actions, wheel, cancellation, edit, privacy and retry")
 window.close()

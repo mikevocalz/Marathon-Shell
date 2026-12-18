@@ -47,6 +47,8 @@ Rectangle {
     onOverlayChanged: ++searchRevision
     onSessionChanged: ++searchRevision
     onBusyChanged: ++searchRevision
+    onMessageChanged: ++searchRevision
+    onRequestedChanged: ++searchRevision
     onMatchesChanged: ++searchRevision
     onPreviewChanged: ++searchRevision
     readonly property var matches: editing && changed && !tab.privateMode && dock.tronReady
@@ -342,6 +344,7 @@ Rectangle {
     AddressBar {
         id: addressBar
         owner: browser
+        actionInDock: dock.tronReady && (browser.editing ? browser.showMatches : browser.busy || !!browser.message)
         x: browser.pad
         width: parent.width-2*x
         height: browser.editing ? 79 : browser.pageMode ? 62 : 88
@@ -369,6 +372,8 @@ Rectangle {
             }
         }
         TronButton {
+            objectName: "legacyRecovery"
+            visible: !dock.tronReady
             anchors.horizontalCenter: parent.horizontalCenter
             width: 204; height: 76; primary: true
             label: browser.busy ? "Stop" : "Try again"
@@ -379,7 +384,7 @@ Rectangle {
         id: dock
         onLayoutChanged: ++browser.searchRevision
         owner: browser
-        x: browser.pad
+        x: Math.min(browser.pad, Math.max(0, (parent.width - 220) / 2))
         y: browser.showEditorControls ? addressBar.y+addressBar.height+12 : browser.restingDockY
         width: parent.width-2*x; height: browser.showEditorControls ? 64 : 88
         visible: browser.showDock || browser.showEditorControls
