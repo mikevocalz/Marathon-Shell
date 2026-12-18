@@ -2,10 +2,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "react/address-keys.js" as KeysLayout
 import "Session.js" as Session
+
 Item {
     id: dock
     required property var owner
-    signal layoutChanged()
+    signal layoutChanged
     // Once the width is capped a resize can move the whole hit area without
     // resizing it. Reject queued activations from the previous position too.
     onXChanged: layoutChanged()
@@ -13,27 +14,43 @@ Item {
     onWidthChanged: layoutChanged()
     onHeightChanged: layoutChanged()
     readonly property bool tronReady: board.fabricBrowser && fabric.mounted && !fabric.failed && width >= 220 && height >= 44
-    readonly property var actions: owner.pageMode
-        ? ["back","next",owner.busy ? "stop" : "reload","tabs","more"]
-        : ["history","bookmarks","new","tabs","more"]
-    readonly property var names: ({history:"History",bookmarks:"Bookmarks",new:"New tab",tabs:"Tabs",
-        more:"More",back:"Back",next:"Forward",reload:owner.message ? "Try again" : "Reload",stop:"Stop loading"})
+    readonly property var actions: owner.pageMode ? ["back", "next", owner.busy ? "stop" : "reload", "tabs", "more"] : ["history", "bookmarks", "new", "tabs", "more"]
+    readonly property var names: ({
+            history: "History",
+            bookmarks: "Bookmarks",
+            new: "New tab",
+            tabs: "Tabs",
+            more: "More",
+            back: "Back",
+            next: "Forward",
+            reload: owner.message ? "Try again" : "Reload",
+            stop: "Stop loading"
+        })
     readonly property bool inserting: !!owner.showEditorControls && !owner.showMatches
     readonly property int submitKind: owner.showEditorControls && !owner.preview ? Session.submitKind(owner.input.text) : 0
-    readonly property var keys: inserting ? KeysLayout.addressKeys(width,submitKind) : []
+    readonly property var keys: inserting ? KeysLayout.addressKeys(width, submitKind) : []
     readonly property var model: ({
-        addressKeys: inserting,
-        revision: owner.searchRevision,
-        submitKind: dock.submitKind,
-        matchCount: owner.showMatches ? owner.matches.length : 0,
-        matchPosition: owner.preview ? owner.preview.index + 1 : 0,
-        switchTab: !!owner.preview && owner.preview.row.kind === "tab",
-        back: owner.current > 0 || !!owner.message || owner.busy,
-        next: owner.current + 1 < owner.history.length && !owner.busy,
-        page: owner.pageMode, busy: owner.busy, retry: !!owner.message && !owner.busy, tabCount: owner.session.tabs.length,
-        focusIndex: owner.focusIndex, dark: owner.dark
-    })
-    Rectangle { visible: dock.owner.pageMode; anchors.fill: parent; anchors.margins: -20; color: "#081e28" }
+            addressKeys: inserting,
+            revision: owner.searchRevision,
+            submitKind: dock.submitKind,
+            matchCount: owner.showMatches ? owner.matches.length : 0,
+            matchPosition: owner.preview ? owner.preview.index + 1 : 0,
+            switchTab: !!owner.preview && owner.preview.row.kind === "tab",
+            back: owner.current > 0 || !!owner.message || owner.busy,
+            next: owner.current + 1 < owner.history.length && !owner.busy,
+            page: owner.pageMode,
+            busy: owner.busy,
+            retry: !!owner.message && !owner.busy,
+            tabCount: owner.session.tabs.length,
+            focusIndex: owner.focusIndex,
+            dark: owner.dark
+        })
+    Rectangle {
+        visible: dock.owner.pageMode
+        anchors.fill: parent
+        anchors.margins: -20
+        color: "#081e28"
+    }
     Item {
         id: fabric
         anchors.fill: parent
@@ -41,38 +58,49 @@ Item {
         property bool failed: false
         visible: board.fabricBrowser && !failed && width >= 220 && height >= 44
         enabled: visible && dock.visible
-        function browserAction(action,revision) {
-            if (!visible || !mounted || !dock.visible || revision !== dock.owner.searchRevision) return
-            if (dock.owner.editing && dock.owner.input.inputMethodComposing) return
+        function browserAction(action, revision) {
+            if (!visible || !mounted || !dock.visible || revision !== dock.owner.searchRevision)
+                return;
+            if (dock.owner.editing && dock.owner.input.inputMethodComposing)
+                return;
             if (action === "submitAddress") {
-                if (!dock.submitKind || !dock.owner.editing || dock.owner.preview) return
-                ++dock.owner.searchRevision
-                dock.owner.enter()
-                return
+                if (!dock.submitKind || !dock.owner.editing || dock.owner.preview)
+                    return;
+                ++dock.owner.searchRevision;
+                dock.owner.enter();
+                return;
             }
             if (dock.inserting) {
-                const key = dock.keys.find(item => item.action === action)
-                if (key) dock.owner.shell.typeAddress(key.text)
-                return
+                const key = dock.keys.find(item => item.action === action);
+                if (key)
+                    dock.owner.shell.typeAddress(key.text);
+                return;
             }
-            if (dock.owner.showMatches) dock.owner.matchAction(action)
+            if (dock.owner.showMatches)
+                dock.owner.matchAction(action);
             else if (dock.actions.includes(action)) {
-                if ((action === "back" && !dock.model.back) || (action === "next" && !dock.model.next)) return
-                dock.owner.run(action)
+                if ((action === "back" && !dock.model.back) || (action === "next" && !dock.model.next))
+                    return;
+                dock.owner.run(action);
             }
         }
         function start() {
-            if (!board.fabricBrowser || failed || mounted || width < 220 || height < 44) return
-            mounted = board.mountControls(fabric)
-            failed = !mounted || !board.updateControls(dock.model)
+            if (!board.fabricBrowser || failed || mounted || width < 220 || height < 44)
+                return;
+            mounted = board.mountControls(fabric);
+            failed = !mounted || !board.updateControls(dock.model);
         }
-        Component.onCompleted: if (board.fabricBrowser) Qt.callLater(start)
-        onWidthChanged: if (board.fabricBrowser && !mounted) Qt.callLater(start)
-        Component.onDestruction: if (mounted) board.releaseControls()
+        Component.onCompleted: if (board.fabricBrowser)
+            Qt.callLater(start)
+        onWidthChanged: if (board.fabricBrowser && !mounted)
+            Qt.callLater(start)
+        Component.onDestruction: if (mounted)
+            board.releaseControls()
         Connections {
             target: dock
             function onModelChanged() {
-                if (fabric.mounted && !fabric.failed) fabric.failed = !board.updateControls(dock.model)
+                if (fabric.mounted && !fabric.failed)
+                    fabric.failed = !board.updateControls(dock.model);
             }
         }
     }
@@ -104,35 +132,62 @@ Item {
                 required property string modelData
                 required property int index
                 objectName: "dock_" + modelData
-                readonly property bool fallback: !dock.tronReady
+                // The QML drawing exists only for isolated host fixtures.
+                // A QNX image is configured only with the NYC-Tron Fabric SDK.
+                readonly property bool fallback: board.testing === true && !dock.tronReady
                 readonly property bool selected: dock.owner.focusIndex === index
-                width: dock.width/5; height: dock.height
+                width: dock.width / 5
+                height: dock.height
                 enabled: modelData === "back" ? dock.model.back : modelData === "next" ? dock.model.next : true
                 Accessible.role: Accessible.Button
                 Accessible.name: dock.names[modelData] + (modelData === "tabs" ? ", " + dock.model.tabCount : "")
                 Accessible.onPressAction: if (visible && enabled) {
-                    if (fallback) dock.owner.run(modelData)
-                    else fabric.browserAction(modelData, dock.owner.searchRevision)
+                    if (fallback)
+                        dock.owner.run(modelData);
+                    else
+                        fabric.browserAction(modelData, dock.owner.searchRevision);
                 }
                 Rectangle {
                     visible: key.fallback
-                    width: parent.width-8; height: parent.height-8; anchors.centerIn: parent
+                    width: parent.width - 8
+                    height: parent.height - 8
+                    anchors.centerIn: parent
                     color: key.index === 2 ? dock.owner.aqua : pointer.pressed ? "#44666d" : "transparent"
                     border.color: key.selected ? dock.owner.aqua : "transparent"
-                    border.width: 3; radius: 27; opacity: key.enabled ? 1 : 0.38
+                    border.width: 3
+                    radius: 27
+                    opacity: key.enabled ? 1 : 0.38
                     Image {
-                        anchors.centerIn: parent; width: 44; height: 44
+                        anchors.centerIn: parent
+                        width: 44
+                        height: 44
                         visible: key.modelData !== "tabs"
-                        source: visible ? "glyph/"+key.modelData+".svg" : ""
+                        source: visible ? "glyph/" + key.modelData + ".svg" : ""
                     }
                     Rectangle {
-                        anchors.centerIn: parent; width: 41; height: width; radius: 11
+                        anchors.centerIn: parent
+                        width: 41
+                        height: width
+                        radius: 11
                         visible: key.modelData === "tabs"
-                        color: "transparent"; border.width: 3; border.color: "white"
-                        Text { anchors.centerIn: parent; text: dock.model.tabCount; color: "white"; font.pixelSize: 22; font.weight: Font.DemiBold }
+                        color: "transparent"
+                        border.width: 3
+                        border.color: "white"
+                        Text {
+                            anchors.centerIn: parent
+                            text: dock.model.tabCount
+                            color: "white"
+                            font.pixelSize: 22
+                            font.weight: Font.DemiBold
+                        }
                     }
                 }
-                MouseArea { id: pointer; anchors.fill: parent; enabled: key.fallback; onClicked: dock.owner.run(key.modelData) }
+                MouseArea {
+                    id: pointer
+                    anchors.fill: parent
+                    enabled: key.fallback
+                    onClicked: dock.owner.run(key.modelData)
+                }
             }
         }
     }

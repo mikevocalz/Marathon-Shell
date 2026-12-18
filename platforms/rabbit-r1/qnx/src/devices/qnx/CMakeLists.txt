@@ -112,6 +112,10 @@ if(NOT CMAKE_CROSSCOMPILING AND (R1_WEBENGINE OR R1_JS_ROOT))
 endif()
 
 set(R1_MARATHON_SDK "" CACHE PATH "Exported React Native QNX AArch64 SDK and Marathon bundle")
+if(CMAKE_SYSTEM_NAME STREQUAL "QNX" AND NOT R1_MARATHON_SDK)
+    message(FATAL_ERROR
+        "The R1 QNX image requires R1_MARATHON_SDK so Shuri browser controls use NYC-Tron.")
+endif()
 if(R1_MARATHON_SDK)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "QNX" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
         message(FATAL_ERROR "The exported Marathon Fabric surface requires 64-bit QNX")
