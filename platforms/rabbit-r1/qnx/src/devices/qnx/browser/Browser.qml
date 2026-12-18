@@ -69,10 +69,6 @@ Rectangle {
     }
     function matchAction(action,step) {
         if (!showMatches || address.inputMethodComposing) return
-        if (action === "submitAddress") {
-            if (!preview) enter()
-            return
-        }
         if (action === "cancelMatch") { clearPreview(); return }
         if (action === "previewMatch") {
             const rows = matches
@@ -344,7 +340,7 @@ Rectangle {
     AddressBar {
         id: addressBar
         owner: browser
-        actionInDock: dock.tronReady && (browser.editing ? browser.showMatches : browser.busy || !!browser.message)
+        actionInDock: dock.tronReady && (browser.editing || browser.busy || !!browser.message)
         x: browser.pad
         width: parent.width-2*x
         height: browser.editing ? 79 : browser.pageMode ? 62 : 88

@@ -149,7 +149,7 @@ async function main() {
     assert.equal(tree.root.findAllByType('Pressable').length,5);
   }
   for (const width of [220,300,429,430,440,524]) {
-    await act(async()=>globalThis.marathonUpdateBrowser({width,addressKeys:true,revision:++expectedRevision}));
+    await act(async()=>globalThis.marathonUpdateBrowser({width,addressKeys:true,submitKind:0,revision:++expectedRevision}));
     const keys = tree.root.findAllByType('Pressable');
     const styles = keys.map(k=>Object.assign({},...k.props.style({pressed:false})));
     assert.equal(keys.length,width >= 430 ? 7 : width >= 378 ? 6 : width >= 326 ? 5 : width >= 266 ? 4 : 3);
@@ -159,6 +159,21 @@ async function main() {
     const before = emitted.length;
     for (const key of keys) await act(async()=>key.props.onPress());
     assert.deepEqual(emitted.slice(before),['keyHttps','keyWww','keyCom','keyOrg','keyNet','keyHyphen','keyAt'].slice(0,keys.length));
+  }
+  for (const width of [220,221,239,280,319,440,524,640]) {
+    for (const [submitKind,label] of [[1,'Search the web'],[2,'Go to address']]) {
+      await act(async()=>globalThis.marathonUpdateBrowser({width,addressKeys:true,submitKind,matchCount:0,revision:++expectedRevision}));
+      const keys = tree.root.findAllByType('Pressable');
+      assert.equal(keys.at(-1).props.accessibilityLabel,label);
+      assert.equal(keys[0].props.accessibilityLabel,'Insert HTTPS prefix');
+      const styles = keys.map(k=>Object.assign({},...k.props.style({pressed:false})));
+      assert(styles.every(s=>s.width>=44 && s.height>=44));
+      assert.equal(styles.reduce((sum,s)=>sum+s.width,0)+8*(keys.length-1),width);
+      assert.notEqual(styles[0].backgroundColor,styles.at(-1).backgroundColor);
+      const before = emitted.length;
+      await act(async()=>keys.at(-1).props.onPress());
+      assert.deepEqual(emitted.slice(before),['submitAddress']);
+    }
   }
   await act(async()=>tree.unmount());
   assert.equal(sources.size,8);

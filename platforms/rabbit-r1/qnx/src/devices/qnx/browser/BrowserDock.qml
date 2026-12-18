@@ -15,11 +15,12 @@ Item {
     readonly property var names: ({history:"History",bookmarks:"Bookmarks",new:"New tab",tabs:"Tabs",
         more:"More",back:"Back",next:"Forward",reload:owner.message ? "Try again" : "Reload",stop:"Stop loading"})
     readonly property bool inserting: !!owner.showEditorControls && !owner.showMatches
-    readonly property var keys: inserting ? KeysLayout.addressKeys(width) : []
+    readonly property int submitKind: owner.showEditorControls && !owner.preview ? Session.submitKind(owner.input.text) : 0
+    readonly property var keys: inserting ? KeysLayout.addressKeys(width,submitKind) : []
     readonly property var model: ({
         addressKeys: inserting,
         revision: owner.searchRevision,
-        submitKind: owner.showMatches && !owner.preview ? Session.submitKind(owner.input.text) : 0,
+        submitKind: dock.submitKind,
         matchCount: owner.showMatches ? owner.matches.length : 0,
         matchPosition: owner.preview ? owner.preview.index + 1 : 0,
         switchTab: !!owner.preview && owner.preview.row.kind === "tab",
@@ -39,6 +40,12 @@ Item {
         function browserAction(action,revision) {
             if (!visible || !mounted || !dock.visible || revision !== dock.owner.searchRevision) return
             if (dock.owner.editing && dock.owner.input.inputMethodComposing) return
+            if (action === "submitAddress") {
+                if (!dock.submitKind || !dock.owner.editing || dock.owner.preview) return
+                ++dock.owner.searchRevision
+                dock.owner.enter()
+                return
+            }
             if (dock.inserting) {
                 const key = dock.keys.find(item => item.action === action)
                 if (key) dock.owner.shell.typeAddress(key.text)

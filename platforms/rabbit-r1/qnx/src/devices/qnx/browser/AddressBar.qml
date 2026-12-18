@@ -52,6 +52,8 @@ Rectangle {
         }
         onAccepted: bar.owner.enter()
         onTextChanged: if (!bar.owner.assigning) {
+            // Private and unmatched drafts can change without changing the match list.
+            ++bar.owner.searchRevision
             bar.owner.preview = null
             bar.owner.changed = true
         }

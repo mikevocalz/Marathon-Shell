@@ -58,15 +58,15 @@ function Dock() {
   const {colors, shape} = context.theme;
   if (model.addressKeys) {
     return <View style={{width:model.width,height:model.height,flexDirection:'row',justifyContent:'space-between'}}>
-      {addressKeys(model.width).map(key => (
-        <IconButton key={key.action} unstyled targetSize={44} aria-label={key.label}
+      {addressKeys(model.width,model.submitKind).map(key => (
+        <IconButton key={key.label} unstyled targetSize={44} aria-label={key.label}
           onPress={()=>globalThis.marathonBrowserAction(key.action,model.revision)}
           style={({pressed})=>({
             width:key.width, height:model.height, borderRadius:shape.controlRadius,
-            alignItems:'center', justifyContent:'center', backgroundColor:colors.onPrimary,
+            alignItems:'center', justifyContent:'center', backgroundColor:key.action === 'submitAddress' ? colors.primary : colors.onPrimary,
             opacity:pressed?0.7:1,
           })}
-          icon={<Text numberOfLines={1} style={{fontSize:16,color:colors.text,fontWeight:'500'}}>{key.text}</Text>}/>
+          icon={<Text numberOfLines={1} style={{fontSize:16,color:key.action === 'submitAddress' ? colors.onPrimary : colors.text,fontWeight:key.action === 'submitAddress' ? '600' : '500'}}>{key.text}</Text>}/>
       ))}
     </View>;
   }

@@ -102,6 +102,26 @@ Window {
     function goHome() { exits++ }
     function commit(delta) { return true }
     Browser { id: browser; anchors.fill: parent; shell: win }
+    function startPrivate() {
+        browser.message = ""
+        browser.input.forceActiveFocus()
+        browser.input.clear()
+        browser.width = 220
+        board.controls.browserAction("submitAddress",board.model.revision)
+        browser.input.text = "first private draft"
+        const stale = board.model.revision
+        browser.input.text = "second private draft"
+        board.controls.browserAction("submitAddress",stale)
+        return browser.tab.privateMode && board.model.addressKeys && !board.model.matchCount &&
+            board.model.submitKind === 1 && !action("addressAction").visible && board.requests.length === 3 &&
+            !JSON.stringify(board.model).includes("private")
+    }
+    function submitUrl() {
+        if (board.requests.length !== 4 || !board.requests[3].endsWith("q=second%20private%20draft")) return false
+        browser.input.text = "https://private.test/page"
+        return board.model.submitKind === 2 && board.model.addressKeys && !JSON.stringify(board.model).includes("private")
+    }
+    function submitted() { return board.requests.length === 5 && board.requests[4] === browser.input.text }
     function beginRequest() {
         browser.input.focus = false
         browser.changed = false
@@ -230,5 +250,12 @@ press("dock_stop", "Stop loading")
 assert window.checkRetry()
 press("dock_reload", "Try again")
 assert window.retried()
+assert window.startPrivate()
+app.processEvents()
+press("submitAddress", "Search the web")
+assert window.submitUrl()
+app.processEvents()
+press("submitAddress", "Go to address")
+assert window.submitted()
 print("PASS R1 Qt search, stale actions, wheel, cancellation, edit, privacy and retry")
 window.close()

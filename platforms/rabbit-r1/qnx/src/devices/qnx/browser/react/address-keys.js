@@ -11,14 +11,21 @@ const keys = [
   {action:'keyAt', text:'@', label:'Insert at sign', min:44},
 ];
 
-/** @param {number} width */
-function addressKeys(width) {
+/** @param {number} width
+ *  @param {number} submitKind */
+function addressKeys(width, submitKind = 0) {
   const visible = keys.slice();
-  let spare = Math.floor(width) - visible.reduce((sum, k) => sum + k.min, 0) - 8*(visible.length-1);
+  /** @type {typeof keys[number] | null} */
+  const submit = submitKind === 2
+    ? {action:'submitAddress', text:'Go', label:'Go to address', min:64}
+    : submitKind === 1 ? {action:'submitAddress', text:'Search', label:'Search the web', min:88} : null;
+  // Drop trailing shortcuts first. Submission stays at the trailing edge.
+  let spare = Math.floor(width) - (submit ? submit.min + 8 : 0) - visible.reduce((sum, k) => sum + k.min, 0) - 8*(visible.length-1);
   while (spare < 0 && visible.length) {
     const removed = visible.pop();
     if (removed) spare += removed.min + 8;
   }
+  if (submit) visible.push(submit);
   let x = 0;
   return visible.map((key,index) => {
     const extra = Math.floor(spare/(visible.length-index));
