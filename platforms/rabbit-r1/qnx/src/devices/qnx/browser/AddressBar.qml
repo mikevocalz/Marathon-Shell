@@ -40,7 +40,10 @@ Rectangle {
         inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
         Accessible.name: "Search or enter URL"
         onAccepted: bar.owner.enter()
-        onTextChanged: if (!bar.owner.assigning) bar.owner.changed = true
+        onTextChanged: if (!bar.owner.assigning) {
+            bar.owner.preview = null
+            bar.owner.changed = true
+        }
         onActiveFocusChanged: if (activeFocus) {
             bar.owner.focusIndex = -1
             if (!bar.owner.changed && text.length) selectAll()

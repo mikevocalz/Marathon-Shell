@@ -3,12 +3,16 @@ import QtQuick
 Item {
     id: dock
     required property var owner
+    readonly property bool tronReady: board.fabricBrowser && fabric.mounted && !fabric.failed
     readonly property var actions: owner.pageMode
         ? ["back","next",owner.busy ? "stop" : "reload","tabs","more"]
         : ["history","bookmarks","new","tabs","more"]
     readonly property var names: ({history:"History",bookmarks:"Bookmarks",new:"New tab",tabs:"Tabs",
         more:"More",back:"Back",next:"Forward",reload:"Reload",stop:"Stop loading"})
     readonly property var model: ({
+        matchCount: owner.showMatches ? owner.matches.length : 0,
+        matchPosition: owner.preview ? owner.preview.index + 1 : 0,
+        switchTab: !!owner.preview && owner.preview.row.kind === "tab",
         back: owner.current > 0 || !!owner.message || owner.busy,
         next: owner.current + 1 < owner.history.length && !owner.busy,
         page: owner.pageMode, busy: owner.busy, tabCount: owner.session.tabs.length,
@@ -23,7 +27,9 @@ Item {
         visible: board.fabricBrowser && !failed
         enabled: visible && dock.visible
         function browserAction(action) {
-            if (visible && mounted && dock.actions.includes(action)) dock.owner.run(action)
+            if (!visible || !mounted || !dock.visible) return
+            if (dock.owner.showMatches) dock.owner.matchAction(action)
+            else if (dock.actions.includes(action)) dock.owner.run(action)
         }
         function start() {
             if (!board.fabricBrowser || failed || mounted || width < 220 || height < 44) return
@@ -43,7 +49,7 @@ Item {
     Row {
         anchors.fill: parent
         Repeater {
-            model: dock.actions
+            model: dock.owner.showMatches ? [] : dock.actions
             delegate: Item {
                 id: key
                 required property string modelData

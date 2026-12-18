@@ -98,6 +98,13 @@ async function main() {
     assert.equal(emitted.length,before+1);
     assert.equal(emitted.at(-1),page ? (busy?'stop':'reload') : 'new');
   }
+  for (const [matchPosition,labels] of [[0,['Review 2 matches']],[1,['Edit','Switch 1/2','Next']]]) {
+    await act(async()=>globalThis.marathonUpdateBrowser({matchCount:2,matchPosition,switchTab:true}));
+    const keys = tree.root.findAllByType('Pressable');
+    assert.deepEqual(keys.map(key=>key.props.accessibilityLabel),labels);
+    await act(async()=>keys[matchPosition].props.onPress());
+    assert.equal(emitted.at(-1),matchPosition?'acceptMatch':'previewMatch');
+  }
   await act(async()=>tree.unmount());
   assert.equal(sources.size,8);
   if (process.argv[4]) fs.writeFileSync(process.argv[4],Array.from(sources).join('\n')+'\n');

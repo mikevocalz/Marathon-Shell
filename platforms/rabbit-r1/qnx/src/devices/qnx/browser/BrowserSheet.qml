@@ -11,20 +11,12 @@ Rectangle {
     property int selected: -1
     property int editingIndex: -1
     property string issue: ""
-    readonly property var titles: ({matches:"Local matches",tabs:"Tabs",more:"Menu",history:"History",bookmarks:"Bookmarks",
+    readonly property var titles: ({tabs:"Tabs",more:"Menu",history:"History",bookmarks:"Bookmarks",
         shortcuts:"Shortcuts",edit:editingIndex < 0 ? "New shortcut" : "Edit shortcut",
         clear:"Clear browsing history?",remove:"Remove shortcut?"})
     readonly property var rows: {
         function item(action,label,index,detail) { return {action:action,label:label,n:index,detail:detail||""} }
         let data = []
-        if (mode === "matches") {
-            return owner.matches.map(match => {
-                const prefix = match.kind === "tab" ? qsTr("Switch to tab") :
-                    match.kind === "bookmark" ? qsTr("Bookmark") : qsTr("History")
-                return {action:"match", match:match, label:prefix + " · " + match.title,
-                    detail:Session.origin(match.value)}
-            })
-        }
         if (mode === "tabs") {
             for (let i=0;i<s.tabs.length;i++) {
                 const tab = s.tabs[i]
@@ -67,11 +59,6 @@ Rectangle {
     }
     function back() {
         if (editor) { editor.focus = false; return }
-        if (mode === "matches") {
-            owner.openPanel("")
-            owner.input.forceActiveFocus()
-            return
-        }
         owner.openPanel(mode === "clear" ? "history" : mode === "remove" ? "edit" : edit ? "shortcuts" : "")
     }
     function wheel(step) {
@@ -85,16 +72,6 @@ Rectangle {
         else pick(rows[selected])
     }
     function pick(row) {
-        if (row.action === "match") {
-            if (row.match.kind === "tab") {
-                const index = Session.resolveMatch(s, row.match)
-                if (index < 0) { back(); return }
-                owner.tabAction("switch", index)
-            } else if (!owner.tab.privateMode && Session.safe(row.match.value)) {
-                owner.visit(row.match.value)
-            }
-            return
-        }
         if (row.action === "switch") owner.tabAction("switch",row.n)
         else if (row.action === "visit") owner.visit(s[mode][row.n].url)
         else if (row.action === "edit" || row.action === "add") editShortcut(row.action === "add" ? -1 : row.n)
@@ -199,7 +176,7 @@ Rectangle {
             Text {
                 visible: !list.count; width: parent.width; y: 22; horizontalAlignment: Text.AlignHCenter
                 color: sheet.owner.muted; font.pixelSize: 22
-                text: sheet.mode === "matches" ? "No local matches" : sheet.mode === "history" ? "No browsing history" : "No bookmarks yet"
+                text: sheet.mode === "history" ? "No browsing history" : "No bookmarks yet"
             }
         }
         Column {

@@ -1,5 +1,8 @@
 type DockSymbol = 'back' | 'next' | 'stop' | 'reload' | 'history' | 'bookmarks' | 'new' | 'more';
 interface DockSnapshot {
+  matchCount: number;
+  matchPosition: number;
+  switchTab: boolean;
   page: boolean;
   busy: boolean;
   back: boolean;
@@ -13,5 +16,5 @@ interface DockSnapshot {
 type DockItem = {label:string; disabled?:boolean} & (
   {name:'tabs'; count:number} | {name:DockSymbol; count?:never}
 );
-declare var marathonBrowserAction: (action: DockItem['name']) => void;
+declare var marathonBrowserAction: (action: DockItem['name'] | 'previewMatch' | 'acceptMatch' | 'cancelMatch') => void;
 declare var marathonUpdateBrowser: (snapshot: DockSnapshot) => void;

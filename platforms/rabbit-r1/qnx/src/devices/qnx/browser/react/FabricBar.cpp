@@ -108,7 +108,8 @@ Image {
                 if (item && count==1 && args[0].isString()) {
                     const auto name=QString::fromStdString(args[0].asString(runtime).utf8(runtime));
                     if (name=="back" || name=="next" || name=="stop" || name=="reload" ||
-                        name=="new" || name=="tabs" || name=="more" || name=="history" || name=="bookmarks")
+                        name=="new" || name=="tabs" || name=="more" || name=="history" || name=="bookmarks" ||
+                        name=="previewMatch" || name=="acceptMatch" || name=="cancelMatch")
                         QMetaObject::invokeMethod(item,"browserAction",Qt::QueuedConnection,Q_ARG(QVariant,QVariant(name)));
                 }
                 return jsi::Value::undefined();
@@ -133,8 +134,10 @@ Image {
         host->taskQueue()->runSync([&] {
             auto &rt=host->runtime();
             auto model=jsi::Object(rt);
-            for (auto key: {"back","next","busy","page","dark"})
+            for (auto key: {"back","next","busy","page","dark","switchTab"})
                 model.setProperty(rt,key,snapshot.value(QString::fromLatin1(key)).toBool());
+            for (auto key: {"matchCount","matchPosition"})
+                model.setProperty(rt,key,snapshot.value(QString::fromLatin1(key)).toInt());
             model.setProperty(rt,"tabCount",snapshot.value(QStringLiteral("tabCount"),1).toInt());
             model.setProperty(rt,"focusIndex",snapshot.value(QStringLiteral("focusIndex"),-1).toInt());
             model.setProperty(rt,"width",dimensions.width());

@@ -39,6 +39,41 @@ Rectangle {
     property string notification: ""
     property bool busy: false
     property bool changed: false
+    property var preview: null
+    readonly property var matches: editing && changed && !tab.privateMode && dock.tronReady
+        ? (preview ? preview.rows : Session.localResults(session,address.text)) : []
+    readonly property bool showMatches: matches.length > 0
+    onShowMatchesChanged: if (!showMatches && preview) clearPreview()
+    function clearPreview() {
+        if (!preview) return
+        const query = preview.query
+        preview = null
+        setAddress(query)
+        changed = true
+    }
+    function matchAction(action) {
+        if (!showMatches) return
+        if (action === "cancelMatch") { clearPreview(); return }
+        if (action === "previewMatch") {
+            const rows = matches
+            const index = preview ? (preview.index+1)%rows.length : 0
+            preview = {rows:rows, index:index, row:rows[index], query:preview ? preview.query : address.text}
+            assigning = true
+            address.text = preview.row.value
+            address.cursorPosition = 0
+            assigning = false
+        } else if (action === "acceptMatch" && preview) {
+            const row = preview.row
+            const valid = address.text === row.value && Session.localResults(session,preview.query)
+                .some(r => r.kind === row.kind && r.value === row.value && r.tabId === row.tabId)
+            clearPreview()
+            if (!valid) return
+            if (row.kind === "tab") {
+                const index = Session.resolveMatch(session,row)
+                if (index >= 0) tabAction("switch",index)
+            } else visit(row.value)
+        }
+    }
     property bool assigning: false
     property bool restoring: false
     property string requested: ""
@@ -72,6 +107,7 @@ Rectangle {
         changed = false
     }
     function rememberDraft() {
+        if (preview) clearPreview()
         const drafts = shell.browserDrafts
         if (changed || editing || (busy && !restoring) || message)
             drafts[tab.id] = {text:address.text, start:address.selectionStart, end:address.selectionEnd,
@@ -142,10 +178,8 @@ Rectangle {
         if (refresh) activate()
         if (what === "close") openPanel("tabs")
     }
-    readonly property var matches: (editing || overlay === "matches") && changed
-        ? Session.localResults(session, address.text) : []
-
     function enter() {
+        if (preview) { matchAction("acceptMatch"); return }
         const result = Session.resolve(address.text)
         if (!result.url || !board.webAddress(result.url)) {
             notice(result.error || "Enter an HTTP or HTTPS address.")
@@ -206,6 +240,7 @@ Rectangle {
         sheet.reset()
     }
     function back() {
+        if (preview) { clearPreview(); return }
         if (editTarget) { editTarget.focus = false; return }
         if (overlay) { sheet.back(); return }
         if (busy || message) { cancel(); message = ""; activate(); return }
@@ -289,17 +324,10 @@ Rectangle {
     }
     readonly property alias address: addressBar.field
     Row {
-        visible: browser.editing
+        visible: browser.editing && !browser.showMatches
         x: browser.pad; y: addressBar.y+addressBar.height+12; spacing: 6
-        TronButton {
-            visible: browser.matches.length > 0
-            label: qsTr("Matches (%1)").arg(browser.matches.length)
-            width: (browser.width-2*browser.pad-36) * 0.35 + 6
-            height: 64
-            onClicked: browser.openPanel("matches")
-        }
         Repeater {
-            model: browser.matches.length ? [".com",".org",".net","-","@"] : ["https://","www.",".com",".org",".net","-","@"]
+            model: ["https://","www.",".com",".org",".net","-","@"]
             TronButton {
                 required property string modelData
                 width: (browser.width-2*browser.pad-36) * (modelData === "https://" ? 0.2 : modelData.length === 1 ? 0.1 : 0.15)
@@ -340,9 +368,9 @@ Rectangle {
         id: dock
         owner: browser
         x: browser.pad
-        y: parent.height-height-17
-        width: parent.width-2*x; height: 88
-        visible: browser.showDock
+        y: browser.showMatches ? addressBar.y+addressBar.height+12 : parent.height-height-17
+        width: parent.width-2*x; height: browser.showMatches ? 64 : 88
+        visible: browser.showDock || browser.showMatches
     }
     BrowserSheet { id: sheet; anchors.fill: parent; owner: browser }
     Rectangle {

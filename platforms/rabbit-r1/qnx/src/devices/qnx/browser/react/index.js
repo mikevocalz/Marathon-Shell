@@ -11,6 +11,7 @@ import {IconButton} from '@nyc-tron/ui/components/IconButton';
 import {TronThemeProvider, useTronTheme} from '@nyc-tron/ui/components/theme/TronThemeProvider';
 import {createTronTheme} from '@nyc-tron/core/theme';
 import {tronDarkTheme, tronLightTheme} from '@nyc-tron/core/presets/tron';
+import {MatchControls} from './MatchControls';
 import {actions, geometry} from './dock';
 import {imageFor} from './dock-art';
 
@@ -26,7 +27,7 @@ const light = createTronTheme(tronLightTheme, footer);
 const dark = createTronTheme(tronDarkTheme, footer);
 const useBrowser = create(() => ({
   busy:false, back:false, next:false, page:false, tabCount:1,
-  focusIndex:-1, dark:false, width:220, height:44,
+  matchCount:0, matchPosition:0, switchTab:false, focusIndex:-1, dark:false, width:220, height:44,
 }));
 globalThis.marathonUpdateBrowser = snapshot => useBrowser.setState(snapshot);
 
@@ -52,6 +53,7 @@ function Dock() {
   const model = useBrowser();
   const context = useTronTheme();
   if (!context) throw new Error('Shuri dock needs a Tron theme');
+  if (model.matchCount) return <MatchControls {...model} dispatch={globalThis.marathonBrowserAction}/>;
   const {colors, shape} = context.theme;
   return (
     <View style={{width:model.width, height:model.height, flexDirection:'row'}}>
