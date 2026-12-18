@@ -11,6 +11,24 @@ app = QGuiApplication(sys.argv)
 engine = QQmlEngine()
 
 
+def check_webengine_privacy_profiles():
+    browser_dir = Path(__file__).resolve().parents[1] / "src/devices/qnx/browser"
+    surface = (browser_dir / "WebEngineSurface.qml").read_text()
+    owner = (browser_dir / "Browser.qml").read_text()
+    assert 'profile: privateMode ? privateProfile : normalProfile' in surface
+    assert 'storageName = "shuri-r1"' in surface
+    assert 'offTheRecord = false' in surface
+    assert 'persistentCookiesPolicy = WebEngineProfile.AllowPersistentCookies' in surface
+    assert 'offTheRecord = true' in surface
+    assert 'httpCacheType = WebEngineProfile.MemoryHttpCache' in surface
+    assert 'persistentCookiesPolicy = WebEngineProfile.NoPersistentCookies' in surface
+    assert 'page.setSource(Qt.resolvedUrl(board.webEngine ? "WebEngineSurface.qml"' in owner
+    assert 'privateMode: tab.privateMode' in owner
+
+
+check_webengine_privacy_profiles()
+
+
 def check_sheet_viewport():
     # Load the primitive registered by this host, including its real QML bindings.
     host = (Path(__file__).resolve().parents[1] / "src/devices/qnx/browser/react/FabricBar.cpp").read_text()

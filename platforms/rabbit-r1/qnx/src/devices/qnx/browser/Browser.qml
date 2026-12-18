@@ -277,7 +277,16 @@ Rectangle {
         requested = url;
         message = "";
         setAddress(url);
-        page.active = true;
+        if (!page.active) {
+            // Apply the privacy mode as an initial property. WebEngine never
+            // creates a view against the ordinary profile before a private
+            // navigation, and switching tabs has already destroyed the old
+            // document above.
+            page.setSource(Qt.resolvedUrl(board.webEngine ? "WebEngineSurface.qml" : "ReaderSurface.qml"), board.webEngine ? {
+                privateMode: tab.privateMode
+            } : {});
+            page.active = true;
+        }
         if (!page.item) {
             rejected("Page renderer unavailable.");
             return;
@@ -449,7 +458,6 @@ Rectangle {
         enabled: !browser.overlay
         active: false
         visible: browser.pageMode && !browser.editing && !browser.message && !browser.busy
-        source: board.webEngine ? "WebEngineSurface.qml" : "ReaderSurface.qml"
     }
     Binding {
         target: !board.webEngine ? page.item : null
