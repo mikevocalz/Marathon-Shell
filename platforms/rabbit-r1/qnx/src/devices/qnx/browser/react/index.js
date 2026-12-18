@@ -12,6 +12,7 @@ import {List, ListItem} from '@nyc-tron/ui/components/List';
 import {Sheet} from '@nyc-tron/ui/components/overlays/Sheet';
 import {TronThemeProvider, useTronTheme} from '@nyc-tron/ui/components/theme/TronThemeProvider';
 import {createTronTheme} from '@nyc-tron/core/theme';
+import {PanelStyles, panelUtilities} from './native-peer';
 import {tronDarkTheme, tronLightTheme} from '@nyc-tron/core/presets/tron';
 import {addressKeys} from './address-keys';
 import {MatchControls} from './MatchControls';
@@ -111,6 +112,7 @@ function Dock() {
 /** @typedef {{label?:string, detail?:string, selected?:boolean, removable?:boolean, removeLabel?:string}} SheetRow */
 /** @param {{model:ReturnType<typeof useBrowser.getState>}} props */
 function SheetControls({model}) {
+  const theme=useTronTheme()?.theme;
   /** @type {{title:string,rows:SheetRow[]}|null} */
   let sheet=null;
   try {
@@ -131,17 +133,24 @@ function SheetControls({model}) {
         </View>
         {row.removable?<IconButton aria-label={String(row.removeLabel||'Remove')} targetSize={44}
           onPress={()=>dispatch(`sheetRemove:${index}`)}
-          icon={<Text style={{fontSize:24}}>×</Text>}/>:null}
+          variant="ghost" icon={<Text style={{fontSize:24,color:theme?.colors.text}}>×</Text>}/>:null}
       </View>)}
     </List>
   </Sheet>;
 }
 
+const dayPanel=panelUtilities(tronLightTheme);
+const nightPanel=panelUtilities(tronDarkTheme);
+
 function MarathonBrowser() {
   const night = useBrowser(state => state.dark);
+  const panel = useBrowser(state => !!state.sheetJson);
+  const theme = panel ? (night ? tronDarkTheme : tronLightTheme) : (night ? dark : light);
   return (
-    <TronThemeProvider theme={night ? dark : light} colorScheme={night ? 'dark' : 'light'}>
-      <Dock/>
+    <TronThemeProvider theme={theme} colorScheme={night ? 'dark' : 'light'}>
+      <PanelStyles.Provider value={panel ? (night ? nightPanel : dayPanel) : null}>
+        <Dock/>
+      </PanelStyles.Provider>
     </TronThemeProvider>
   );
 }
