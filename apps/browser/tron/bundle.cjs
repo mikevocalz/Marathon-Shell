@@ -42,7 +42,7 @@ const registry = JSON.parse(fs.readFileSync(path.join(tron,'registry/components.
 const subpaths = new Map();
 for (const [pkg, names] of [
   ['core', ['theme','presets/tron']],
-  ['ui', ['components/IconButton','components/theme/TronThemeProvider']],
+  ['ui', ['components/IconButton','components/List','components/overlays/Sheet','components/theme/TronThemeProvider']],
 ]) {
   const dir = path.join(tron,'packages',pkg);
   const manifest = JSON.parse(fs.readFileSync(path.join(dir,'package.json'),'utf8'));
@@ -50,7 +50,8 @@ for (const [pkg, names] of [
     const key = manifest.name + '/' + subpath;
     if (pkg==='ui' && !registry.items.some(item=>item.preferred && item.importPath===key))
       throw new Error('Unregistered NYC-Tron component '+key);
-    const target = manifest.exports['./'+subpath]?.['react-native'];
+    const entry = manifest.exports['./'+subpath];
+    const target = entry?.qnx || entry?.['react-native'];
     if (!target) throw new Error('Missing React Native export '+key);
     subpaths.set(key,path.join(dir,target));
   }

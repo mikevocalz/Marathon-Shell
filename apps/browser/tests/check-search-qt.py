@@ -140,6 +140,8 @@ Window {
         onDismiss: win.editingAddress = false
     }
     property string lastStart: ""
+    property string panelCommand: ""
+    property int panelDismissals: 0
     function startPage() {
         editingAddress = false
         field.focus = false
@@ -174,6 +176,29 @@ Window {
         surface.browserAction("newTab",stale)
         return !lastStart && !surface.visible
     }
+    function openPanel() {
+        surface.panelRows = [
+            {action:"newTab",label:"New tab",detail:"",disabled:false},
+            {action:"forward",label:"Forward",detail:"No next page",disabled:true}
+        ]
+        surface.panelOpen = true
+    }
+    function panelReady() {
+        const panel = JSON.parse(received.panelJson)
+        return surface.panelActive && panel.title === "Menu" && panel.rows.length === 2 && panel.rows[1].disabled
+    }
+    function exercisePanel() {
+        const stale = received.revision
+        surface.width = 500
+        surface.browserAction("panelPick:0",stale)
+        if (panelCommand) return false
+        surface.browserAction("panelPick:1",received.revision)
+        if (panelCommand) return false
+        const live = received.revision
+        surface.browserAction("panelPick:0",live)
+        surface.browserAction("panelClose",live)
+        return panelCommand === "newTab" && panelDismissals === 1
+    }
     property int dismissals: 0
     MouseArea { anchors.fill: parent; onClicked: win.dismissals++ }
     TextInput { id: field; focus: true; y: 80; Keys.forwardTo: [surface] }
@@ -202,6 +227,11 @@ Window {
         }
         onAccepted: win.commits++
         onSubmitted: text => win.submissions.push(text)
+        onPanelAction: action => win.panelCommand = action
+        onPanelDismissed: {
+            win.panelDismissals++
+            panelOpen = false
+        }
     }
     function start() { field.text = "at" }
     function previewed() { return surface.reviewing && field.text === "https://atlas.test/" }
@@ -345,6 +375,13 @@ assert window.property("received").toVariant()["startFocus"] == 6
 QTest.keyClick(window, Qt.Key_Return)
 assert window.leaveStart()
 print("PASS Qt start surface, resize, accessible address, keyboard, private transition and navigation")
+window.openPanel()
+app.processEvents()
+assert window.panelReady()
+assert window.exercisePanel()
+app.processEvents()
+assert not window.property("received").toVariant()["panelJson"]
+print("PASS Qt NYC-Tron panel model, disabled action, stale dispatch and dismissal")
 window.setProperty("currentTabIndex", 0)
 window.setProperty("isPrivateMode", False)
 window.setProperty("editingAddress", False)

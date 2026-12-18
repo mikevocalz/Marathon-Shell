@@ -25,7 +25,8 @@ const rn = {
     Browser = make();
   }},
   Platform:platform, View:'View', Text:'Text', Image:'Image', Pressable:'Pressable',
-  useColorScheme:() => null,
+  ScrollView:'ScrollView', Modal:'Modal',
+  useColorScheme:() => null, useWindowDimensions:()=>({width:540,height:1140}),
   binaryToBase64:bytes => Buffer.from(bytes).toString('base64'),
 };
 function read(file) {
@@ -47,7 +48,8 @@ function read(file) {
       const dir = path.join(tron,'packages',pkg);
       const manifest = require(path.join(dir,'package.json'));
       assert.equal(manifest.name,scope+'/'+pkg);
-      const native = manifest.exports['./'+members.join('/')]['react-native'];
+      const entry = manifest.exports['./'+members.join('/')];
+      const native = entry.qnx || entry['react-native'];
       return read(path.join(dir,native));
     }
     if (name.startsWith('.')) {
@@ -132,7 +134,21 @@ async function main() {
       assert.equal(tree.root.findAllByType('Pressable').length,1);
     }
   }
+  const panelJson=JSON.stringify({title:'Menu',rows:[
+    {label:'New tab',detail:'',disabled:false},
+    {label:'Forward',detail:'No next page',disabled:true},
+  ]});
+  await act(async()=>globalThis.marathonUpdateBrowser({panelJson,start:false,revision:++revision}));
+  const panelKeys=tree.root.findAllByType('Pressable');
+  const labeled=panelKeys.filter(key=>key.props.accessibilityLabel);
+  assert.deepEqual(labeled.map(key=>key.props.accessibilityLabel),['Close','New tab','Forward, No next page']);
+  assert.equal(labeled.at(-1).props.disabled,true);
+  await act(async()=>labeled.find(key=>key.props.accessibilityLabel==='New tab').props.onPress());
+  await act(async()=>labeled.find(key=>key.props.accessibilityLabel==='Close').props.onPress());
+  assert.deepEqual(emitted.splice(0),[['panelPick:0',revision],['panelClose',revision]]);
+  await act(async()=>globalThis.marathonUpdateBrowser({panelJson:'',start:false,recoveryKind:0,submitKind:0,matchCount:0,revision:++revision}));
+  assert.equal(tree.root.findAllByType('Pressable').length,0);
   await act(async()=>tree.unmount());
-  console.log('PASS Marathon Tron search surface, four widths, both appearances and versioned dispatch');
+  console.log('PASS Marathon Tron search and QNX panel surface, four widths, both appearances and versioned dispatch');
 }
 main().catch(error=>{ console.error(error); process.exitCode=1; });

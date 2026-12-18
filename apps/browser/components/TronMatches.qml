@@ -18,6 +18,18 @@ Item {
     readonly property var input: editor._editor ?? editor
     property int anchor: 0
     property int caret: 0
+    property bool panelOpen: false
+    property string panelTitle: "Menu"
+    property var panelRows: []
+    readonly property string panelJson: panelOpen ? JSON.stringify({
+        title: String(panelTitle).slice(0, 96),
+        rows: panelRows.slice(0, 32).map(row => ({
+                    label: String(row.label || "").slice(0, 96),
+                    detail: String(row.detail || "").slice(0, 192),
+                    disabled: !!row.disabled
+                }))
+    }) : ""
+    property bool panelActive: false
     readonly property var appearance: Qt.styleHints
     readonly property bool eligible: !!bridge && browser.editingAddress && editor.activeFocus && width >= 220 && height >= 44
     // The same runtime serves the local start page, address editor and recovery.
@@ -66,7 +78,8 @@ Item {
             matchCount: 0,
             matchPosition: 0,
             submitKind: 0,
-            switchTab: false
+            switchTab: false,
+            panelJson: ""
         }))
             displayedStart = target;
         else
@@ -93,8 +106,10 @@ Item {
     signal recover(int tabId)
     signal accepted
     signal submitted(string text)
+    signal panelAction(string action)
+    signal panelDismissed
 
-    visible: !!host && (starting || recovering || (!!controller && eligible))
+    visible: !!host && (panelActive || starting || recovering || (!!controller && eligible))
     enabled: visible
 
     // Fabric observes pointer events at the window. Keep the same press
@@ -198,7 +213,8 @@ Item {
             matchCount: 0,
             matchPosition: 0,
             submitKind: 0,
-            switchTab: false
+            switchTab: false,
+            panelJson: ""
         }))
             displayedRecovery = target;
     }
@@ -254,6 +270,7 @@ Item {
         model.submitKind = !input || reviewing ? 0 : Logic.isWebUrl(input) || Logic.looksLikeAddress(input) ? 2 : 1;
         model.revision = ++revision;
         model.dark = root.appearance.colorScheme === Qt.ColorScheme.Dark;
+        model.panelJson = "";
         if ((!model.matchCount && !model.submitKind) || !bridge.updateSearch(host, model))
             reset();
         else
@@ -261,6 +278,20 @@ Item {
     }
 
     function browserAction(name, version) {
+        if (panelActive) {
+            if (!visible || !enabled || version !== revision)
+                return;
+            if (name === "panelClose") {
+                panelDismissed();
+                return;
+            }
+            const match = /^panelPick:(\d+)$/.exec(name);
+            const index = Number((match || [])[1]);
+            if (!Number.isInteger(index) || index < 0 || index >= panelRows.length || panelRows[index].disabled)
+                return;
+            panelAction(panelRows[index].action);
+            return;
+        }
         if (starting) {
             if (visible && enabled && version === revision && Layout.startLayout(width, startTarget.tabCount).some(item => item.action === name))
                 startAction(name);
@@ -276,6 +307,31 @@ Item {
             return;
         }
         perform(name, version, 1);
+    }
+
+    function syncPanel() {
+        const content = panelJson;
+        if (!host && content && bridge)
+            host = bridge.mountSearch(root);
+        if (!host) {
+            panelActive = false;
+            return;
+        }
+        const shown = !!content;
+        const ok = bridge.updateSearch(host, {
+            start: false,
+            startFocus: 0,
+            tabCount: browser.tabs.count,
+            dark: appearance.colorScheme === Qt.ColorScheme.Dark,
+            revision: ++revision,
+            recoveryKind: 0,
+            matchCount: 0,
+            matchPosition: 0,
+            submitKind: 0,
+            switchTab: false,
+            panelJson: content
+        });
+        panelActive = shown && ok;
     }
 
     function perform(name, version, step) {
@@ -326,10 +382,19 @@ Item {
             refresh();
     }
     onBridgeChanged: reset()
-    onWidthChanged: if (eligible && controller)
-        sync()
-    onHeightChanged: if (eligible && controller)
-        sync()
+    onPanelJsonChanged: Qt.callLater(syncPanel)
+    onWidthChanged: {
+        if (panelActive)
+            syncPanel();
+        else if (eligible && controller)
+            sync();
+    }
+    onHeightChanged: {
+        if (panelActive)
+            syncPanel();
+        else if (eligible && controller)
+            sync();
+    }
     Connections {
         target: root.editor
         function onTextChanged() {
@@ -358,7 +423,10 @@ Item {
         target: Qt.styleHints
         ignoreUnknownSignals: true
         function onColorSchemeChanged() {
-            root.sync();
+            if (root.panelActive)
+                root.syncPanel();
+            else
+                root.sync();
         }
     }
 }

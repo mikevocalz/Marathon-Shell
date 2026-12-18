@@ -126,12 +126,17 @@ Image {
                     if (item && count == 2 && args[0].isString() && args[1].isNumber()) {
                         const auto name =
                             QString::fromStdString(args[0].asString(runtime).utf8(runtime));
+                        bool      panelOk = false;
+                        const int panel   = name.startsWith(QStringLiteral("panelPick:")) ?
+                            name.mid(10).toInt(&panelOk) :
+                            -1;
                         if (name == "submitAddress" || name == "previewMatch" ||
                             name == "acceptMatch" || name == "cancelMatch" ||
                             name == "recoverPage" || name == "google" || name == "youtube" ||
                             name == "figma" || name == "mobbin" || name == "address" ||
                             name == "history" || name == "bookmarks" || name == "newTab" ||
-                            name == "tabs" || name == "more")
+                            name == "tabs" || name == "more" || name == "panelClose" ||
+                            (panelOk && panel >= 0 && panel < 32))
                             QMetaObject::invokeMethod(
                                 item, "browserAction", Qt::QueuedConnection,
                                 Q_ARG(QVariant, QVariant(name)),
@@ -164,6 +169,10 @@ Image {
                 for (auto key : {"startFocus", "tabCount", "recoveryKind", "submitKind",
                                  "matchCount", "matchPosition", "revision"})
                     model.setProperty(rt, key, snapshot.value(QString::fromLatin1(key)).toInt());
+                model.setProperty(
+                    rt, "panelJson",
+                    jsi::String::createFromUtf8(
+                        rt, snapshot.value(QStringLiteral("panelJson")).toString().toStdString()));
                 model.setProperty(rt, "width", dimensions.width());
                 model.setProperty(rt, "height", dimensions.height());
                 rt.global()

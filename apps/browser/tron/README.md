@@ -1,10 +1,12 @@
 # Shuri search on Marathon
 
-The optional Fabric surface runs NYC-Tron MatchControls inside the browser plugin. The existing WebEngine layer exposes BrowserData to a Qt Quick item positioned above the editor. The native owner retains the text, results and current profile. Hermes receives sizes, system appearance, counts, position, tab-switch state, submission type and a revision. Actions echo that revision so an old tap cannot select a newer result. The accessibility nodes in SearchAccessibility expose the actions on builds with the framework's experimental accessibility bridge off.
+The Fabric surface runs NYC-Tron search, start and panel controls inside the browser plugin. The existing WebEngine layer exposes BrowserData to a Qt Quick owner. That owner retains text, results, current profile and menu actions. Hermes receives bounded presentation state plus a revision. Actions echo that revision so an old tap cannot select a newer result. The accessibility nodes in SearchAccessibility expose search actions on builds with the framework's experimental accessibility bridge off.
 
 When the bridge is present, the editor uses NYC-Tron for local results and explicit Go or Search actions. The unedited address offers saved and recent destinations. Private sessions only allow explicit submission of typed input. Reviewing a match disables submission until the user returns to editing. Below 220 units of width or 44 units of height, the native keyboard can still submit the text.
 
 When a page fails or the renderer crashes, the same runtime presents Try again or Reload above the address bar. Qt keeps the destination and failure details local. Only a recovery type and the usual versioned layout state cross the bridge. Changing the tab, target, layout or active overlay invalidates queued actions. Ctrl+R and the Qt accessibility action use the same dispatch path. If the optional host cannot mount, the browser keeps its existing native recovery controls.
+
+The main browser menu uses NYC-Tron's actual QNX `Sheet` and `List` exports. The Fabric surface expands to the full page while the sheet is open so the QNX modal receives the real adaptive window size. Qt sends only bounded labels, details and disabled states, validates the selected row against its current action model, and rejects stale indices. The old DockedPanel is a non-Fabric fallback, not the production QNX control.
 
 ## Local start page
 
@@ -22,7 +24,7 @@ Use the full React Native QNX host workspace with React Native 0.88.1 and its in
 -DRNQNX_REQUIRE_FULL_HOST_RENDERER=ON -DRNQNX_ENABLE_HOST_SANITIZERS=OFF
 ```
 
-Build the browser target and install the app and its QML plugin together. The plugin embeds the release bytecode as a Qt resource. Keep the generated third-party notices with the deployment. Leaving both paths unset preserves the existing Qt build without the new search surface. Setting only one path fails configuration.
+Build the browser target and install the app and its QML plugin together. The plugin embeds the release bytecode as a Qt resource. Keep the generated third-party notices with the deployment. QNX configuration requires both paths; non-QNX host builds may leave both unset to exercise the fallback. Setting only one path fails configuration.
 
 ## Host checks
 

@@ -19,6 +19,44 @@ Page {
     readonly property bool toolbarOpen: toolbarShown || loading || !!tab?.loadError || !!tab?.isCrashed || browser.editingAddress || menuPanel.open
     readonly property alias addressField: addressField
     readonly property alias menuPanel: menuPanel
+    readonly property var menuRows: [
+        {
+            action: "newTab",
+            label: qsTr("New tab"),
+            disabled: browser.tabs.count >= browser.maxTabs,
+            detail: browser.tabs.count >= browser.maxTabs ? qsTr("Tab limit reached") : ""
+        },
+        {
+            action: "private",
+            label: browser.isPrivateMode ? qsTr("Leave private browsing") : qsTr("Private browsing")
+        },
+        {
+            action: "bookmarks",
+            label: qsTr("Bookmarks")
+        },
+        {
+            action: "history",
+            label: qsTr("History")
+        },
+        {
+            action: "settings",
+            label: qsTr("Settings")
+        },
+        {
+            action: "forward",
+            label: qsTr("Forward"),
+            disabled: tab === null || tab.canGoForward !== true
+        },
+        {
+            action: "bookmark",
+            label: bookmarked ? qsTr("Remove bookmark") : qsTr("Bookmark this page"),
+            disabled: browser.isPrivateMode || tab === null || Logic.schemeBadge(tab.url) === "none"
+        },
+        {
+            action: "reload",
+            label: loading ? qsTr("Stop loading") : qsTr("Reload")
+        }
+    ]
 
     function startEditing() {
         browser.editingAddress = true;
@@ -74,6 +112,36 @@ Page {
         pageStack.push(Qt.resolvedUrl("TabsPage.qml"), {
             browser: browser
         });
+    }
+
+    function invokeMenuAction(action) {
+        menuPanel.hide();
+        switch (action) {
+        case "newTab":
+            browser.createNewTab();
+            break;
+        case "private":
+            browser.setPrivateMode(!browser.isPrivateMode);
+            break;
+        case "bookmarks":
+            showPage("BookmarksPage.qml");
+            break;
+        case "history":
+            showPage("HistoryPage.qml");
+            break;
+        case "settings":
+            showPage("SettingsPage.qml");
+            break;
+        case "forward":
+            browser.goForward();
+            break;
+        case "bookmark":
+            browser.toggleBookmark();
+            break;
+        case "reload":
+            browser.reloadOrStop();
+            break;
+        }
     }
 
     function followScroll(y) {
@@ -164,8 +232,9 @@ Page {
         objectName: "tronMatches"
         anchors.horizontalCenter: parent.horizontalCenter
         readonly property bool startSize: root.localStart && !root.browser.editingAddress
-        anchors.bottom: startSize ? parent.bottom : toolbar.top
-        anchors.bottomMargin: startSize ? Math.max(20, Math.round(root.height * 0.054)) : 0
+        anchors.bottom: panelActive ? parent.bottom : startSize ? parent.bottom : toolbar.top
+        anchors.bottomMargin: panelActive ? 0 : startSize ? Math.max(20, Math.round(root.height * 0.054)) : 0
+        z: panelActive ? 1000 : 0
         allowStart: startSize && allowRecovery
         onStartAction: action => {
             switch (action) {
@@ -195,12 +264,16 @@ Page {
                 break;
             }
         }
-        width: startSize ? Math.min(620, root.width - 40) : Math.min(Math.max(Math.min(220, parent.width), parent.width - 2 * Theme.horizontalPageMargin), root.browser.editingAddress ? 640 : 320)
-        height: startSize ? 260 : Math.min(64, toolbar.y)
+        width: panelActive ? parent.width : startSize ? Math.min(620, root.width - 40) : Math.min(Math.max(Math.min(220, parent.width), parent.width - 2 * Theme.horizontalPageMargin), root.browser.editingAddress ? 640 : 320)
+        height: panelActive ? parent.height : startSize ? 260 : Math.min(64, toolbar.y)
         browser: root.browser
         editor: addressField
         bridge: webLoader.item?.searchBridge ?? null
+        panelOpen: menuPanel.open
+        panelRows: root.menuRows
         allowRecovery: root.visible && root.browser.applicationActive && pageStack.currentPage === root && !menuPanel.expanded
+        onPanelAction: action => root.invokeMenuAction(action)
+        onPanelDismissed: menuPanel.hide()
         onRecover: tabId => webLoader.item.recover(tabId)
         onAccepted: root.stopEditing()
         onSubmitted: text => root.open(text)
@@ -408,7 +481,7 @@ Page {
         MouseArea {
             objectName: "menuDimmer"
             anchors.fill: parent
-            visible: menuPanel.expanded
+            visible: menuPanel.expanded && !matches.panelActive
             onClicked: menuPanel.hide()
 
             Rectangle {
@@ -424,6 +497,7 @@ Page {
             width: parent.width
             height: menuColumn.height
             dock: Dock.Bottom
+            visible: !matches.panelActive
 
             Column {
                 id: menuColumn
