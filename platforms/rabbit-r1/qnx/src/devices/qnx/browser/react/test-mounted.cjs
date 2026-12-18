@@ -98,12 +98,27 @@ async function main() {
     assert.equal(emitted.length,before+1);
     assert.equal(emitted.at(-1),page ? (busy?'stop':'reload') : 'new');
   }
-  for (const [matchPosition,labels] of [[0,['Review 2 matches']],[1,['Edit','Switch 1/2','Next']]]) {
-    await act(async()=>globalThis.marathonUpdateBrowser({matchCount:2,matchPosition,switchTab:true}));
-    const keys = tree.root.findAllByType('Pressable');
-    assert.deepEqual(keys.map(key=>key.props.accessibilityLabel),labels);
-    await act(async()=>keys[matchPosition].props.onPress());
-    assert.equal(emitted.at(-1),matchPosition?'acceptMatch':'previewMatch');
+  for (const [width,height,dark] of [[220,44,false],[440,64,true],[524,88,false]]) {
+    for (const [matchCount,matchPosition,switchTab,labels,commands] of [
+      [1,0,false,['Review 1 match'],['previewMatch']],
+      [2,0,true,['Review 2 matches'],['previewMatch']],
+      [2,1,true,['Edit search','Switch to tab, 1 of 2','Next match'],['cancelMatch','acceptMatch','previewMatch']],
+      [1,1,false,['Edit search','Open page, 1 of 1'],['cancelMatch','acceptMatch']],
+      [8,8,false,['Edit search','Open page, 8 of 8','Next match'],['cancelMatch','acceptMatch','previewMatch']],
+    ]) {
+      await act(async()=>globalThis.marathonUpdateBrowser({width,height,dark,matchCount,matchPosition,switchTab}));
+      const keys = tree.root.findAllByType('Pressable');
+      assert.deepEqual(keys.map(key=>key.props.accessibilityLabel),labels);
+      const styles = keys.map(key=>Object.assign({},...key.props.style({pressed:false})));
+      assert(styles.every(s=>s.width>=44 && s.height>=44));
+      assert.equal(styles.reduce((n,s)=>n+s.width,0)+8*(keys.length-1),width);
+      if (matchPosition) assert.notEqual(styles[0].backgroundColor,styles[1].backgroundColor);
+      const before = emitted.length;
+      for (const key of keys) await act(async()=>key.props.onPress());
+      assert.deepEqual(emitted.slice(before),commands);
+    }
+    await act(async()=>globalThis.marathonUpdateBrowser({matchCount:0,matchPosition:0,switchTab:false}));
+    assert.equal(tree.root.findAllByType('Pressable').length,5);
   }
   await act(async()=>tree.unmount());
   assert.equal(sources.size,8);
