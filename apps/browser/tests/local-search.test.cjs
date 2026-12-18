@@ -45,6 +45,13 @@ test('typed and untouched previews suppress credentials and authentication callb
         'https://site.test/reset-password/sensitive',
         'https://site.test/%E2%80%AE',
         'https://site.test/%ZZ',
+        'https://site.test/%2574oken/sensitive',
+        'https://site.test/confirm?next=%252Fcallback%253Fcode%253Dsensitive',
+        'https://site.test/path?api_key=sensitive',
+        'https://site.test/path?authorization=sensitive',
+        'https://site.test/path?X-Amz-Signature=sensitive',
+        'https://site.test/path%255Cpassword%253Dsensitive',
+        'https://site.test/%25250a',
     ].map(url => ({url,title:'Atlas'}));
     const ordinary = {url:'https://site.test/article?page=2',title:'Atlas'};
     const entries = [null, ...sensitive, ordinary];

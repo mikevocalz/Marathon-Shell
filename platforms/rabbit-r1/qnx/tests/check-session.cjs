@@ -131,6 +131,9 @@ test('draft, private pages, query, fragment, credentials and closed metadata sta
   assert.equal(s.closed,null);
   for (const url of ['https://example.org/private?query=secret','https://example.org/#private',
                      'https://user@example.org/private','https://example.org/%74oken/private',
+                     'https://example.org/%2574oken/private','https://example.org/refresh_token/private',
+                     'https://example.org/%E2%80%AE/private','https://example.org/password=secret',
+                     'https://example.org/id_token/private','https://example.org/code/private',
                      'https://example.org/oauth/callback','https://example.org/;jsessionid=private']) {
     assert.equal(S.safe(url),false,url);
     const next=S.arrive(s,url,'private title',-1);

@@ -39,11 +39,7 @@ function resolve(text) {
 // A URL may be navigable yet unsafe to put in the public MMKV journal.
 // Query strings, fragments, sign-in callbacks and path credentials stay in RAM.
 function safe(url) {
-    const base = origin(url)
-    if (!base || /[?#]/.test(url)) return false
-    let path
-    try { path = decodeURIComponent(url.slice(base.length)) } catch (_) { return false }
-    return !/(?:^|[\/;])(?:oauth2?|callback|reset-password|magic-link|token|access_token|session|jsessionid)(?:[\/=;]|$)/i.test(path)
+    return !!origin(url) && !/[?#]/.test(url) && Logic.canPreview(url)
 }
 
 function label(text, fallback, max) {

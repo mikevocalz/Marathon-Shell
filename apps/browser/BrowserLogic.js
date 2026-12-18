@@ -87,15 +87,25 @@ const recentLimit = 6;
 function canPreview(url) {
     if (typeof url !== "string" || !/^https?:\/\/[^/?#]+/i.test(url))
         return false;
-    let decoded;
-    try {
-        decoded = decodeURIComponent(url);
-    } catch (_) {
-        return false;
+    // Inspect the original authority before decoding an escaped separator.
+    // Never navigate to the decoded copy. It is only used to screen previews.
+    let candidate = url;
+    for (let depth = 0; depth <= 3; ++depth) {
+        if (/[\\\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(candidate) || /^https?:\/\/[^/?#]*@/i.test(candidate))
+            return false;
+        if (/[/?#;&](?:oauth2?|callback|reset-password|magic-link|token|access_token|id_token|refresh_token|session|jsessionid|password|code|api[_-]?key|authorization|x-amz-signature|x-goog-signature)(?:[=/;?&#]|$)/i.test(candidate))
+            return false;
+        if (!candidate.includes("%") || (depth && !/%[0-9a-f]{2}/i.test(candidate)))
+            return true;
+        if (depth === 3)
+            return false;
+        try {
+            candidate = decodeURIComponent(candidate);
+        } catch (_) {
+            return false;
+        }
     }
-    if (/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(decoded) || /^https?:\/\/[^/?#]*@/i.test(decoded))
-        return false;
-    return !/[/?#;&](?:oauth2?|callback|reset-password|magic-link|token|access_token|id_token|refresh_token|session|jsessionid|password|code)(?:[=/;?&#]|$)/i.test(decoded);
+    return false;
 }
 
 // An untouched address field offers the bookmarks, then the latest visits.
