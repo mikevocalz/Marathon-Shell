@@ -26,6 +26,8 @@ Use the full React Native QNX host workspace with React Native 0.88.1 and its in
 
 Build the browser target and install the app and its QML plugin together. The plugin embeds the release bytecode as a Qt resource. Keep the generated third-party notices with the deployment. QNX configuration requires both paths; non-QNX host builds may leave both unset to exercise the fallback. Setting only one path fails configuration.
 
+On QNX, the browser target enables the workspace's cross-built Hermes and full React/Fabric graph before adding it. Do not pre-add the React Native QNX workspace with that graph disabled. The configure step must produce `rnqnx_react_host`; a portable bundle or a passing component test is not a native mount.
+
 ## Host checks
 
 Run from apps/browser with an absolute output directory outside the source tree.

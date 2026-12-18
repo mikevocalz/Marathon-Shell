@@ -37,6 +37,18 @@ if(SHURI_RN_ROOT OR SHURI_TRON_ROOT)
         message(FATAL_ERROR "Shuri needs both SHURI_RN_ROOT and SHURI_TRON_ROOT")
     endif()
     if(NOT TARGET rnqnx_react_host)
+        # The RN QNX workspace keeps its cross-built Hermes/Fabric graph
+        # opt-in. Shuri is not a portable-JS fallback on QNX: configure the
+        # native graph before adding the workspace so the browser surface is
+        # backed by the real Qt host and Hermes runtime.
+        if(CMAKE_SYSTEM_NAME STREQUAL "QNX")
+            set(RNQNX_BUILD_HERMES_QNX ON CACHE BOOL
+                "Build Hermes for Shuri's QNX Fabric surface" FORCE)
+            set(RNQNX_BUILD_REACT_QNX ON CACHE BOOL
+                "Build the React Native QNX host for Shuri" FORCE)
+            set(RNQNX_FETCH_REACT_NATIVE_DEPS ON CACHE BOOL
+                "Resolve React Native's pinned native dependencies for Shuri" FORCE)
+        endif()
         set(CMAKE_POSITION_INDEPENDENT_CODE ON)
         add_subdirectory("${SHURI_RN_ROOT}" shuri-rn EXCLUDE_FROM_ALL)
     endif()

@@ -34,4 +34,9 @@ run(process.execPath,['test-mounted.cjs',framework,tron]);
 const cmake = fs.readFileSync(path.resolve(__dirname,'../CMakeLists.txt'),'utf8');
 if (!/CMAKE_SYSTEM_NAME STREQUAL "QNX".*SHURI_RN_ROOT.*SHURI_TRON_ROOT/s.test(cmake))
   throw new Error('QNX browser builds must require the React Native and NYC-Tron roots');
+const graph = cmake.indexOf('set(RNQNX_BUILD_REACT_QNX ON');
+const hermes = cmake.indexOf('set(RNQNX_BUILD_HERMES_QNX ON');
+const mount = cmake.indexOf('add_subdirectory("${SHURI_RN_ROOT}"');
+if (graph < 0 || hermes < 0 || mount < 0 || graph > mount || hermes > mount)
+  throw new Error('QNX browser builds must enable Hermes and the full React host before mounting the workspace');
 console.log('PASS QNX browser build requires the NYC-Tron Fabric inputs');
