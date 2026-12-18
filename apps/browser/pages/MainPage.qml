@@ -16,7 +16,7 @@ Page {
     readonly property bool bookmarked: tab !== null && Logic.isBookmarked(browser.bookmarks, tab.url)
     property bool toolbarShown: true
     property real _lastScrollY: 0
-    readonly property bool toolbarOpen: toolbarShown || loading || !!tab?.loadError || !!tab?.isCrashed || browser.editingAddress || menuPanel.open
+    readonly property bool toolbarOpen: toolbarShown || loading || !!tab?.loadError || !!tab?.isCrashed || browser.editingAddress || menuPanel.open || matches.panelOpen
     readonly property alias addressField: addressField
     readonly property alias menuPanel: menuPanel
     readonly property var menuRows: [
@@ -83,7 +83,20 @@ Page {
         browser.navigateTo(text);
     }
 
+    function toggleMenu() {
+        if (matches.bridge)
+            matches.panelOpen = !matches.panelOpen;
+        else if (menuPanel.open)
+            menuPanel.hide();
+        else
+            menuPanel.show();
+    }
+
     function closeOverlays() {
+        if (matches.panelOpen) {
+            matches.panelOpen = false;
+            return true;
+        }
         if (menuPanel.open) {
             menuPanel.hide();
             return true;
@@ -115,7 +128,7 @@ Page {
     }
 
     function invokeMenuAction(action) {
-        menuPanel.hide();
+        matches.panelOpen = false;
         switch (action) {
         case "newTab":
             browser.createNewTab();
@@ -254,7 +267,7 @@ Page {
                 root.showTabs();
                 break;
             case "more":
-                menuPanel.show();
+                root.toggleMenu();
                 break;
             case "google":
             case "youtube":
@@ -269,11 +282,17 @@ Page {
         browser: root.browser
         editor: addressField
         bridge: webLoader.item?.searchBridge ?? null
-        panelOpen: menuPanel.open
+        panelTitle: qsTr("Menu")
         panelRows: root.menuRows
-        allowRecovery: root.visible && root.browser.applicationActive && pageStack.currentPage === root && !menuPanel.expanded
+        allowRecovery: root.visible && root.browser.applicationActive && pageStack.currentPage === root && !menuPanel.expanded && !panelOpen
         onPanelAction: action => root.invokeMenuAction(action)
-        onPanelDismissed: menuPanel.hide()
+        onPanelDismissed: panelOpen = false
+        Shortcut {
+            sequence: "Escape"
+            enabled: matches.panelActive
+            autoRepeat: false
+            onActivated: matches.panelOpen = false
+        }
         onRecover: tabId => webLoader.item.recover(tabId)
         onAccepted: root.stopEditing()
         onSubmitted: text => root.open(text)
@@ -450,7 +469,7 @@ Page {
                 width: Theme.itemSizeSmall
                 icon.source: "image://theme/icon-m-menu"
                 Accessible.name: qsTr("Menu")
-                onClicked: menuPanel.open ? menuPanel.hide() : menuPanel.show()
+                onClicked: root.toggleMenu()
             }
         }
 
@@ -481,7 +500,7 @@ Page {
         MouseArea {
             objectName: "menuDimmer"
             anchors.fill: parent
-            visible: menuPanel.expanded && !matches.panelActive
+            visible: menuPanel.expanded
             onClicked: menuPanel.hide()
 
             Rectangle {
@@ -497,7 +516,6 @@ Page {
             width: parent.width
             height: menuColumn.height
             dock: Dock.Bottom
-            visible: !matches.panelActive
 
             Column {
                 id: menuColumn

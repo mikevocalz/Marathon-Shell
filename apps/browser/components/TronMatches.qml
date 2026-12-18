@@ -278,8 +278,8 @@ Item {
     }
 
     function browserAction(name, version) {
-        if (panelActive) {
-            if (!visible || !enabled || version !== revision)
+        if (panelOpen || panelActive) {
+            if (!panelOpen || !panelActive || !visible || !enabled || version !== revision)
                 return;
             if (name === "panelClose") {
                 panelDismissed();
@@ -287,7 +287,7 @@ Item {
             }
             const match = /^panelPick:(\d+)$/.exec(name);
             const index = Number((match || [])[1]);
-            if (!Number.isInteger(index) || index < 0 || index >= panelRows.length || panelRows[index].disabled)
+            if (!Number.isInteger(index) || index < 0 || index >= 32 || index >= panelRows.length || panelRows[index].disabled)
                 return;
             panelAction(panelRows[index].action);
             return;
@@ -313,8 +313,10 @@ Item {
         const content = panelJson;
         if (!host && content && bridge)
             host = bridge.mountSearch(root);
-        if (!host) {
+        if (!host || !bridge) {
             panelActive = false;
+            if (panelOpen)
+                panelDismissed();
             return;
         }
         const shown = !!content;
@@ -332,6 +334,8 @@ Item {
             panelJson: content
         });
         panelActive = shown && ok;
+        if (shown && !ok)
+            panelDismissed();
     }
 
     function perform(name, version, step) {
@@ -382,7 +386,7 @@ Item {
             refresh();
     }
     onBridgeChanged: reset()
-    onPanelJsonChanged: Qt.callLater(syncPanel)
+    onPanelJsonChanged: syncPanel()
     onWidthChanged: {
         if (panelActive)
             syncPanel();
@@ -409,9 +413,11 @@ Item {
     Connections {
         target: root.browser
         function onCurrentTabIndexChanged() {
+            root.panelOpen = false;
             root.reset();
         }
         function onIsPrivateModeChanged() {
+            root.panelOpen = false;
             root.reviewing = false;
             root.original = "";
             if (root.browser.editingAddress)

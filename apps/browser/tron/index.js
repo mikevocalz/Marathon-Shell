@@ -20,7 +20,7 @@ function MarathonBrowser() {
   return (
     <TronThemeProvider theme={model.dark ? night : day} colorScheme={model.dark ? 'dark' : 'light'}>
       {model.panelJson
-        ? <PanelControls panelJson={model.panelJson} revision={model.revision} dispatch={name => globalThis.marathonBrowserAction(/** @type {any} */(name),model.revision)}/>
+        ? <PanelControls panelJson={model.panelJson} revision={model.revision} dispatch={name => globalThis.marathonBrowserAction(name,model.revision)}/>
         : model.start
         ? <StartControls {...model} dispatch={name => globalThis.marathonBrowserAction(name,model.revision)}/>
         : <MatchControls {...model} dispatch={name => globalThis.marathonBrowserAction(name,model.revision)}/>}

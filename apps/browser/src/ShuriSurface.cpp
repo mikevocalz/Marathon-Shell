@@ -104,6 +104,17 @@ Image {
     property string loadingSource: ""
     onStatusChanged: if (bridge) bridge.notify()
 })QML"));
+            // Sheet uses the RN ScrollView primitive. The mounting layer parents
+            // its children to contentItem and supplies the measured content size.
+            factory.registerType(QStringLiteral("ScrollView"), QByteArray(R"QML(import QtQuick
+Flickable {
+    id: viewport
+    clip: true
+    boundsBehavior: Flickable.StopAtBounds
+    property color backgroundColor: "transparent"
+    Rectangle { parent: viewport; anchors.fill: parent; z: -1; color: viewport.backgroundColor }
+})QML"));
+            adapter.mapComponent(QStringLiteral("ScrollView"), QStringLiteral("ScrollView"));
             adapter.mapComponent(QStringLiteral("Image"), QStringLiteral("Image"));
             adapter.mapComponent(QStringLiteral("View"), QStringLiteral("View"));
             adapter.mapComponent(QStringLiteral("Paragraph"), QStringLiteral("Text"));

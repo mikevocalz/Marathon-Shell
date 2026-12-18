@@ -197,6 +197,39 @@ TestCase {
         compare(app.webLayer.captures, 1);
     }
 
+    function test_fabricMenuOwnsOnlyOpenPanel() {
+        const app = makeApp();
+        const page = app.pageStack.currentPage;
+        const surface = findChild(page, "tronMatches");
+        let snapshot = null;
+        app.webLayer.searchBridge = {
+            mountSearch: item => item,
+            updateSearch: (item, value) => {
+                snapshot = value;
+                return true;
+            }
+        };
+        mouseClick(findChild(page, "menuButton"));
+        tryCompare(surface, "panelActive", true);
+        verify(!page.menuPanel.expanded);
+        compare(surface.width, page.width);
+        compare(surface.height, page.height);
+        const old = snapshot.revision;
+        surface.browserAction("panelClose", old);
+        verify(!surface.visible);
+        mouseClick(findChild(page, "menuButton"));
+        tryCompare(surface, "panelActive", true);
+        const index = page.menuRows.findIndex(row => row.action === "newTab");
+        verify(index >= 0);
+        surface.browserAction("panelPick:" + index, old);
+        compare(app.tabs.count, 1);
+        const live = snapshot.revision;
+        surface.browserAction("panelPick:" + index, live);
+        surface.browserAction("panelPick:" + index, live);
+        compare(app.tabs.count, 2);
+        verify(!surface.panelActive);
+    }
+
     function test_menuPanelActions() {
         const app = makeApp();
         const page = app.pageStack.currentPage;

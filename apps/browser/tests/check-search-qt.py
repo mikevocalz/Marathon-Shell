@@ -11,6 +11,31 @@ from PySide6.QtTest import QTest
 
 app = QGuiApplication(sys.argv)
 engine = QQmlEngine()
+
+
+def check_sheet_viewport():
+    # Load the primitive registered by this host, including its real QML bindings.
+    host = (Path(__file__).resolve().parents[1] / "src/ShuriSurface.cpp").read_text()
+    assert 'adapter.mapComponent(QStringLiteral("ScrollView"), QStringLiteral("ScrollView"))' in host
+    source = host.split('factory.registerType(QStringLiteral("ScrollView"), QByteArray(R"QML(', 1)[1].split(')QML"', 1)[0]
+    primitive = QQmlComponent(engine)
+    primitive.setData(source.encode(), QUrl())
+    assert primitive.isReady(), primitive.errorString()
+    viewport = primitive.create()
+    assert viewport.clip()
+    viewport.setWidth(320)
+    viewport.setHeight(180)
+    viewport.setProperty("contentHeight", 49 * 48)
+    last = QQuickItem()
+    last.setParentItem(viewport.property("contentItem"))
+    last.setY(48 * 48)
+    last.setHeight(48)
+    assert last.mapToItem(viewport, 0, 0).y() > viewport.height()
+    viewport.setProperty("contentY", 49 * 48 - 180)
+    assert last.mapToItem(viewport, 0, 48).y() == viewport.height()
+
+
+check_sheet_viewport()
 component = QQmlComponent(engine)
 base = Path(__file__).resolve().with_name("SearchHarness.qml")
 component.setData(b"""
