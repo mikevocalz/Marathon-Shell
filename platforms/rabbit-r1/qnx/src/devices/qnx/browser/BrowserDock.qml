@@ -14,8 +14,9 @@ Item {
     onWidthChanged: layoutChanged()
     onHeightChanged: layoutChanged()
     readonly property bool tronReady: board.fabricBrowser && fabric.mounted && !fabric.failed && width >= 220 && height >= 44
-    // Shortcut editing still owns native QML text fields; every list-style
-    // browser panel is rendered by NYC-Tron's QNX Sheet and List exports.
+    // Native text fields keep the draft and IME. The Fabric surface receives
+    // only shortcut commands, never the draft name or URL.
+    readonly property bool editActions: owner.overlay === "edit" && !owner.panel.editor && board.fabricBrowser && fabric.mounted && !fabric.failed && owner.width >= 260 && owner.height >= 420
     // Expanding the dock changes its own size. Decide eligibility from the host.
     readonly property bool sheetMode: !!owner.overlay && owner.overlay !== "edit" && board.fabricBrowser && fabric.mounted && !fabric.failed && owner.width >= 220 && owner.height >= 44
     readonly property var actions: owner.pageMode ? ["back", "next", owner.busy ? "stop" : "reload", "tabs", "more"] : ["history", "bookmarks", "new", "tabs", "more"]
@@ -48,11 +49,12 @@ Item {
             tabCount: owner.session.tabs.length,
             focusIndex: owner.focusIndex,
             dark: owner.dark,
-            sheetJson: sheetMode ? dock.sheetSnapshot() : ""
+            sheetJson: sheetMode || editActions ? dock.sheetSnapshot() : ""
         })
     function sheetSnapshot() {
         const rows = owner.panel.rows.map((row, index) => ({
                     index: index,
+                    disabled: !!row.disabled,
                     label: String(row.label || "").slice(0, 96),
                     detail: String(row.detail || "").slice(0, 256),
                     selected: owner.panel.selected === index || (row.action === "switch" && row.n === owner.session.active),
@@ -60,12 +62,13 @@ Item {
                     removeLabel: row.action === "switch" ? qsTr("Close tab %1").arg(row.label.slice(0, 96)) : owner.overlay === "bookmarks" && row.action === "visit" ? qsTr("Remove bookmark %1").arg(row.label.slice(0, 96)) : ""
                 }));
         return JSON.stringify({
+            editor: editActions,
             title: String(owner.panel.titles[owner.overlay] || "Browser").slice(0, 96),
             rows: rows
         });
     }
     Rectangle {
-        visible: dock.owner.pageMode
+        visible: dock.owner.pageMode && !dock.editActions && !dock.sheetMode
         anchors.fill: parent
         anchors.margins: -20
         color: "#081e28"
@@ -82,7 +85,7 @@ Item {
                 return;
             if (dock.owner.editing && dock.owner.input.inputMethodComposing)
                 return;
-            if (dock.sheetMode) {
+            if (dock.sheetMode || dock.editActions) {
                 if (action === "sheetClose") {
                     dock.owner.panel.back();
                     return;
@@ -164,7 +167,7 @@ Item {
     Row {
         anchors.fill: parent
         Repeater {
-            model: dock.owner.showEditorControls || dock.sheetMode ? [] : dock.actions
+            model: dock.owner.showEditorControls || dock.sheetMode || dock.editActions ? [] : dock.actions
             delegate: Item {
                 id: key
                 required property string modelData

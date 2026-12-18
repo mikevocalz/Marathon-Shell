@@ -29,6 +29,7 @@ Rectangle {
     readonly property bool pageMode: !!location || busy || !!message
     readonly property bool showDock: !editing && !overlay
     readonly property bool tronControlsReady: dock.tronReady
+    readonly property bool shortcutActions: dock.editActions
     readonly property Item documentView: page.visible && !overlay && !editing && !board.webEngine ? page.item : null
     readonly property bool scrolling: !!documentView && documentView.moving
     readonly property real scrollOffset: !page.item ? 0 : board.webEngine ? page.item.scrollPosition.y : page.item.contentY
@@ -548,11 +549,12 @@ Rectangle {
         id: dock
         onLayoutChanged: ++browser.searchRevision
         owner: browser
-        x: dock.sheetMode ? 0 : Math.min(browser.pad, Math.max(0, (parent.width - 220) / 2))
-        y: dock.sheetMode ? 0 : browser.showEditorControls ? addressBar.y + addressBar.height + 12 : browser.restingDockY
+        z: dock.editActions ? 1 : 0
+        x: dock.sheetMode ? 0 : dock.editActions ? 20 : Math.min(browser.pad, Math.max(0, (parent.width - 220) / 2))
+        y: dock.sheetMode ? 0 : dock.editActions ? parent.height - height - 16 : browser.showEditorControls ? addressBar.y + addressBar.height + 12 : browser.restingDockY
         width: dock.sheetMode ? parent.width : parent.width - 2 * x
-        height: dock.sheetMode ? parent.height : browser.showEditorControls ? 64 : 88
-        visible: browser.showDock || browser.showEditorControls || dock.sheetMode
+        height: dock.sheetMode ? parent.height : dock.editActions ? 128 : browser.showEditorControls ? 64 : 88
+        visible: browser.showDock || browser.showEditorControls || dock.sheetMode || dock.editActions
     }
     BrowserSheet {
         id: sheet

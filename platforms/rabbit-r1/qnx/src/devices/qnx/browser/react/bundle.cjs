@@ -42,7 +42,7 @@ const registry = JSON.parse(fs.readFileSync(path.join(tron,'registry/components.
 const subpaths = new Map();
 for (const [pkg, names] of [
   ['core', ['theme','presets/tron']],
-  ['ui', ['components/IconButton','components/List','components/overlays/Sheet','components/theme/TronThemeProvider']],
+  ['ui', ['components/Button','components/IconButton','components/List','components/overlays/Sheet','components/theme/TronThemeProvider']],
 ]) {
   const dir = path.join(tron,'packages',pkg);
   const manifest = JSON.parse(fs.readFileSync(path.join(dir,'package.json'),'utf8'));

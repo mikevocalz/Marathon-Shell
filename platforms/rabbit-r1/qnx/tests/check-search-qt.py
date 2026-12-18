@@ -237,6 +237,39 @@ Window {
         if (browser.overlay !== "shortcuts" || panel.title !== "Shortcuts" || board.controls.width !== browser.width || board.controls.height !== browser.height)
             return "Tron sheet dispatch"
         const staleSheet = board.model.revision
+        board.controls.browserAction("sheetPick:0",staleSheet)
+        const editor = JSON.parse(board.model.sheetJson)
+        if (!editor.editor || editor.rows.length !== 5 || !editor.rows[0].disabled ||
+            board.controls.height !== 128 || browser.overlay !== "edit") return "shortcut editor"
+        browser.panel.nameInput.text = "secret draft"
+        browser.panel.urlInput.text = "https://secret.test/?q=secret"
+        if (JSON.stringify(board.model).includes("secret")) return "shortcut draft crossed bridge"
+        browser.wheel(1)
+        if (browser.panel.selected !== 1) return "disabled wheel step"
+        board.controls.browserAction("sheetPick:4",board.model.revision)
+        if (!browser.panel.issue || browser.overlay !== "edit") return "unsafe shortcut accepted"
+        browser.panel.nameInput.forceActiveFocus()
+        if (board.model.sheetJson) return "shortcut actions over keyboard"
+        browser.back()
+        if (!browser.shortcutActions) return "missing actions after keyboard"
+        board.controls.browserAction("sheetPick:3",board.model.revision)
+        if (browser.overlay !== "shortcuts") return "editor cancellation"
+        board.controls.browserAction("sheetPick:0",staleSheet)
+        if (browser.overlay !== "shortcuts") return "stale shortcut action"
+        const originalFirst = browser.session.shortcuts[0].url
+        board.controls.browserAction("sheetPick:0",board.model.revision)
+        const moveRevision = board.model.revision
+        board.controls.browserAction("sheetPick:1",moveRevision)
+        board.controls.browserAction("sheetPick:1",moveRevision)
+        if (browser.panel.editingIndex !== 1 || browser.session.shortcuts[1].url !== originalFirst)
+            return "shortcut moved twice"
+        board.controls.browserAction("sheetPick:0",board.model.revision)
+        if (browser.session.shortcuts[0].url !== originalFirst) return "shortcut failed to move back"
+        browser.panel.nameInput.text = "Example"
+        browser.panel.urlInput.text = "https://example.test/"
+        board.controls.browserAction("sheetPick:4",board.model.revision)
+        if (browser.overlay !== "shortcuts" || browser.session.shortcuts[0].title !== "Example")
+            return "shortcut save"
         browser.openPanel("more")
         board.controls.browserAction("sheetClose",staleSheet)
         if (browser.overlay !== "more") return "stale sheet close"

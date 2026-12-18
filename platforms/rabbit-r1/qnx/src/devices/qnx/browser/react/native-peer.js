@@ -2,6 +2,9 @@
 // target. Resolve the utilities emitted by the QNX Sheet and List exports
 // at the RN peer boundary. NYC-Tron still owns the controls and their state.
 import React from 'react';
+import flatten from 'react-native/Libraries/StyleSheet/flattenStyle';
+export const StyleSheet={flatten};
+export {default as ActivityIndicator} from 'react-native/Libraries/Components/ActivityIndicator/ActivityIndicator';
 import NativeView from 'react-native/Libraries/Components/View/View';
 import NativePressable from 'react-native/Libraries/Components/Pressable/Pressable';
 import NativeText from 'react-native/Libraries/Text/Text';
@@ -30,6 +33,9 @@ export function panelUtilities({colors,shape}) {
     'font-semibold':{fontWeight:'600'}, 'leading-6':{lineHeight:24},
     'bg-text':{backgroundColor:colors.text}, 'bg-text-muted':{backgroundColor:colors.textMuted},
     'text-text':{color:colors.text}, 'text-text-muted':{color:colors.textMuted},
+    'bg-primary':{backgroundColor:colors.primary}, 'text-on-primary':{color:colors.onPrimary},
+    'bg-danger':{backgroundColor:colors.danger}, 'text-on-danger':{color:colors.onDanger},
+    'border-danger':{borderColor:colors.danger}, 'gap-2':{gap:8}, 'py-2':{paddingVertical:8},
     'bg-surface-raised':{backgroundColor:colors.surfaceRaised},
     'bg-surface-sunken':{backgroundColor:colors.surfaceSunken},
     'bg-primary/10':{backgroundColor:colors.primary+'1a'},

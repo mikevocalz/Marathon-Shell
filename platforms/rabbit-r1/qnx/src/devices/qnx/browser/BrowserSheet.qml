@@ -32,7 +32,22 @@ Rectangle {
             };
         }
         let data = [];
-        if (mode === "tabs") {
+        if (mode === "edit") {
+            if (editingIndex >= 0) {
+                data.push({
+                    action: "left",
+                    label: qsTr("Move left"),
+                    disabled: editingIndex === 0
+                });
+                data.push({
+                    action: "right",
+                    label: qsTr("Move right"),
+                    disabled: editingIndex + 1 >= s.shortcuts.length
+                });
+                data.push(item("remove", qsTr("Remove")));
+            }
+            data.push(item("cancel", qsTr("Cancel")), item("save", qsTr("Save shortcut")));
+        } else if (mode === "tabs") {
             for (let i = 0; i < s.tabs.length; i++) {
                 const tab = s.tabs[i];
                 const preview = !tab.privateMode && Session.safe(tab.url);
@@ -93,10 +108,13 @@ Rectangle {
         owner.openPanel(mode === "clear" ? "history" : mode === "remove" ? "edit" : edit ? "shortcuts" : "");
     }
     function wheel(step) {
-        if (!rows.length)
+        if (!rows.length || editor)
             return;
-        selected = selected === -1 ? (step > 0 ? 0 : rows.length - 1) : (selected + step + rows.length) % rows.length;
-        list.positionViewAtIndex(selected, ListView.Contain);
+        do {
+            selected = selected === -1 ? (step > 0 ? 0 : rows.length - 1) : (selected + (step > 0 ? 1 : -1) + rows.length) % rows.length;
+        } while (rows[selected].disabled)
+        if (list.count)
+            list.positionViewAtIndex(selected, ListView.Contain);
     }
     function choose() {
         if (editor) {
@@ -109,7 +127,15 @@ Rectangle {
             pick(rows[selected]);
     }
     function pick(row) {
-        if (row.action === "switch")
+        if (!row || row.disabled)
+            return;
+        if (edit && row.action === "save")
+            saveShortcut();
+        else if (edit && row.action === "remove")
+            owner.openPanel("remove");
+        else if (edit && (row.action === "left" || row.action === "right"))
+            move(row.action === "left" ? -1 : 1);
+        else if (row.action === "switch")
             owner.tabAction("switch", row.n);
         else if (row.action === "visit")
             owner.visit(s[mode][row.n].url);
@@ -182,6 +208,7 @@ Rectangle {
         Item {
             width: 88
             height: 81
+            visible: !sheet.owner.shortcutActions
             anchors.right: parent.right
             Accessible.role: Accessible.Button
             Accessible.name: "Close"
@@ -205,7 +232,7 @@ Rectangle {
             height: Math.max(0, parent.height - y - 15)
             clip: true
             visible: !sheet.edit
-            model: sheet.rows
+            model: sheet.edit || sheet.owner.tronControlsReady ? [] : sheet.rows
             boundsBehavior: Flickable.StopAtBounds
             delegate: Rectangle {
                 id: entry
@@ -327,7 +354,7 @@ Rectangle {
                 font.pixelSize: 17
             }
             Row {
-                visible: !sheet.editor && sheet.editingIndex >= 0
+                visible: !sheet.owner.shortcutActions && !sheet.editor && sheet.editingIndex >= 0
                 spacing: 8
                 TronButton {
                     label: "Move left"
@@ -351,7 +378,7 @@ Rectangle {
                 }
             }
             TronButton {
-                visible: !sheet.editor
+                visible: !sheet.owner.shortcutActions && !sheet.editor
                 width: form.width
                 height: 66
                 label: "Save shortcut"

@@ -8,6 +8,7 @@ import Text from 'react-native/Libraries/Text/Text';
 import Platform from 'react-native/Libraries/Utilities/Platform';
 import {create} from 'zustand';
 import {IconButton} from '@nyc-tron/ui/components/IconButton';
+import {Button} from '@nyc-tron/ui/components/Button';
 import {List, ListItem} from '@nyc-tron/ui/components/List';
 import {Sheet} from '@nyc-tron/ui/components/overlays/Sheet';
 import {TronThemeProvider, useTronTheme} from '@nyc-tron/ui/components/theme/TronThemeProvider';
@@ -109,11 +110,11 @@ function Dock() {
   );
 }
 
-/** @typedef {{label?:string, detail?:string, selected?:boolean, removable?:boolean, removeLabel?:string}} SheetRow */
+/** @typedef {{label?:string, detail?:string, disabled?:boolean, selected?:boolean, removable?:boolean, removeLabel?:string}} SheetRow */
 /** @param {{model:ReturnType<typeof useBrowser.getState>}} props */
 function SheetControls({model}) {
   const theme=useTronTheme()?.theme;
-  /** @type {{title:string,rows:SheetRow[]}|null} */
+  /** @type {{title:string,editor?:boolean,rows:SheetRow[]}|null} */
   let sheet=null;
   try {
     sheet=JSON.parse(model.sheetJson);
@@ -123,6 +124,23 @@ function SheetControls({model}) {
   if (!sheet || typeof sheet.title!=='string' || !Array.isArray(sheet.rows)) return null;
   /** @param {'sheetClose' | `sheetPick:${number}` | `sheetRemove:${number}`} name */
   const dispatch=name=>globalThis.marathonBrowserAction(name,model.revision);
+  if (sheet.editor) {
+    const split=sheet.rows.length-2;
+    if (split!==0 && split!==3) return null;
+    /** @param {number} index */
+    const action=index=>{
+      const row=sheet.rows[index];
+      return <Button key={index} title={String(row.label)} size="sm" disabled={!!row.disabled}
+        variant={index===split+1?'primary':index===2?'danger':'secondary'}
+        style={{flex:1,minHeight:58,borderWidth:row.selected?3:1,
+          borderColor:row.selected?theme?.colors.focus:theme?.colors.border}}
+        onPress={()=>dispatch(`sheetPick:${index}`)}/>;
+    };
+    return <View style={{flex:1,justifyContent:'flex-end',gap:10}}>
+      {split?<View style={{flexDirection:'row',gap:8}}>{[0,1,2].map(action)}</View>:null}
+      <View style={{flexDirection:'row',gap:8}}>{[split,split+1].map(action)}</View>
+    </View>;
+  }
   return <Sheet open title={sheet.title} closeLabel="Close"
     onOpenChange={open=>{if(!open)dispatch('sheetClose')}}>
     <List aria-label={sheet.title}>

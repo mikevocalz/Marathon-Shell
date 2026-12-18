@@ -26,6 +26,7 @@ const rn = {
   }},
   Platform:platform, View:'View', Text:'Text', Image:'Image', Pressable:'Pressable',
   ScrollView:'ScrollView', Modal:'Modal',
+  ActivityIndicator:'ActivityIndicator',flattenStyle:style=>Object.assign({},...[style].flat(Infinity)),
   useColorScheme:() => null, useWindowDimensions:()=>({width:480,height:640}),
   binaryToBase64:bytes => Buffer.from(bytes).toString('base64'),
 };
@@ -213,6 +214,16 @@ async function main() {
   await act(async()=>sheetKeys.find(key=>key.props.accessibilityLabel==='Start page').props.onPress());
   await act(async()=>sheetKeys.find(key=>key.props.accessibilityLabel==='Close tab Start page').props.onPress());
   assert.deepEqual(emitted.slice(beforeSheet),['sheetPick:0','sheetRemove:0']);
+  for (const labels of [['Cancel','Save shortcut'],['Move left','Move right','Remove','Cancel','Save shortcut']]) {
+    const editor=JSON.stringify({editor:true,title:'Shortcut',rows:labels.map(label=>({label,disabled:label==='Move left'}))});
+    await act(async()=>globalThis.marathonUpdateBrowser({sheetJson:editor,revision:++expectedRevision}));
+    const keys=tree.root.findAllByType('Pressable');
+    assert.deepEqual(keys.map(key=>key.props.accessibilityLabel),labels);
+    assert.equal(keys[0].props.disabled,labels.length===5);
+    assert.equal(flatten(keys.at(-1).props.style({pressed:false})).minHeight,58);
+    await act(async()=>keys.at(-1).props.onPress());
+    assert.equal(emitted.at(-1),'sheetPick:'+(labels.length-1));
+  }
   await act(async()=>globalThis.marathonUpdateBrowser({sheetJson:'',revision:++expectedRevision}));
   assert.equal(tree.root.findAllByType('Pressable').length,5);
   await act(async()=>tree.unmount());
