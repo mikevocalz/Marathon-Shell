@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="qmltestrunner" timestamp="2026&#x002D;12&#x002D;19T23:08:32" hostname="0d62daf2d387" tests="3" failures="0" errors="0" skipped="0" time="1.520">
+  <properties>
+    <property name="QTestVersion" value="6.12.1"/>
+    <property name="QtVersion" value="6.12.1"/>
+    <property name="QtBuild" value="Qt 6.12.1 (arm64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by GCC 15.2.0)"/>
+  </properties>
+  <testcase name="NativeReviewNotes::initTestCase" classname="qmltestrunner" time="0.000"/>
+  <testcase name="NativeReviewNotes::test_capture" classname="qmltestrunner" time="1.502">
+    <system-out>
+      <![CDATA[qml: PulleyAnimationHint requires a SilicaFlickable parent]]>
+      <![CDATA[qml: NATIVE_CAPTURE {"name":"F5-notes-task-large-split-keyboard-634x784","width":634,"height":784,"fontFamily":"Sail Sans Pro Light","resolvedFont":{"family":"Source Sans 3","styleName":"Regular","bold":false,"weight":400,"italic":false,"pointSize":15,"pixelSize":20},"fontSizeMedium":20,"pixelRatio":0.5}]]>
+      <![CDATA[qml: NATIVE_CAPTURE {"name":"F5-notes-workspace-split-keyboard-634x784","width":634,"height":784,"fontFamily":"Sail Sans Pro Light","resolvedFont":{"family":"Source Sans 3","styleName":"Regular","bold":false,"weight":400,"italic":false,"pointSize":12,"pixelSize":16},"fontSizeMedium":16,"pixelRatio":0.5}]]>
+    </system-out>
+  </testcase>
+  <testcase name="NativeReviewNotes::cleanupTestCase" classname="qmltestrunner" time="0.000"/>
+</testsuite>

@@ -1,8 +1,8 @@
 {
   "kind": "native-design-review",
-  "source_commit": "cf20ab9f19b21703bfcaf71269371c15d58d4fab",
+  "source_commit": "0dc7cb2515eab954f523125d79f8f590f5fc3d85",
   "source_parents": [],
-  "source_tree": "90160520554698c24466137a689fad4e0f7b3c8d",
+  "source_tree": "732db64d6b9b2b63493cb7d7c3ece97d8ba26038",
   "source_dirty": false,
   "source_inputs": {
     "tree_digest_format": "SHA-256 of sorted UTF-8 'repository-relative-path NUL file-sha256 LF' records; QML, JS, JSON, qmldir and .qml.in files, plus TTF and conf files in marathon-fonts",
@@ -46,8 +46,8 @@
       {
         "path": "tools/native-ui-consistency/capture_templates",
         "file_count": 5,
-        "source_sha256": "5900b93145b2d53b9c62ca41b9ebee91f5d12488c5ba00066022e43aa8365706",
-        "git_tree": "18f068f4bdfae8dd7d4601d9b0e4be911cd48c65"
+        "source_sha256": "29a38f9cfe76e8d443a41a47aed095b4d62b59ce7c37cd2f2dc6373902b4596c",
+        "git_tree": "61b4256398dccb4d629a7cb7d3f2a9ad354bb2d8"
       },
       {
         "path": "marathon-fonts",
@@ -57,7 +57,7 @@
       }
     ],
     "files": {
-      "tools/native-ui-consistency/capture_native.py": "6b4a214781f6ef09e0db34280ae446bb6a741184a4dedf1abd2392548630880d",
+      "tools/native-ui-consistency/capture_native.py": "09136a3c03d99750a809f2b4759619f13c6e98cc36cbe3e7eaeb0da902e4d5d4",
       "packaging/packages/keel-silica/APKBUILD": "2d21e0e5a37c2706a1561f56ddec37ee65817017db871f8502952fdc4f67b885",
       "apps/settings/SettingsApp.qml": "ddd02b1d45efd722f1ad7edb733c17c02ead2c3a790e30dc76ef61366c73557a",
       "apps/settings/pages/DeveloperPage.qml": "f1bf52c3f4a6a27b2d10d3283cca9f01f75f79c65187a2e04792bfbe14746a6a",
@@ -83,7 +83,7 @@
   "icon_dirs": [
     "/home/ci/src/build-native-icons-root/share/themes/sailfish-default/silica/z1.0/icons-monochrome"
   ],
-  "renderer": "Qt Quick offscreen software, Qt device scale 1, Keel theme pixel ratio 1",
+  "renderer": "Qt Quick offscreen software, Qt device scale 1, Keel theme pixel ratio dpi / 320 per run",
   "data": "Synthetic fixture data only; no real account, message, contact or provider is read",
   "limits": [
     "Visual review captures, not pixel comparison tests or proof of all app states",
@@ -99,82 +99,62 @@
   "runs": [
     {
       "app": "settings",
+      "size": "librem5",
       "status": "captured",
-      "report": "settings.xml",
-      "log": "settings.log",
+      "report": "settings-librem5.xml",
+      "log": "settings-librem5.log",
       "fixtures": "apps/settings/tests/stubs",
+      "dpi": 287,
+      "dpi_source": "display.scale_dpi in devices/purism/librem5/device.toml",
+      "keel_pixel_ratio": 0.896875,
       "images": [
         {
           "file": "F3-developer-r1-librem5-720x1440.png",
-          "width": 720,
-          "height": 1440,
-          "size_class": "medium",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
           "state": "fixture default",
           "description": "R1 landscape with remote access disabled",
-          "sha256": "9f7771b56526f811bea760557fdd47e812ee10b9ca52a3367d6fbc5f9d2146fc"
-        },
-        {
-          "file": "F3-developer-r1-oneplus6-1080x2280.png",
-          "width": 1080,
-          "height": 2280,
-          "size_class": "expanded",
-          "state": "fixture default",
-          "description": "R1 landscape with remote access disabled",
-          "sha256": "12622f279d3c92d54caae837a78af9dded993c4b007c9442305057cfaa9cb512"
+          "sha256": "86c61d831f408ededee5d8fab5aec7d90d6baa6e0b2fdf20e32da0510ce0ceab"
         },
         {
           "file": "F3-developer-phone-librem5-720x1440.png",
-          "width": 720,
-          "height": 1440,
-          "size_class": "medium",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
           "state": "fixture default",
           "description": "Narrow phone",
-          "sha256": "9f7771b56526f811bea760557fdd47e812ee10b9ca52a3367d6fbc5f9d2146fc"
-        },
-        {
-          "file": "F3-developer-phone-oneplus6-1080x2280.png",
-          "width": 1080,
-          "height": 2280,
-          "size_class": "expanded",
-          "state": "fixture default",
-          "description": "Narrow phone",
-          "sha256": "12622f279d3c92d54caae837a78af9dded993c4b007c9442305057cfaa9cb512"
+          "sha256": "86c61d831f408ededee5d8fab5aec7d90d6baa6e0b2fdf20e32da0510ce0ceab"
         },
         {
           "file": "F3-developer-tablet-librem5-720x1440.png",
-          "width": 720,
-          "height": 1440,
-          "size_class": "medium",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
           "state": "fixture default",
           "description": "Wide settings layout",
-          "sha256": "9f7771b56526f811bea760557fdd47e812ee10b9ca52a3367d6fbc5f9d2146fc"
-        },
-        {
-          "file": "F3-developer-tablet-oneplus6-1080x2280.png",
-          "width": 1080,
-          "height": 2280,
-          "size_class": "expanded",
-          "state": "fixture default",
-          "description": "Wide settings layout",
-          "sha256": "12622f279d3c92d54caae837a78af9dded993c4b007c9442305057cfaa9cb512"
+          "sha256": "86c61d831f408ededee5d8fab5aec7d90d6baa6e0b2fdf20e32da0510ce0ceab"
         },
         {
           "file": "F3-developer-input-librem5-720x1440.png",
-          "width": 720,
-          "height": 1440,
-          "size_class": "medium",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
           "state": "fixture default",
           "description": "Touch and wheel diagnostics",
-          "sha256": "7c8d8d4b40516c5321e2bbcb7b0d4402076bb8431fe7ecd5827a9fb9ac138812"
-        },
-        {
-          "file": "F3-developer-input-oneplus6-1080x2280.png",
-          "width": 1080,
-          "height": 2280,
-          "size_class": "expanded",
-          "state": "fixture default",
-          "description": "Touch and wheel diagnostics",
-          "sha256": "000ac6aba317c19b6362dbeafacea9a1a6163fe137f509bc46acd8bb7afb7001"
+          "sha256": "858451435f41a7eee67334621a5d92319046f702d246a4ffc34a1838c4cd60a1"
         }
       ],
       "fonts": {
@@ -195,58 +175,130 @@
         "6.12.1"
       ],
       "theme_evidence": [
-        "{\"name\":\"F3-developer-r1-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-developer-r1-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-developer-phone-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-developer-phone-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-developer-tablet-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-developer-tablet-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-developer-input-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-developer-input-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}"
+        "{\"name\":\"F3-developer-r1-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-developer-phone-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-developer-tablet-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-developer-input-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}"
+      ]
+    },
+    {
+      "app": "settings",
+      "size": "oneplus6",
+      "status": "captured",
+      "report": "settings-oneplus6.xml",
+      "log": "settings-oneplus6.log",
+      "fixtures": "apps/settings/tests/stubs",
+      "dpi": 401.7285867827128,
+      "dpi_source": "panel ppi from display width, height and diagonal_in in devices/oneplus/enchilada/device.toml: no scale_dpi, so the shell takes Qt's physical dpi",
+      "keel_pixel_ratio": 1.2554018336959776,
+      "images": [
+        {
+          "file": "F3-developer-r1-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "R1 landscape with remote access disabled",
+          "sha256": "7c08a21a0ba47e630dc1b0603c67390c45268dd737d19901bb804f87e5135dcf"
+        },
+        {
+          "file": "F3-developer-phone-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Narrow phone",
+          "sha256": "7c08a21a0ba47e630dc1b0603c67390c45268dd737d19901bb804f87e5135dcf"
+        },
+        {
+          "file": "F3-developer-tablet-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Wide settings layout",
+          "sha256": "7c08a21a0ba47e630dc1b0603c67390c45268dd737d19901bb804f87e5135dcf"
+        },
+        {
+          "file": "F3-developer-input-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Touch and wheel diagnostics",
+          "sha256": "f7679548fb50e7b58a645dc4618236b2d48fe9dbc13dd2681918b9c9fb64937d"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-developer-r1-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-developer-phone-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-developer-tablet-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-developer-input-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}"
       ]
     },
     {
       "app": "email",
+      "size": "librem5",
       "status": "captured",
-      "report": "email.xml",
-      "log": "email.log",
+      "report": "email-librem5.xml",
+      "log": "email-librem5.log",
       "fixtures": "apps/email/tests/stubs",
+      "dpi": 287,
+      "dpi_source": "display.scale_dpi in devices/purism/librem5/device.toml",
+      "keel_pixel_ratio": 0.896875,
       "images": [
         {
           "file": "F3-mail-inbox-librem5-720x1440.png",
-          "width": 720,
-          "height": 1440,
-          "size_class": "medium",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
           "state": "fixture default",
           "description": "Inbox with long sender, preview and account context",
-          "sha256": "97c27c44582f624605ad873c7ba5b05b00cadce4cefb47f02fbca5c847d46af0"
-        },
-        {
-          "file": "F3-mail-inbox-oneplus6-1080x2280.png",
-          "width": 1080,
-          "height": 2280,
-          "size_class": "expanded",
-          "state": "fixture default",
-          "description": "Inbox with long sender, preview and account context",
-          "sha256": "d383611701313e778cd3367d41e211ded95610f46fbeddb8e6d527c53cad3bcf"
+          "sha256": "6130d7d81b98d0dfcd2e6973ba516634fdcb4d10c6a4d0bcd4cd5b9867d4c444"
         },
         {
           "file": "F3-mail-source-librem5-720x1440.png",
-          "width": 720,
-          "height": 1440,
-          "size_class": "medium",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
           "state": "fixture default",
           "description": "Keyboard-opened source message, with a duplicate-name decoy",
-          "sha256": "37a7d14de1f8cbbacb46bda5ac46f0e6f19a28e98ae9b87335da659e9ec35ad1"
-        },
-        {
-          "file": "F3-mail-source-oneplus6-1080x2280.png",
-          "width": 1080,
-          "height": 2280,
-          "size_class": "expanded",
-          "state": "fixture default",
-          "description": "Keyboard-opened source message, with a duplicate-name decoy",
-          "sha256": "317247eab0712014dee1a274a41ba7df4a860ace8f323bbceb7c2da1e06c51c3"
+          "sha256": "0b3decc428cbedc7cff162de8a05ed0516df93e3fb703ee2b4a0aebfa1a381e2"
         }
       ],
       "fonts": {
@@ -267,54 +319,102 @@
         "6.12.1"
       ],
       "theme_evidence": [
-        "{\"name\":\"F3-mail-inbox-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-mail-inbox-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-mail-source-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-mail-source-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}"
+        "{\"name\":\"F3-mail-inbox-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-mail-source-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}"
+      ]
+    },
+    {
+      "app": "email",
+      "size": "oneplus6",
+      "status": "captured",
+      "report": "email-oneplus6.xml",
+      "log": "email-oneplus6.log",
+      "fixtures": "apps/email/tests/stubs",
+      "dpi": 401.7285867827128,
+      "dpi_source": "panel ppi from display width, height and diagonal_in in devices/oneplus/enchilada/device.toml: no scale_dpi, so the shell takes Qt's physical dpi",
+      "keel_pixel_ratio": 1.2554018336959776,
+      "images": [
+        {
+          "file": "F3-mail-inbox-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Inbox with long sender, preview and account context",
+          "sha256": "49ad7a8be2a246b07f0a0bcf77f65b3a6197f1a2f11d9b92317be443f17f0b05"
+        },
+        {
+          "file": "F3-mail-source-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Keyboard-opened source message, with a duplicate-name decoy",
+          "sha256": "a3a16c794ebac759c00d8203c54a368dd89b6c7bb61e80461b30e5d7d15f54f8"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-mail-inbox-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-mail-source-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}"
       ]
     },
     {
       "app": "phone",
+      "size": "librem5",
       "status": "captured",
-      "report": "phone.xml",
-      "log": "phone.log",
+      "report": "phone-librem5.xml",
+      "log": "phone-librem5.log",
       "fixtures": "apps/phone/tests/stubs",
+      "dpi": 287,
+      "dpi_source": "display.scale_dpi in devices/purism/librem5/device.toml",
+      "keel_pixel_ratio": 0.896875,
       "images": [
         {
           "file": "F3-phone-incoming-librem5-720x1440.png",
-          "width": 720,
-          "height": 1440,
-          "size_class": "medium",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
           "state": "fixture default",
           "description": "Incoming call: long identity above fixed native actions",
-          "sha256": "965b2be70e9a4689d12cdc95fe0e0ca1afcc2f812c17fcf5f44bf7145a1ca672"
-        },
-        {
-          "file": "F3-phone-incoming-oneplus6-1080x2280.png",
-          "width": 1080,
-          "height": 2280,
-          "size_class": "expanded",
-          "state": "fixture default",
-          "description": "Incoming call: long identity above fixed native actions",
-          "sha256": "c3de575921bc30a786941171312a1b7efe29c90a1e42e0bd76e0e9d39fc844eb"
+          "sha256": "83c3423e389a8c9bcb689192527e90e0fae73b584fe036a5b16fdeb9b121a2b9"
         },
         {
           "file": "F3-phone-contacts-librem5-720x1440.png",
-          "width": 720,
-          "height": 1440,
-          "size_class": "medium",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
           "state": "fixture default",
           "description": "Native contacts tab: same names, distinct numbers",
-          "sha256": "bc7fa4b146a3f3483210bcde5609311e7d76b4e78a92354b0022f1dd899695ad"
-        },
-        {
-          "file": "F3-phone-contacts-oneplus6-1080x2280.png",
-          "width": 1080,
-          "height": 2280,
-          "size_class": "expanded",
-          "state": "fixture default",
-          "description": "Native contacts tab: same names, distinct numbers",
-          "sha256": "4216f73dd2376c7968bfdc1ce00744409ccc26493f7975abc21496144237276d"
+          "sha256": "82c2b6c47b88ec1a34de661cf5746fb2eece9ad6711ee468bfb0b5bb31d1b3c0"
         }
       ],
       "fonts": {
@@ -335,54 +435,102 @@
         "6.12.1"
       ],
       "theme_evidence": [
-        "{\"name\":\"F3-phone-incoming-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-phone-incoming-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-phone-contacts-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-phone-contacts-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}"
+        "{\"name\":\"F3-phone-incoming-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-phone-contacts-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}"
+      ]
+    },
+    {
+      "app": "phone",
+      "size": "oneplus6",
+      "status": "captured",
+      "report": "phone-oneplus6.xml",
+      "log": "phone-oneplus6.log",
+      "fixtures": "apps/phone/tests/stubs",
+      "dpi": 401.7285867827128,
+      "dpi_source": "panel ppi from display width, height and diagonal_in in devices/oneplus/enchilada/device.toml: no scale_dpi, so the shell takes Qt's physical dpi",
+      "keel_pixel_ratio": 1.2554018336959776,
+      "images": [
+        {
+          "file": "F3-phone-incoming-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Incoming call: long identity above fixed native actions",
+          "sha256": "b2ef07a59f8dbfef220b2964561289a4b023b9ecd81831792c8b13c8933b194c"
+        },
+        {
+          "file": "F3-phone-contacts-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Native contacts tab: same names, distinct numbers",
+          "sha256": "a0e0bfe911a696f2de6bc4e6cb08a9b0cb6beaab38cfc7b9f3dbf548d1d45255"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-phone-incoming-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-phone-contacts-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}"
       ]
     },
     {
       "app": "notes",
+      "size": "librem5",
       "status": "captured",
-      "report": "notes.xml",
-      "log": "notes.log",
+      "report": "notes-librem5.xml",
+      "log": "notes-librem5.log",
       "fixtures": "apps/notes/tests/stubs",
+      "dpi": 287,
+      "dpi_source": "display.scale_dpi in devices/purism/librem5/device.toml",
+      "keel_pixel_ratio": 0.896875,
       "images": [
         {
           "file": "F3-notes-task-large-librem5-720x1440.png",
-          "width": 720,
-          "height": 1440,
-          "size_class": "medium",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
           "state": "fixture default",
           "description": "Long task with the native huge text setting",
-          "sha256": "ec4da337b9e4b7ea567a209159625fb2c6d31f7d5b8bef687a5a06a3b37a0968"
-        },
-        {
-          "file": "F3-notes-task-large-oneplus6-1080x2280.png",
-          "width": 1080,
-          "height": 2280,
-          "size_class": "expanded",
-          "state": "fixture default",
-          "description": "Long task with the native huge text setting",
-          "sha256": "8b0ee340a3552442c83022d9688d441bdec8b2857c02a67ca72c198f540c8c2a"
+          "sha256": "8033a10e0d7ca2edd82322d2e9d1a9568afb6494254293e64917e7e9e5841c4b"
         },
         {
           "file": "F3-notes-workspace-librem5-720x1440.png",
-          "width": 720,
-          "height": 1440,
-          "size_class": "medium",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
           "state": "fixture default",
           "description": "Task collection and its original note in the wide workspace",
-          "sha256": "6ef22a47151d2a9f2933d0039bb80cc375feab2ebe6e6f2418abeb733d62bd38"
-        },
-        {
-          "file": "F3-notes-workspace-oneplus6-1080x2280.png",
-          "width": 1080,
-          "height": 2280,
-          "size_class": "expanded",
-          "state": "fixture default",
-          "description": "Task collection and its original note in the wide workspace",
-          "sha256": "62b0d17fd8772bf43c45c0dc22f9a88176eb05dbbdaf76803898e49dfb0bbdcd"
+          "sha256": "069a7dfdbf8b4fde36a59f243be6b35beae412cf60a91d9f996690893cae43ba"
         }
       ],
       "fonts": {
@@ -403,54 +551,102 @@
         "6.12.1"
       ],
       "theme_evidence": [
-        "{\"name\":\"F3-notes-task-large-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1}",
-        "{\"name\":\"F3-notes-task-large-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1}",
-        "{\"name\":\"F3-notes-workspace-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-notes-workspace-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}"
+        "{\"name\":\"F3-notes-task-large-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":27,\"pixelSize\":36},\"fontSizeMedium\":36,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-notes-workspace-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}"
+      ]
+    },
+    {
+      "app": "notes",
+      "size": "oneplus6",
+      "status": "captured",
+      "report": "notes-oneplus6.xml",
+      "log": "notes-oneplus6.log",
+      "fixtures": "apps/notes/tests/stubs",
+      "dpi": 401.7285867827128,
+      "dpi_source": "panel ppi from display width, height and diagonal_in in devices/oneplus/enchilada/device.toml: no scale_dpi, so the shell takes Qt's physical dpi",
+      "keel_pixel_ratio": 1.2554018336959776,
+      "images": [
+        {
+          "file": "F3-notes-task-large-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Long task with the native huge text setting",
+          "sha256": "4ce65dbb3f1604aa6a0c1bc595009422aefacd7ab97f2af82cdf4a2810ee7b2c"
+        },
+        {
+          "file": "F3-notes-workspace-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Task collection and its original note in the wide workspace",
+          "sha256": "b6ae8256b9e612cacaec6f72446a80cd1588d40225b17df0c2dad12e373cdab6"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-notes-task-large-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":37.5,\"pixelSize\":50},\"fontSizeMedium\":50,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-notes-workspace-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}"
       ]
     },
     {
       "app": "pilot",
+      "size": "librem5",
       "status": "captured",
-      "report": "pilot.xml",
-      "log": "pilot.log",
+      "report": "pilot-librem5.xml",
+      "log": "pilot-librem5.log",
       "fixtures": "apps/pilot/tests/stubs",
+      "dpi": 287,
+      "dpi_source": "display.scale_dpi in devices/purism/librem5/device.toml",
+      "keel_pixel_ratio": 0.896875,
       "images": [
         {
           "file": "F3-pilot-main-librem5-720x1440.png",
-          "width": 720,
-          "height": 1440,
-          "size_class": "medium",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
           "state": "fixture default",
           "description": "Production MainPage with a source explanation and retained prompt",
-          "sha256": "178cc47cce5ce791378ccb826e6b1d93020a6f7ef110cd9ecd334de22eb7b00b"
-        },
-        {
-          "file": "F3-pilot-main-oneplus6-1080x2280.png",
-          "width": 1080,
-          "height": 2280,
-          "size_class": "expanded",
-          "state": "fixture default",
-          "description": "Production MainPage with a source explanation and retained prompt",
-          "sha256": "cbd48cec47b6524f8b1792ae1ab0cf7d7a36cf3735b424dc0427f5407ec3bc8b"
+          "sha256": "b7e36b689836f93372fb9e31d9f7c0120f18e6b4448ed90d0531285b253e42a0"
         },
         {
           "file": "F3-pilot-main-2-librem5-720x1440.png",
-          "width": 720,
-          "height": 1440,
-          "size_class": "medium",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
           "state": "fixture default",
           "description": "The same conversation and prompt after widening the native page",
-          "sha256": "8ecccbe2c41407c4cbd708c48aaaae71d2853a40e8ecbb01684ff9d57d781be4"
-        },
-        {
-          "file": "F3-pilot-main-2-oneplus6-1080x2280.png",
-          "width": 1080,
-          "height": 2280,
-          "size_class": "expanded",
-          "state": "fixture default",
-          "description": "The same conversation and prompt after widening the native page",
-          "sha256": "cbd48cec47b6524f8b1792ae1ab0cf7d7a36cf3735b424dc0427f5407ec3bc8b"
+          "sha256": "f6dc252a3550e4e0cc1e386b5a1ff10c419b6965700af9472a0a3cf0a92fb8cd"
         }
       ],
       "fonts": {
@@ -471,10 +667,66 @@
         "6.12.1"
       ],
       "theme_evidence": [
-        "{\"name\":\"F3-pilot-main-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-pilot-main-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-pilot-main-2-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F3-pilot-main-2-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}"
+        "{\"name\":\"F3-pilot-main-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-pilot-main-2-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}"
+      ]
+    },
+    {
+      "app": "pilot",
+      "size": "oneplus6",
+      "status": "captured",
+      "report": "pilot-oneplus6.xml",
+      "log": "pilot-oneplus6.log",
+      "fixtures": "apps/pilot/tests/stubs",
+      "dpi": 401.7285867827128,
+      "dpi_source": "panel ppi from display width, height and diagonal_in in devices/oneplus/enchilada/device.toml: no scale_dpi, so the shell takes Qt's physical dpi",
+      "keel_pixel_ratio": 1.2554018336959776,
+      "images": [
+        {
+          "file": "F3-pilot-main-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Production MainPage with a source explanation and retained prompt",
+          "sha256": "37e147d47543b54b3d4400e0861829370dc95e48b74d18ee1ff4adae16d2ac6b"
+        },
+        {
+          "file": "F3-pilot-main-2-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "The same conversation and prompt after widening the native page",
+          "sha256": "af042f0e49bd4dfeef299b0239db1234c8dfa8c84fb3ba397600bd2eb8f03ca6"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-pilot-main-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-pilot-main-2-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}"
       ]
     }
   ],
@@ -482,24 +734,35 @@
     "id": "F3",
     "name": "Tall phone",
     "runner": "apps",
+    "units": "scaled units = px / scale_factor, scale_factor = dpi / 160 (shell Constants.scaleFactor); size_class uses the 600/840/1200-unit breakpoints",
     "sizes": [
       {
         "label": "librem5",
-        "width": 720,
-        "height": 1440,
-        "scale_dpi": 287,
         "source": "devices/purism/librem5/device.toml",
+        "width_px": 720,
+        "height_px": 1440,
+        "dpi": 287,
+        "dpi_source": "display.scale_dpi in devices/purism/librem5/device.toml",
+        "scale_factor": 1.79375,
+        "width_units": 401.4,
+        "height_units": 802.8,
+        "keel_pixel_ratio": 0.896875,
         "qt_scale_factor": 1,
-        "size_class": "medium"
+        "size_class": "compact"
       },
       {
         "label": "oneplus6",
-        "width": 1080,
-        "height": 2280,
-        "scale_dpi": null,
         "source": "devices/oneplus/enchilada/device.toml",
+        "width_px": 1080,
+        "height_px": 2280,
+        "dpi": 401.7285867827128,
+        "dpi_source": "panel ppi from display width, height and diagonal_in in devices/oneplus/enchilada/device.toml: no scale_dpi, so the shell takes Qt's physical dpi",
+        "scale_factor": 2.510803667391955,
+        "width_units": 430.1,
+        "height_units": 908.1,
+        "keel_pixel_ratio": 1.2554018336959776,
         "qt_scale_factor": 1,
-        "size_class": "expanded"
+        "size_class": "compact"
       }
     ],
     "not_captured": [

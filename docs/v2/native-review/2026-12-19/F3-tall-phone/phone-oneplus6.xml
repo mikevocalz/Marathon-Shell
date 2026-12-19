@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="qmltestrunner" timestamp="2026&#x002D;12&#x002D;19T23:07:32" hostname="0d62daf2d387" tests="3" failures="0" errors="0" skipped="0" time="1.949">
+  <properties>
+    <property name="QTestVersion" value="6.12.1"/>
+    <property name="QtVersion" value="6.12.1"/>
+    <property name="QtBuild" value="Qt 6.12.1 (arm64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by GCC 15.2.0)"/>
+  </properties>
+  <testcase name="NativeReviewPhone::initTestCase" classname="qmltestrunner" time="0.000"/>
+  <testcase name="NativeReviewPhone::test_capture" classname="qmltestrunner" time="1.930">
+    <system-out>
+      <![CDATA[qml: NATIVE_CAPTURE {"name":"F3-phone-incoming-oneplus6-1080x2280","width":1080,"height":2280,"fontFamily":"Sail Sans Pro Light","resolvedFont":{"family":"Source Sans 3","styleName":"Regular","bold":false,"weight":400,"italic":false,"pointSize":30,"pixelSize":40},"fontSizeMedium":40,"pixelRatio":1.2554018336959776}]]>
+      <![CDATA[qml: NATIVE_CAPTURE {"name":"F3-phone-contacts-oneplus6-1080x2280","width":1080,"height":2280,"fontFamily":"Sail Sans Pro Light","resolvedFont":{"family":"Source Sans 3","styleName":"Regular","bold":false,"weight":400,"italic":false,"pointSize":30,"pixelSize":40},"fontSizeMedium":40,"pixelRatio":1.2554018336959776}]]>
+    </system-out>
+  </testcase>
+  <testcase name="NativeReviewPhone::cleanupTestCase" classname="qmltestrunner" time="0.000"/>
+</testsuite>

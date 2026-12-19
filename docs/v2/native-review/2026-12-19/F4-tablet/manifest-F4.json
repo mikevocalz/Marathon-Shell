@@ -1,8 +1,8 @@
 {
   "kind": "native-design-review",
-  "source_commit": "cf20ab9f19b21703bfcaf71269371c15d58d4fab",
+  "source_commit": "0dc7cb2515eab954f523125d79f8f590f5fc3d85",
   "source_parents": [],
-  "source_tree": "90160520554698c24466137a689fad4e0f7b3c8d",
+  "source_tree": "732db64d6b9b2b63493cb7d7c3ece97d8ba26038",
   "source_dirty": false,
   "source_inputs": {
     "tree_digest_format": "SHA-256 of sorted UTF-8 'repository-relative-path NUL file-sha256 LF' records; QML, JS, JSON, qmldir and .qml.in files, plus TTF and conf files in marathon-fonts",
@@ -46,8 +46,8 @@
       {
         "path": "tools/native-ui-consistency/capture_templates",
         "file_count": 5,
-        "source_sha256": "5900b93145b2d53b9c62ca41b9ebee91f5d12488c5ba00066022e43aa8365706",
-        "git_tree": "18f068f4bdfae8dd7d4601d9b0e4be911cd48c65"
+        "source_sha256": "29a38f9cfe76e8d443a41a47aed095b4d62b59ce7c37cd2f2dc6373902b4596c",
+        "git_tree": "61b4256398dccb4d629a7cb7d3f2a9ad354bb2d8"
       },
       {
         "path": "marathon-fonts",
@@ -57,7 +57,7 @@
       }
     ],
     "files": {
-      "tools/native-ui-consistency/capture_native.py": "6b4a214781f6ef09e0db34280ae446bb6a741184a4dedf1abd2392548630880d",
+      "tools/native-ui-consistency/capture_native.py": "09136a3c03d99750a809f2b4759619f13c6e98cc36cbe3e7eaeb0da902e4d5d4",
       "packaging/packages/keel-silica/APKBUILD": "2d21e0e5a37c2706a1561f56ddec37ee65817017db871f8502952fdc4f67b885",
       "apps/settings/SettingsApp.qml": "ddd02b1d45efd722f1ad7edb733c17c02ead2c3a790e30dc76ef61366c73557a",
       "apps/settings/pages/DeveloperPage.qml": "f1bf52c3f4a6a27b2d10d3283cca9f01f75f79c65187a2e04792bfbe14746a6a",
@@ -83,7 +83,7 @@
   "icon_dirs": [
     "/home/ci/src/build-native-icons-root/share/themes/sailfish-default/silica/z1.0/icons-monochrome"
   ],
-  "renderer": "Qt Quick offscreen software, Qt device scale 1, Keel theme pixel ratio 1",
+  "renderer": "Qt Quick offscreen software, Qt device scale 1, Keel theme pixel ratio dpi / 320 per run",
   "data": "Synthetic fixture data only; no real account, message, contact or provider is read",
   "limits": [
     "Visual review captures, not pixel comparison tests or proof of all app states",
@@ -99,118 +99,62 @@
   "runs": [
     {
       "app": "settings",
+      "size": "landscape",
       "status": "captured",
-      "report": "settings.xml",
-      "log": "settings.log",
+      "report": "settings-landscape.xml",
+      "log": "settings-landscape.log",
       "fixtures": "apps/settings/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
       "images": [
         {
           "file": "F4-developer-r1-landscape-1280x800.png",
-          "width": 1280,
-          "height": 800,
+          "width_px": 1280,
+          "height_px": 800,
+          "width_units": 1280.0,
+          "height_units": 800.0,
           "size_class": "large",
+          "keel_pixel_ratio": 0.5,
           "state": "fixture default",
           "description": "R1 landscape with remote access disabled",
-          "sha256": "eed1af6183e017dc3bb27a17991ef43c1edaf4d7101cea1bf035da49e238b41b"
-        },
-        {
-          "file": "F4-developer-r1-portrait-800x1280.png",
-          "width": 800,
-          "height": 1280,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "R1 landscape with remote access disabled",
-          "sha256": "d246591a12761ff9335f799002937316a13fafefdbb8d903437fb457d17e862f"
-        },
-        {
-          "file": "F4-developer-r1-split-640x800.png",
-          "width": 640,
-          "height": 800,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "R1 landscape with remote access disabled",
-          "sha256": "e68b2f2badf8e005bb7fa82a917b5fad1e79a39f1bcd375c15f6c80116e039ff"
+          "sha256": "f5bdd64ae91260d622e8352199d11b926dfbe9f39e3cfb67ce95d46ddbaa1440"
         },
         {
           "file": "F4-developer-phone-landscape-1280x800.png",
-          "width": 1280,
-          "height": 800,
+          "width_px": 1280,
+          "height_px": 800,
+          "width_units": 1280.0,
+          "height_units": 800.0,
           "size_class": "large",
+          "keel_pixel_ratio": 0.5,
           "state": "fixture default",
           "description": "Narrow phone",
-          "sha256": "eed1af6183e017dc3bb27a17991ef43c1edaf4d7101cea1bf035da49e238b41b"
-        },
-        {
-          "file": "F4-developer-phone-portrait-800x1280.png",
-          "width": 800,
-          "height": 1280,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Narrow phone",
-          "sha256": "d246591a12761ff9335f799002937316a13fafefdbb8d903437fb457d17e862f"
-        },
-        {
-          "file": "F4-developer-phone-split-640x800.png",
-          "width": 640,
-          "height": 800,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Narrow phone",
-          "sha256": "e68b2f2badf8e005bb7fa82a917b5fad1e79a39f1bcd375c15f6c80116e039ff"
+          "sha256": "f5bdd64ae91260d622e8352199d11b926dfbe9f39e3cfb67ce95d46ddbaa1440"
         },
         {
           "file": "F4-developer-tablet-landscape-1280x800.png",
-          "width": 1280,
-          "height": 800,
+          "width_px": 1280,
+          "height_px": 800,
+          "width_units": 1280.0,
+          "height_units": 800.0,
           "size_class": "large",
+          "keel_pixel_ratio": 0.5,
           "state": "fixture default",
           "description": "Wide settings layout",
-          "sha256": "eed1af6183e017dc3bb27a17991ef43c1edaf4d7101cea1bf035da49e238b41b"
-        },
-        {
-          "file": "F4-developer-tablet-portrait-800x1280.png",
-          "width": 800,
-          "height": 1280,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Wide settings layout",
-          "sha256": "d246591a12761ff9335f799002937316a13fafefdbb8d903437fb457d17e862f"
-        },
-        {
-          "file": "F4-developer-tablet-split-640x800.png",
-          "width": 640,
-          "height": 800,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Wide settings layout",
-          "sha256": "e68b2f2badf8e005bb7fa82a917b5fad1e79a39f1bcd375c15f6c80116e039ff"
+          "sha256": "f5bdd64ae91260d622e8352199d11b926dfbe9f39e3cfb67ce95d46ddbaa1440"
         },
         {
           "file": "F4-developer-input-landscape-1280x800.png",
-          "width": 1280,
-          "height": 800,
+          "width_px": 1280,
+          "height_px": 800,
+          "width_units": 1280.0,
+          "height_units": 800.0,
           "size_class": "large",
+          "keel_pixel_ratio": 0.5,
           "state": "fixture default",
           "description": "Touch and wheel diagnostics",
-          "sha256": "7cf068c780140a1f4780dae648a8b9f50a9526c614dd4c24b7a6b3315261f304"
-        },
-        {
-          "file": "F4-developer-input-portrait-800x1280.png",
-          "width": 800,
-          "height": 1280,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Touch and wheel diagnostics",
-          "sha256": "bbb264cda779a0196e06ff9f5304383cfaaf451d07155b816e93bc98faab2639"
-        },
-        {
-          "file": "F4-developer-input-split-640x800.png",
-          "width": 640,
-          "height": 800,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Touch and wheel diagnostics",
-          "sha256": "b62f7f719c184d303b30abf8c430b648764bbb1f5fa6560db1afe22323028a9a"
+          "sha256": "34d4fd0d57ede16ae3128cf594f56bb24161d2bbaeeed8feb25171f2e66833c5"
         }
       ],
       "fonts": {
@@ -231,80 +175,214 @@
         "6.12.1"
       ],
       "theme_evidence": [
-        "{\"name\":\"F4-developer-r1-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-developer-r1-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-developer-r1-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-developer-phone-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-developer-phone-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-developer-phone-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-developer-tablet-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-developer-tablet-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-developer-tablet-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-developer-input-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-developer-input-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-developer-input-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}"
+        "{\"name\":\"F4-developer-r1-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-developer-phone-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-developer-tablet-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-developer-input-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
+      ]
+    },
+    {
+      "app": "settings",
+      "size": "portrait",
+      "status": "captured",
+      "report": "settings-portrait.xml",
+      "log": "settings-portrait.log",
+      "fixtures": "apps/settings/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
+      "images": [
+        {
+          "file": "F4-developer-r1-portrait-800x1280.png",
+          "width_px": 800,
+          "height_px": 1280,
+          "width_units": 800.0,
+          "height_units": 1280.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "R1 landscape with remote access disabled",
+          "sha256": "f923d877bceba061711f2c7ad3f890b9cdc3d3c1abfe3111dbf7c2b4b9c68c70"
+        },
+        {
+          "file": "F4-developer-phone-portrait-800x1280.png",
+          "width_px": 800,
+          "height_px": 1280,
+          "width_units": 800.0,
+          "height_units": 1280.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Narrow phone",
+          "sha256": "f923d877bceba061711f2c7ad3f890b9cdc3d3c1abfe3111dbf7c2b4b9c68c70"
+        },
+        {
+          "file": "F4-developer-tablet-portrait-800x1280.png",
+          "width_px": 800,
+          "height_px": 1280,
+          "width_units": 800.0,
+          "height_units": 1280.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Wide settings layout",
+          "sha256": "f923d877bceba061711f2c7ad3f890b9cdc3d3c1abfe3111dbf7c2b4b9c68c70"
+        },
+        {
+          "file": "F4-developer-input-portrait-800x1280.png",
+          "width_px": 800,
+          "height_px": 1280,
+          "width_units": 800.0,
+          "height_units": 1280.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Touch and wheel diagnostics",
+          "sha256": "dd10e5b0d584399ce69f177a09920c28b095a17371f561216d6c3f030153d194"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F4-developer-r1-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-developer-phone-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-developer-tablet-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-developer-input-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
+      ]
+    },
+    {
+      "app": "settings",
+      "size": "split",
+      "status": "captured",
+      "report": "settings-split.xml",
+      "log": "settings-split.log",
+      "fixtures": "apps/settings/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
+      "images": [
+        {
+          "file": "F4-developer-r1-split-640x800.png",
+          "width_px": 640,
+          "height_px": 800,
+          "width_units": 640.0,
+          "height_units": 800.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "R1 landscape with remote access disabled",
+          "sha256": "5a06328aba4f67e672261913f02c6ce6f9331ed6444b9d9e42b20c3c486f96aa"
+        },
+        {
+          "file": "F4-developer-phone-split-640x800.png",
+          "width_px": 640,
+          "height_px": 800,
+          "width_units": 640.0,
+          "height_units": 800.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Narrow phone",
+          "sha256": "5a06328aba4f67e672261913f02c6ce6f9331ed6444b9d9e42b20c3c486f96aa"
+        },
+        {
+          "file": "F4-developer-tablet-split-640x800.png",
+          "width_px": 640,
+          "height_px": 800,
+          "width_units": 640.0,
+          "height_units": 800.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Wide settings layout",
+          "sha256": "5a06328aba4f67e672261913f02c6ce6f9331ed6444b9d9e42b20c3c486f96aa"
+        },
+        {
+          "file": "F4-developer-input-split-640x800.png",
+          "width_px": 640,
+          "height_px": 800,
+          "width_units": 640.0,
+          "height_units": 800.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Touch and wheel diagnostics",
+          "sha256": "397a901ff17d01d7641e3f721c17eb171a9036719de1b529754c37d652f4c63c"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F4-developer-r1-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-developer-phone-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-developer-tablet-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-developer-input-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
       ]
     },
     {
       "app": "email",
+      "size": "landscape",
       "status": "captured",
-      "report": "email.xml",
-      "log": "email.log",
+      "report": "email-landscape.xml",
+      "log": "email-landscape.log",
       "fixtures": "apps/email/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
       "images": [
         {
           "file": "F4-mail-inbox-landscape-1280x800.png",
-          "width": 1280,
-          "height": 800,
+          "width_px": 1280,
+          "height_px": 800,
+          "width_units": 1280.0,
+          "height_units": 800.0,
           "size_class": "large",
+          "keel_pixel_ratio": 0.5,
           "state": "fixture default",
           "description": "Inbox with long sender, preview and account context",
-          "sha256": "20712acac6d43a60a1f3607062eb903f64445cc011a74469a9525f110f902197"
-        },
-        {
-          "file": "F4-mail-inbox-portrait-800x1280.png",
-          "width": 800,
-          "height": 1280,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Inbox with long sender, preview and account context",
-          "sha256": "30b037e52fd278ea0563872ee20e908e1a6157eeb84a8ff4aa8578f7bd50386c"
-        },
-        {
-          "file": "F4-mail-inbox-split-640x800.png",
-          "width": 640,
-          "height": 800,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Inbox with long sender, preview and account context",
-          "sha256": "f5b6cfe33937a84360b5d1d588e7b35676a53afee984f893b96a87f0910ddf93"
+          "sha256": "915e8c4f7908a0eacdd63d46401fe04c9084a07103abbf8306f626d3c2286362"
         },
         {
           "file": "F4-mail-source-landscape-1280x800.png",
-          "width": 1280,
-          "height": 800,
+          "width_px": 1280,
+          "height_px": 800,
+          "width_units": 1280.0,
+          "height_units": 800.0,
           "size_class": "large",
+          "keel_pixel_ratio": 0.5,
           "state": "fixture default",
           "description": "Keyboard-opened source message, with a duplicate-name decoy",
-          "sha256": "563c7d9226e9d1af54b79d151c9b8ced8c04a644fc245d064efcce8f171f0681"
-        },
-        {
-          "file": "F4-mail-source-portrait-800x1280.png",
-          "width": 800,
-          "height": 1280,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Keyboard-opened source message, with a duplicate-name decoy",
-          "sha256": "3ecd774b72bfba3805adc5daefa8e3f0b9ffe821c439dcacd843488a4a7c1a06"
-        },
-        {
-          "file": "F4-mail-source-split-640x800.png",
-          "width": 640,
-          "height": 800,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Keyboard-opened source message, with a duplicate-name decoy",
-          "sha256": "bfb23aae8f7def20ef5ccad8efedc79d742051c5a3c054ada8aaf95d60d7bd54"
+          "sha256": "29b30a4e2c5ae959ea2539a9f7623f3b40442841dd028e85fc12caf9f0be860d"
         }
       ],
       "fonts": {
@@ -325,74 +403,160 @@
         "6.12.1"
       ],
       "theme_evidence": [
-        "{\"name\":\"F4-mail-inbox-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-mail-inbox-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-mail-inbox-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-mail-source-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-mail-source-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-mail-source-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}"
+        "{\"name\":\"F4-mail-inbox-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-mail-source-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
+      ]
+    },
+    {
+      "app": "email",
+      "size": "portrait",
+      "status": "captured",
+      "report": "email-portrait.xml",
+      "log": "email-portrait.log",
+      "fixtures": "apps/email/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
+      "images": [
+        {
+          "file": "F4-mail-inbox-portrait-800x1280.png",
+          "width_px": 800,
+          "height_px": 1280,
+          "width_units": 800.0,
+          "height_units": 1280.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Inbox with long sender, preview and account context",
+          "sha256": "002eb148e1d95cee8f8cdc4d5af31be7d0e84bd7a9f81532755c7fe1a73d22fa"
+        },
+        {
+          "file": "F4-mail-source-portrait-800x1280.png",
+          "width_px": 800,
+          "height_px": 1280,
+          "width_units": 800.0,
+          "height_units": 1280.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Keyboard-opened source message, with a duplicate-name decoy",
+          "sha256": "b98fe39c2e4919b69c4e2b0e96fdbfb6c963a4c5f30d1cec767449fc157277bd"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F4-mail-inbox-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-mail-source-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
+      ]
+    },
+    {
+      "app": "email",
+      "size": "split",
+      "status": "captured",
+      "report": "email-split.xml",
+      "log": "email-split.log",
+      "fixtures": "apps/email/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
+      "images": [
+        {
+          "file": "F4-mail-inbox-split-640x800.png",
+          "width_px": 640,
+          "height_px": 800,
+          "width_units": 640.0,
+          "height_units": 800.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Inbox with long sender, preview and account context",
+          "sha256": "dfd16374e0d480efcec5b580ac8e24be33003f5cc1310aea1daaa59d8becaa85"
+        },
+        {
+          "file": "F4-mail-source-split-640x800.png",
+          "width_px": 640,
+          "height_px": 800,
+          "width_units": 640.0,
+          "height_units": 800.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Keyboard-opened source message, with a duplicate-name decoy",
+          "sha256": "01a96072db4214c6ce8e60984cd3e1cef2644149b10ca8fca699b2e5165d9f87"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F4-mail-inbox-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-mail-source-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
       ]
     },
     {
       "app": "phone",
+      "size": "landscape",
       "status": "captured",
-      "report": "phone.xml",
-      "log": "phone.log",
+      "report": "phone-landscape.xml",
+      "log": "phone-landscape.log",
       "fixtures": "apps/phone/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
       "images": [
         {
           "file": "F4-phone-incoming-landscape-1280x800.png",
-          "width": 1280,
-          "height": 800,
+          "width_px": 1280,
+          "height_px": 800,
+          "width_units": 1280.0,
+          "height_units": 800.0,
           "size_class": "large",
+          "keel_pixel_ratio": 0.5,
           "state": "fixture default",
           "description": "Incoming call: long identity above fixed native actions",
-          "sha256": "019ba520a4f6ab0c965f8666b91b2510a2f25b27848141b21520bced28cf0880"
-        },
-        {
-          "file": "F4-phone-incoming-portrait-800x1280.png",
-          "width": 800,
-          "height": 1280,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Incoming call: long identity above fixed native actions",
-          "sha256": "67f2be6b538a8212def7bbade134f933c9475cd546a5e07def90beb00a5baab6"
-        },
-        {
-          "file": "F4-phone-incoming-split-640x800.png",
-          "width": 640,
-          "height": 800,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Incoming call: long identity above fixed native actions",
-          "sha256": "ea523f462fd9f6637e9ea16895032986c5025999c556e96c9cb4751dd68d819f"
+          "sha256": "b7c469ee95117d3bf1d1e8d7c1ddf3e73daa171421bc675fe2e9b6a103f56e2e"
         },
         {
           "file": "F4-phone-contacts-landscape-1280x800.png",
-          "width": 1280,
-          "height": 800,
+          "width_px": 1280,
+          "height_px": 800,
+          "width_units": 1280.0,
+          "height_units": 800.0,
           "size_class": "large",
+          "keel_pixel_ratio": 0.5,
           "state": "fixture default",
           "description": "Native contacts tab: same names, distinct numbers",
-          "sha256": "9c601e04b8570e3fe1dc1f7df9cfa05cf45ec0c1ccf4be05ec29fb2b3680d965"
-        },
-        {
-          "file": "F4-phone-contacts-portrait-800x1280.png",
-          "width": 800,
-          "height": 1280,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Native contacts tab: same names, distinct numbers",
-          "sha256": "6f7d24a71dab7b74f33fcc35632aa8600f3c1a6eea90c584bde5b45ee07fd127"
-        },
-        {
-          "file": "F4-phone-contacts-split-640x800.png",
-          "width": 640,
-          "height": 800,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Native contacts tab: same names, distinct numbers",
-          "sha256": "3cace904bf1dddc7853a5dd71120a9619cef8a7ddb5b4c0b17a6435d8a4c6fff"
+          "sha256": "fc36c60b1b37b3bfd56cb6e15cc78c791ae952308a4e40f9d6344e231d7229f9"
         }
       ],
       "fonts": {
@@ -413,74 +577,160 @@
         "6.12.1"
       ],
       "theme_evidence": [
-        "{\"name\":\"F4-phone-incoming-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-phone-incoming-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-phone-incoming-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-phone-contacts-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-phone-contacts-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-phone-contacts-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}"
+        "{\"name\":\"F4-phone-incoming-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-phone-contacts-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
+      ]
+    },
+    {
+      "app": "phone",
+      "size": "portrait",
+      "status": "captured",
+      "report": "phone-portrait.xml",
+      "log": "phone-portrait.log",
+      "fixtures": "apps/phone/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
+      "images": [
+        {
+          "file": "F4-phone-incoming-portrait-800x1280.png",
+          "width_px": 800,
+          "height_px": 1280,
+          "width_units": 800.0,
+          "height_units": 1280.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Incoming call: long identity above fixed native actions",
+          "sha256": "8ec42f79340c98373ada3c05cbebd08dd36773add2eccc32437ecfa806ea7612"
+        },
+        {
+          "file": "F4-phone-contacts-portrait-800x1280.png",
+          "width_px": 800,
+          "height_px": 1280,
+          "width_units": 800.0,
+          "height_units": 1280.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Native contacts tab: same names, distinct numbers",
+          "sha256": "4a1907b3d11aa9316bda9322fdd9afef0d709d5bec3bbf696daf55ae86bf35d3"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F4-phone-incoming-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-phone-contacts-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
+      ]
+    },
+    {
+      "app": "phone",
+      "size": "split",
+      "status": "captured",
+      "report": "phone-split.xml",
+      "log": "phone-split.log",
+      "fixtures": "apps/phone/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
+      "images": [
+        {
+          "file": "F4-phone-incoming-split-640x800.png",
+          "width_px": 640,
+          "height_px": 800,
+          "width_units": 640.0,
+          "height_units": 800.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Incoming call: long identity above fixed native actions",
+          "sha256": "8f0abac82ee2090ff7ffa1ce804d24803ed7c747834fb2b9c5b84cf43fe7a0ac"
+        },
+        {
+          "file": "F4-phone-contacts-split-640x800.png",
+          "width_px": 640,
+          "height_px": 800,
+          "width_units": 640.0,
+          "height_units": 800.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Native contacts tab: same names, distinct numbers",
+          "sha256": "a66d97e2938f9a0b4bab65fb7bfa845acb5095326572fe36e7a646f10e7faf62"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F4-phone-incoming-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-phone-contacts-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
       ]
     },
     {
       "app": "notes",
+      "size": "landscape",
       "status": "captured",
-      "report": "notes.xml",
-      "log": "notes.log",
+      "report": "notes-landscape.xml",
+      "log": "notes-landscape.log",
       "fixtures": "apps/notes/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
       "images": [
         {
           "file": "F4-notes-task-large-landscape-1280x800.png",
-          "width": 1280,
-          "height": 800,
+          "width_px": 1280,
+          "height_px": 800,
+          "width_units": 1280.0,
+          "height_units": 800.0,
           "size_class": "large",
+          "keel_pixel_ratio": 0.5,
           "state": "fixture default",
           "description": "Long task with the native huge text setting",
-          "sha256": "fdb436c1d3827763dbc933473b49188d9f56ab26a128f784cf639bf0417ad1cf"
-        },
-        {
-          "file": "F4-notes-task-large-portrait-800x1280.png",
-          "width": 800,
-          "height": 1280,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Long task with the native huge text setting",
-          "sha256": "93f8d97af5c84839391a4ef23cded583c14d6355822c07e825f72a6e18154401"
-        },
-        {
-          "file": "F4-notes-task-large-split-640x800.png",
-          "width": 640,
-          "height": 800,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Long task with the native huge text setting",
-          "sha256": "8a149015a9fef4bd63efb28e1dcaebb591dea1a545b7f095ffc91fc4180ff586"
+          "sha256": "187ca9c581aa5ee572342f5f21b57132694eefd9d42db63795361556ce1bc5e1"
         },
         {
           "file": "F4-notes-workspace-landscape-1280x800.png",
-          "width": 1280,
-          "height": 800,
+          "width_px": 1280,
+          "height_px": 800,
+          "width_units": 1280.0,
+          "height_units": 800.0,
           "size_class": "large",
+          "keel_pixel_ratio": 0.5,
           "state": "fixture default",
           "description": "Task collection and its original note in the wide workspace",
-          "sha256": "f9abe69ce39fb343686511be65816c15e2ed59dd63748cbd1f1b9358025d8d49"
-        },
-        {
-          "file": "F4-notes-workspace-portrait-800x1280.png",
-          "width": 800,
-          "height": 1280,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Task collection and its original note in the wide workspace",
-          "sha256": "bbd8be9361c8289a1f0ec18223d98a46d21728718f88e98f85c11096d024e2a5"
-        },
-        {
-          "file": "F4-notes-workspace-split-640x800.png",
-          "width": 640,
-          "height": 800,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Task collection and its original note in the wide workspace",
-          "sha256": "cb9147797e0176c216f0ba98d07e980926fa69c01dcc40ab7b5111afda2a3b67"
+          "sha256": "905e4906f5b98107046c2c9f94559c6d078004d6b556f50b40f68bc9a7f039c3"
         }
       ],
       "fonts": {
@@ -501,74 +751,160 @@
         "6.12.1"
       ],
       "theme_evidence": [
-        "{\"name\":\"F4-notes-task-large-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1}",
-        "{\"name\":\"F4-notes-task-large-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1}",
-        "{\"name\":\"F4-notes-task-large-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1}",
-        "{\"name\":\"F4-notes-workspace-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-notes-workspace-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-notes-workspace-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}"
+        "{\"name\":\"F4-notes-task-large-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":15,\"pixelSize\":20},\"fontSizeMedium\":20,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-notes-workspace-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
+      ]
+    },
+    {
+      "app": "notes",
+      "size": "portrait",
+      "status": "captured",
+      "report": "notes-portrait.xml",
+      "log": "notes-portrait.log",
+      "fixtures": "apps/notes/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
+      "images": [
+        {
+          "file": "F4-notes-task-large-portrait-800x1280.png",
+          "width_px": 800,
+          "height_px": 1280,
+          "width_units": 800.0,
+          "height_units": 1280.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Long task with the native huge text setting",
+          "sha256": "a2ea59283912fe7f6cf44759eef8ee369eb007187fe54d69e7873d3a1d573bbc"
+        },
+        {
+          "file": "F4-notes-workspace-portrait-800x1280.png",
+          "width_px": 800,
+          "height_px": 1280,
+          "width_units": 800.0,
+          "height_units": 1280.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Task collection and its original note in the wide workspace",
+          "sha256": "32d3eee253f70d02938f4277dfddcf5057947e0235bee8c8bb0f463075dcae8b"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F4-notes-task-large-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":15,\"pixelSize\":20},\"fontSizeMedium\":20,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-notes-workspace-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
+      ]
+    },
+    {
+      "app": "notes",
+      "size": "split",
+      "status": "captured",
+      "report": "notes-split.xml",
+      "log": "notes-split.log",
+      "fixtures": "apps/notes/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
+      "images": [
+        {
+          "file": "F4-notes-task-large-split-640x800.png",
+          "width_px": 640,
+          "height_px": 800,
+          "width_units": 640.0,
+          "height_units": 800.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Long task with the native huge text setting",
+          "sha256": "2940a863c8b8ece25d37f3f0acab680d14701a699093080be6e2d6bad27a6708"
+        },
+        {
+          "file": "F4-notes-workspace-split-640x800.png",
+          "width_px": 640,
+          "height_px": 800,
+          "width_units": 640.0,
+          "height_units": 800.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Task collection and its original note in the wide workspace",
+          "sha256": "3f7968c80796261411f99a2d09eb549f320a416157c3834ae3e3acc9aa1ddd4c"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F4-notes-task-large-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":15,\"pixelSize\":20},\"fontSizeMedium\":20,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-notes-workspace-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
       ]
     },
     {
       "app": "pilot",
+      "size": "landscape",
       "status": "captured",
-      "report": "pilot.xml",
-      "log": "pilot.log",
+      "report": "pilot-landscape.xml",
+      "log": "pilot-landscape.log",
       "fixtures": "apps/pilot/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
       "images": [
         {
           "file": "F4-pilot-main-landscape-1280x800.png",
-          "width": 1280,
-          "height": 800,
+          "width_px": 1280,
+          "height_px": 800,
+          "width_units": 1280.0,
+          "height_units": 800.0,
           "size_class": "large",
+          "keel_pixel_ratio": 0.5,
           "state": "fixture default",
           "description": "Production MainPage with a source explanation and retained prompt",
-          "sha256": "9857b98f85f21d673485403510cb0041eb14125398aa4ad61a298d3a9d6dcdd2"
-        },
-        {
-          "file": "F4-pilot-main-portrait-800x1280.png",
-          "width": 800,
-          "height": 1280,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Production MainPage with a source explanation and retained prompt",
-          "sha256": "a24c26c34bb9a67f01bb45c964f0661939fce4d1b2fd29bcdaf5edca5e0a5104"
-        },
-        {
-          "file": "F4-pilot-main-split-640x800.png",
-          "width": 640,
-          "height": 800,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "Production MainPage with a source explanation and retained prompt",
-          "sha256": "bc89576deb1c33adc6c62fc65c11ab6e9b3a2c6d0862217e8d7a91c53b9c9bff"
+          "sha256": "d8a31cf448341e1670d113b96518b0cc3ad7f7213f2939744ee12400fa81d1d9"
         },
         {
           "file": "F4-pilot-main-2-landscape-1280x800.png",
-          "width": 1280,
-          "height": 800,
+          "width_px": 1280,
+          "height_px": 800,
+          "width_units": 1280.0,
+          "height_units": 800.0,
           "size_class": "large",
+          "keel_pixel_ratio": 0.5,
           "state": "fixture default",
           "description": "The same conversation and prompt after widening the native page",
-          "sha256": "8a7758ca09ce41c28d97a78501ecaa8ee494be699e5a77d59c4152c49d96e9d9"
-        },
-        {
-          "file": "F4-pilot-main-2-portrait-800x1280.png",
-          "width": 800,
-          "height": 1280,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "The same conversation and prompt after widening the native page",
-          "sha256": "a24c26c34bb9a67f01bb45c964f0661939fce4d1b2fd29bcdaf5edca5e0a5104"
-        },
-        {
-          "file": "F4-pilot-main-2-split-640x800.png",
-          "width": 640,
-          "height": 800,
-          "size_class": "medium",
-          "state": "fixture default",
-          "description": "The same conversation and prompt after widening the native page",
-          "sha256": "bc89576deb1c33adc6c62fc65c11ab6e9b3a2c6d0862217e8d7a91c53b9c9bff"
+          "sha256": "7dfcb92a961a29b63cd9f78501ca79cb6649776eb7c230d2c086bddfb6dbe5fb"
         }
       ],
       "fonts": {
@@ -589,12 +925,124 @@
         "6.12.1"
       ],
       "theme_evidence": [
-        "{\"name\":\"F4-pilot-main-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-pilot-main-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-pilot-main-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-pilot-main-2-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-pilot-main-2-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}",
-        "{\"name\":\"F4-pilot-main-2-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":24,\"pixelSize\":32},\"fontSizeMedium\":32,\"pixelRatio\":1}"
+        "{\"name\":\"F4-pilot-main-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-pilot-main-2-landscape-1280x800\",\"width\":1280,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
+      ]
+    },
+    {
+      "app": "pilot",
+      "size": "portrait",
+      "status": "captured",
+      "report": "pilot-portrait.xml",
+      "log": "pilot-portrait.log",
+      "fixtures": "apps/pilot/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
+      "images": [
+        {
+          "file": "F4-pilot-main-portrait-800x1280.png",
+          "width_px": 800,
+          "height_px": 1280,
+          "width_units": 800.0,
+          "height_units": 1280.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Production MainPage with a source explanation and retained prompt",
+          "sha256": "a98765b492694ae1450d4e733633482446d87b98b4e28b95323157311023cfa7"
+        },
+        {
+          "file": "F4-pilot-main-2-portrait-800x1280.png",
+          "width_px": 800,
+          "height_px": 1280,
+          "width_units": 800.0,
+          "height_units": 1280.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "The same conversation and prompt after widening the native page",
+          "sha256": "3a8bc26a2feaa0091671f9e6df0c6c8a7ce97d2b56593e57890ea9d079d3ad15"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F4-pilot-main-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-pilot-main-2-portrait-800x1280\",\"width\":800,\"height\":1280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
+      ]
+    },
+    {
+      "app": "pilot",
+      "size": "split",
+      "status": "captured",
+      "report": "pilot-split.xml",
+      "log": "pilot-split.log",
+      "fixtures": "apps/pilot/tests/stubs",
+      "dpi": 160,
+      "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+      "keel_pixel_ratio": 0.5,
+      "images": [
+        {
+          "file": "F4-pilot-main-split-640x800.png",
+          "width_px": 640,
+          "height_px": 800,
+          "width_units": 640.0,
+          "height_units": 800.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "Production MainPage with a source explanation and retained prompt",
+          "sha256": "593b7a94e0a36ac63f2da07f7b065e6c804152f2e6adcadcf24bb0fbd4767fa1"
+        },
+        {
+          "file": "F4-pilot-main-2-split-640x800.png",
+          "width_px": 640,
+          "height_px": 800,
+          "width_units": 640.0,
+          "height_units": 800.0,
+          "size_class": "medium",
+          "keel_pixel_ratio": 0.5,
+          "state": "fixture default",
+          "description": "The same conversation and prompt after widening the native page",
+          "sha256": "7f014d06c27239e4079c08c9642c0bb999352a4c3f44a17e625374ca0280320d"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F4-pilot-main-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}",
+        "{\"name\":\"F4-pilot-main-2-split-640x800\",\"width\":640,\"height\":800,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":12,\"pixelSize\":16},\"fontSizeMedium\":16,\"pixelRatio\":0.5}"
       ]
     }
   ],
@@ -602,31 +1050,47 @@
     "id": "F4",
     "name": "Tablet",
     "runner": "apps",
+    "units": "scaled units = px / scale_factor, scale_factor = dpi / 160 (shell Constants.scaleFactor); size_class uses the 600/840/1200-unit breakpoints",
     "sizes": [
       {
         "label": "landscape",
-        "width": 1280,
-        "height": 800,
-        "scale_dpi": null,
         "source": "--tablet-preview",
+        "width_px": 1280,
+        "height_px": 800,
+        "dpi": 160,
+        "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+        "scale_factor": 1.0,
+        "width_units": 1280.0,
+        "height_units": 800.0,
+        "keel_pixel_ratio": 0.5,
         "qt_scale_factor": 1,
         "size_class": "large"
       },
       {
         "label": "portrait",
-        "width": 800,
-        "height": 1280,
-        "scale_dpi": null,
         "source": "--tablet-preview",
+        "width_px": 800,
+        "height_px": 1280,
+        "dpi": 160,
+        "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+        "scale_factor": 1.0,
+        "width_units": 800.0,
+        "height_units": 1280.0,
+        "keel_pixel_ratio": 0.5,
         "qt_scale_factor": 1,
         "size_class": "medium"
       },
       {
         "label": "split",
-        "width": 640,
-        "height": 800,
-        "scale_dpi": null,
         "source": "--tablet-preview narrow split window",
+        "width_px": 640,
+        "height_px": 800,
+        "dpi": 160,
+        "dpi_source": "no device.toml: ADAPTIVE_SHELL.md runs the tablet, fold and desktop previews at 1x scale, Constants.baseDPI 160",
+        "scale_factor": 1.0,
+        "width_units": 640.0,
+        "height_units": 800.0,
+        "keel_pixel_ratio": 0.5,
         "qt_scale_factor": 1,
         "size_class": "medium"
       }
