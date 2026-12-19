@@ -190,10 +190,12 @@ public:
         return PageReader::allowed(QUrl(s,QUrl::StrictMode));
     }
     Q_INVOKABLE bool copyToClipboard(const QString &s) const {
-        if (!webAddress(s)) return false;
-        auto *clipboard=QGuiApplication::clipboard();
-        if (!clipboard) return false;
-        clipboard->setText(s,QClipboard::Clipboard);
+        if (!webAddress(s))
+            return false;
+        auto *clipboard = QGuiApplication::clipboard();
+        if (!clipboard)
+            return false;
+        clipboard->setText(s, QClipboard::Clipboard);
         return true;
     }
     QString browserFixture() const {
