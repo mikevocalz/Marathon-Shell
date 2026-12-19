@@ -51,16 +51,16 @@ Page {
             action: "bookmark",
             label: bookmarked ? qsTr("Remove bookmark") : qsTr("Bookmark this page"),
             disabled: browser.isPrivateMode || tab === null || Logic.schemeBadge(tab.url) === "none"
-        }
-    ].concat(browser.canCopyCurrentLink ? [{
+        },
+        {
             action: "copyLink",
             label: qsTr("Copy link")
-        }] : []).concat([
+        },
         {
             action: "reload",
             label: loading ? qsTr("Stop loading") : qsTr("Reload")
         }
-    ])
+    ].filter(row => row.action !== "copyLink" || browser.canCopyCurrentLink)
 
     function startEditing() {
         browser.editingAddress = true;
