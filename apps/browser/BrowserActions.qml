@@ -13,14 +13,19 @@ Item {
     property var browser
 
     function show(url, newTab, call) {
-        if (newTab && browser.createNewTab(url, false) < 0) {
+        const target = Logic.externalHttpUrl(url);
+        if (!target) {
+            call.fail("InvalidArguments", "only http and https addresses without embedded credentials");
+            return;
+        }
+        if (newTab && browser.createNewTab(target, false) < 0) {
             call.fail("Failed", "Browser already has as many tabs open as it allows");
             return;
         }
-        browser.navigateTo(url);
+        browser.navigateTo(target);
         browser.activate();
         call.reply({
-            url: url
+            url: target
         });
     }
 
@@ -69,13 +74,7 @@ Item {
                 required: true
             }
         }
-        onInvoked: (args, call) => {
-            if (!/^https?:\/\/\S+$/i.test(args.url)) {
-                call.fail("InvalidArguments", "only http and https addresses");
-                return;
-            }
-            root.show(args.url, args.newTab !== false, call);
-        }
+        onInvoked: (args, call) => root.show(args.url, args.newTab !== false, call)
     }
 
     KeelAction {

@@ -68,7 +68,9 @@ TestCase {
             imported: value(o.imported !== false),
             legacySettings: o.legacy || null,
             permissions: o.permissions || null,
-            webLayerSource: Qt.resolvedUrl("WebLayerStub.qml")
+            webLayerSource: Qt.resolvedUrl("WebLayerStub.qml"),
+            route: o.route || "",
+            routeParams: o.routeParams || ""
         };
         const app = createTemporaryObject(appComponent, testCase, props);
         tryCompare(app.pageStack, "depth", 1);
@@ -289,16 +291,32 @@ TestCase {
         compare(app.webLayer.forwards, 1);
     }
 
-    function test_deepLinkOpensUrl() {
+    function test_coldAndWarmExternalLinksOpenOnlyExplicitWebUrls() {
+        const coldUrl = "https://cold.example/article?from=shell";
+        const cold = makeApp({
+            route: coldUrl
+        });
+        compare(cold.currentTab.url, coldUrl);
+
         const app = makeApp();
-        Navigation.deepLinkRequested("browser", "", {
-            url: "kde.org"
+        Navigation.deepLinkRequested("browser", "https://warm.example/story", {});
+        compare(app.currentTab.url, "https://warm.example/story");
+        Navigation.deepLinkRequested("browser", "open", {
+            url: "http://plain.example/path"
         });
-        compare(app.currentTab.url, "https://kde.org");
+        compare(app.currentTab.url, "http://plain.example/path");
         Navigation.deepLinkRequested("notes", "", {
-            url: "qt.io"
+            url: "https://ignored.example/"
         });
-        compare(app.currentTab.url, "https://kde.org");
+        compare(app.currentTab.url, "http://plain.example/path");
+
+        for (const value of ["kde.org", "javascript:alert(1)", "file:///tmp/a", "about:blank", "https://user:secret@example.org/", "https://example.org\\@other.test/", "https://example.org/\u202Eprivate", "https://example.org/\nnext"])
+            verify(!app.openExternalRoute(value, {}), value);
+        verify(!app.openExternalRoute("open", "not json"));
+        verify(!app.openExternalRoute("open", JSON.stringify({
+            url: "x".repeat(4097)
+        })));
+        compare(app.currentTab.url, "http://plain.example/path");
     }
 
     function test_thumbnailIsStoredOnTheTab() {

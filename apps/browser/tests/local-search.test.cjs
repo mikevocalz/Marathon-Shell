@@ -10,6 +10,18 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../BrowserLogic.js'), 'utf
     .replace(/^\.pragma library/, ''), logic);
 
 const page = { tabId: 21, url: 'https://example.org/', title: 'Marathon' };
+test('shell routes accept only explicit credential-free HTTP addresses', () => {
+    const cold = 'https://cold.example/article?from=shell';
+    const warm = 'http://warm.example/path';
+    assert.equal(logic.routedHttpUrl(cold, ''), cold);
+    assert.equal(logic.routedHttpUrl('open', JSON.stringify({url:warm})), warm);
+    assert.equal(logic.routedHttpUrl('open', {url:warm}), warm);
+    for (const value of ['example.org','about:blank','javascript:alert(1)','file:///tmp/a',
+        'https://user:secret@example.org/','https://example.org\\@other.test/',
+        'https://example.org/\u202Eprivate','https://example.org/\nnext','x'.repeat(4097)])
+        assert.equal(logic.externalHttpUrl(value), '', value);
+    assert.equal(logic.routedHttpUrl('open','not json'),'');
+});
 test('library panels page records without exposing sensitive entries', () => {
     const entries=Array.from({length:60},(_,i)=>({url:`https://example.org/page/${i}?q=${i}`,title:`Page ${i}`}));
     entries[1]={url:'https://secret.test/reset-password?token=secret',title:'secret title'};

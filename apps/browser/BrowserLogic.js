@@ -67,6 +67,38 @@ function resolveInput(text, searchEngineUrl) {
     return { url: url };
 }
 
+// Shell routes are not address-bar input. They may only carry an explicit
+// HTTP(S) URL; never turn malformed or non-web routes into search queries.
+function externalHttpUrl(value) {
+    if (typeof value !== "string")
+        return "";
+    const url = value.trim();
+    if (!url || url.length > 4096 || !/^https?:\/\/[^/?#\s]+(?:[/?#][^\s]*)?$/i.test(url))
+        return "";
+    const authority = url.match(/^https?:\/\/([^/?#]+)/i);
+    if (!authority || authority[1].includes("@") || /[\\\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(url))
+        return "";
+    return url;
+}
+
+// Cold launches place the route and JSON parameters in context properties;
+// warm launches deliver the same values through Navigation. Accept both the
+// URI-as-route form used by scheme handlers and the {url} parameter form.
+function routedHttpUrl(route, params) {
+    const direct = externalHttpUrl(route);
+    if (direct)
+        return direct;
+    let values = params;
+    if (typeof values === "string") {
+        try {
+            values = JSON.parse(values);
+        } catch (_) {
+            return "";
+        }
+    }
+    return values && typeof values === "object" ? externalHttpUrl(values.url) : "";
+}
+
 // A bare host: has a dot, or is localhost, or carries a port; no spaces.
 function looksLikeAddress(text) {
     return /^(localhost|[^\s\/:?#]+\.[^\s\/:?#]+|[^\s\/:?#]+:\d+)(:\d+)?([\/?#]\S*)?$/i.test(String(text || ""));
