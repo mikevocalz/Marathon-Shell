@@ -153,6 +153,27 @@ TestCase {
         compare(answers[0].filterIndex, 0);
     }
 
+    function test_anEmptyFolderSaysNoFilesHere() {
+        picker.open(request({
+            "folder": "/home/u/Documents/Old"
+        }));
+        const empty = findChild(picker, "filePickerListEmpty");
+        tryVerify(() => empty.enabled);
+        compare(empty.text, "No files here");
+        verify(!findChild(picker, "filePickerListMissing").enabled);
+    }
+
+    function test_aMissingFolderSaysItIsNotAvailable() {
+        picker.open(request({}));
+        let place = null;
+        tryVerify(() => (place = findChild(picker, "filePlace-Music")) !== null);
+        place.clicked(null);
+        const missing = findChild(picker, "filePickerListMissing");
+        tryVerify(() => missing.enabled);
+        compare(missing.text, "This folder isn't available.");
+        verify(!findChild(picker, "filePickerListEmpty").enabled);
+    }
+
     function test_choicesComeBack() {
         picker.open(request({
             "folder": "/home/u/Pictures",
