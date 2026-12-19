@@ -86,6 +86,30 @@ TestCase {
         compare(t.app.missedCount, 0);
     }
 
+    function test_failedReadIsNotEmpty() {
+        CallHistory.history = [];
+        CallHistory.failed = true;
+        const app = createTemporaryObject(appComponent, testCase, {
+            callLogSeen: seenStub
+        });
+        tryVerify(() => app.pageStack.currentPage !== null);
+        app.pageStack.currentPage.tabs.moveTo(1);
+        let list = null;
+        tryVerify(() => (list = findChild(app.pageStack.currentPage, "callLog")) !== null);
+        const error = findChild(list, "callLogError");
+        verify(error.enabled);
+        verify(!findChild(list, "callLogPlaceholder").enabled);
+        compare(error.text, "Couldn't load your call history");
+        error.retry();
+        compare(CallHistory.refreshes, 1);
+        CallHistory.failed = false;
+        verify(!error.enabled);
+        verify(findChild(list, "callLogPlaceholder").enabled);
+        CallHistory.loaded = false;
+        verify(findChild(list, "callLogLoading").running);
+        verify(!findChild(list, "callLogPlaceholder").enabled);
+    }
+
     function test_missedCallNotificationOpensTheLog() {
         const app = createTemporaryObject(appComponent, testCase, {
             callLogSeen: seenStub

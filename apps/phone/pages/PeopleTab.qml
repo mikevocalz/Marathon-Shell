@@ -68,6 +68,12 @@ TabItem {
             text: section === "*" ? qsTr("Favorites") : section
         }
 
+        LoadingState {
+            objectName: "peopleLoading"
+            running: list.count === 0 && root.phone.hasContactsPermission && !root.phone.contactsLoaded
+            text: qsTr("Loading contacts")
+        }
+
         PermissionState {
             objectName: "peoplePermission"
             enabled: list.count === 0 && !root.phone.hasContactsPermission
@@ -78,7 +84,7 @@ TabItem {
 
         EmptyState {
             objectName: "peoplePlaceholder"
-            enabled: list.count === 0 && root.phone.hasContactsPermission
+            enabled: list.count === 0 && root.phone.hasContactsPermission && root.phone.contactsLoaded
             text: root.phone.contacts.length === 0 ? qsTr("No people") : qsTr("No matches")
             hintText: root.phone.contacts.length === 0 ? qsTr("Pull down to add someone") : ""
         }
