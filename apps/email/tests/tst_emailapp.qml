@@ -166,6 +166,20 @@ TestCase {
         compare(findChild(inbox(app), "placeholder").text, "Couldn't load your mail");
     }
 
+    function test_signInError() {
+        MailService.setAccount("Work");
+        MailService.syncState = "error";
+        MailService.lastError = "authentication failed";
+        MailService.lastErrorReason = "login";
+        const app = makeApp();
+        const p = findChild(inbox(app), "placeholder");
+        verify(p.enabled);
+        compare(p.text, "Couldn't sign in to Work");
+        compare(p.hintText, "Check the password in Settings › Accounts.");
+        MailService.lastErrorReason = "server";
+        compare(p.text, "Couldn't load your mail");
+    }
+
     function test_listsMessages() {
         withMessages();
         const app = makeApp();

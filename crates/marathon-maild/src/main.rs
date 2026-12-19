@@ -42,12 +42,16 @@ fn id(s: &str) -> fdo::Result<i64> {
         .map_err(|e| fdo::Error::InvalidArgs(format!("no such id {s}: {e}")))
 }
 
+/// Sync state, last error, and the error's `Failure::reason` (empty when
+/// the error did not come from IMAP).
+type AccountState = (&'static str, String, &'static str);
+
 #[derive(Clone)]
 struct Core {
     bus: Connection,
     store: Shared<Store>,
-    /// Each account's sync state and last error.
-    states: Arc<Mutex<HashMap<i64, (&'static str, String)>>>,
+    /// Each account's sync state, last error, and that error's reason.
+    states: Arc<Mutex<HashMap<i64, AccountState>>>,
     /// Accounts whose Inbox is watched.
     watched: Arc<Mutex<Vec<i64>>>,
     setup: Arc<AtomicBool>,
@@ -70,10 +74,33 @@ impl Core {
     }
 
     async fn state(&self, account: i64, state: &'static str, error: String) {
+        self.state_for(account, state, error, "").await;
+    }
+
+    /// The account's state after `e`: offline when the network is down,
+    /// else error, with `e`'s reason kept for `GetErrorReason`.
+    async fn failure(&self, account: i64, e: &Failure) {
+        let state = if matches!(e, Failure::Offline(_)) {
+            "offline"
+        } else {
+            "error"
+        };
+        self.state_for(account, state, e.message().to_owned(), e.reason())
+            .await;
+    }
+
+    async fn state_for(
+        &self,
+        account: i64,
+        state: &'static str,
+        error: String,
+        reason: &'static str,
+    ) {
+        let reason = if error.is_empty() { "" } else { reason };
         self.states
             .lock()
             .unwrap_or_else(|_| std::process::abort())
-            .insert(account, (state, error.clone()));
+            .insert(account, (state, error.clone(), reason));
         MailService::state_changed(&self.emitter(), &account.to_string(), state, &error)
             .await
             .ok();
@@ -90,7 +117,7 @@ impl Core {
         match imap::session(account).await {
             Ok(s) => Some(s),
             Err(e) => {
-                self.state(account.id, "error", e.message().to_owned())
+                self.state_for(account.id, "error", e.message().to_owned(), e.reason())
                     .await;
                 None
             }
@@ -141,18 +168,7 @@ impl Core {
         self.state(account, "syncing", String::new()).await;
         match self.sync(&a, &folder).await {
             Ok(()) => self.state(account, "idle", String::new()).await,
-            Err(e) => {
-                self.state(
-                    account,
-                    if matches!(e, Failure::Offline(_)) {
-                        "offline"
-                    } else {
-                        "error"
-                    },
-                    e.message().to_owned(),
-                )
-                .await;
-            }
+            Err(e) => self.failure(account, &e).await,
         }
         self.changed(account).await;
         self.flush().await;
@@ -188,16 +204,7 @@ impl Core {
                 Ok(()) => backoff = Duration::from_secs(30),
                 Err(e) => {
                     log::warn("Mail", format_args!("account {account}: {}", e.message()));
-                    self.state(
-                        account,
-                        if matches!(e, Failure::Offline(_)) {
-                            "offline"
-                        } else {
-                            "error"
-                        },
-                        e.message().to_owned(),
-                    )
-                    .await;
+                    self.failure(account, &e).await;
                     async_io::Timer::after(backoff).await;
                     backoff = (backoff * 2).min(Duration::from_mins(15));
                 }
@@ -558,8 +565,28 @@ impl MailService {
             .unwrap_or_else(|_| std::process::abort());
         Ok(states.get(&account).map_or_else(
             || ("offline".into(), String::new()),
-            |(s, e)| ((*s).to_owned(), e.clone()),
+            |(s, e, _)| ((*s).to_owned(), e.clone()),
         ))
+    }
+
+    /// Why the account's last error happened: offline, certificate, login
+    /// or server; empty when there is no error or it did not come from IMAP.
+    /// Apart from `GetState` so that method's reply keeps its signature.
+    async fn get_error_reason(
+        &self,
+        #[zbus(header)] h: Header<'_>,
+        account: String,
+    ) -> fdo::Result<String> {
+        admit(&self.0.bus, &h, "Mail", MAIL).await?;
+        let account = id(&account)?;
+        let states = self
+            .0
+            .states
+            .lock()
+            .unwrap_or_else(|_| std::process::abort());
+        Ok(states
+            .get(&account)
+            .map_or_else(String::new, |(_, _, r)| (*r).to_owned()))
     }
 
     /// The account and folder last open.

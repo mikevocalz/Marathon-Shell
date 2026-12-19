@@ -63,6 +63,9 @@ pub mod qobject {
         /// offline, connecting, idle, syncing or error.
         #[qproperty(QString, sync_state, cxx_name = "syncState", READ, NOTIFY = sync_state_changed)]
         #[qproperty(QString, last_error, cxx_name = "lastError", READ, NOTIFY = sync_state_changed)]
+        /// Why `lastError` happened: offline, certificate, login or server;
+        /// empty with no error, or until the daemon answers.
+        #[qproperty(QString, last_error_reason, cxx_name = "lastErrorReason", READ, NOTIFY = sync_state_changed)]
         type MailService = super::MailServiceRust;
 
         /// Before QML reads `accounts` or `messages`.
@@ -271,6 +274,7 @@ pub struct MailServiceRust {
     oauth_providers: QStringList,
     sync_state: QString,
     last_error: QString,
+    last_error_reason: QString,
     message_request: u64,
 }
 
@@ -290,6 +294,7 @@ impl Default for MailServiceRust {
             oauth_providers: QStringList::default(),
             sync_state: QString::from("offline"),
             last_error: QString::default(),
+            last_error_reason: QString::default(),
             message_request: 0,
         }
     }
@@ -487,6 +492,36 @@ fn load_messages(obj: &MailService) {
     });
 }
 
+/// `lastErrorReason` for the error now shown, from `GetErrorReason`
+/// (kept apart from `GetState` and `StateChanged`, whose signatures stay).
+fn load_error_reason(obj: &MailService) {
+    let (account, error) = (
+        obj.current_account_id.to_string(),
+        obj.last_error.to_string(),
+    );
+    let qt = obj.qt_thread();
+    io::spawn(async move {
+        let Ok(reason) = MAIL
+            .ask::<_, String>("GetErrorReason", &(account.clone(),))
+            .await
+        else {
+            return;
+        };
+        qt.queue(move |mut obj| {
+            if obj.current_account_id.to_string() != account || obj.last_error.to_string() != error
+            {
+                return;
+            }
+            let reason = QString::from(&reason);
+            if obj.last_error_reason != reason {
+                obj.as_mut().rust_mut().last_error_reason = reason;
+                obj.as_mut().sync_state_changed();
+            }
+        })
+        .ok();
+    });
+}
+
 /// A daemon row with what the inbox shows: the time as the list writes it
 /// and the sender's tile colour.
 fn message_row(mut m: Map) -> Map {
@@ -558,8 +593,12 @@ impl MailService {
         if self.sync_state != state || self.last_error != error {
             let mut s = self.as_mut().rust_mut();
             s.sync_state = state.clone();
-            s.last_error = error;
+            s.last_error = error.clone();
+            s.last_error_reason = QString::default();
             self.as_mut().sync_state_changed();
+            if !error.is_empty() {
+                load_error_reason(&self);
+            }
         }
         set!(self, online, online_changed, state.to_string() != "offline");
     }

@@ -22,6 +22,8 @@ Page {
     property bool timedOut: false
     readonly property bool loading: waiting && !timedOut
     readonly property bool syncFailed: app.hasAccount && (syncState === "error" || (waiting && timedOut))
+    // The server turned the password down, so syncing again won't help.
+    readonly property bool signInFailed: syncFailed && syncState === "error" && mail.lastErrorReason === "login"
     // From the expanded size class an opened message reads beside the list
     // (the Notes workspace pattern); below it the message is pushed.
     readonly property bool splitView: expandedOrWider
@@ -363,8 +365,8 @@ Page {
             // Centred in the list, not the window, when the detail pane is open.
             x: view.originX
             enabled: !page.loading && page.shown === 0
-            text: page.query.trim() !== "" && page.count > 0 ? qsTr("No matching messages") : !page.app.serviceAvailable ? qsTr("Mail isn't available") : !page.app.hasAccount ? qsTr("No mail accounts") : page.syncFailed ? qsTr("Couldn't load your mail") : page.app.folderKind === "inbox" ? qsTr("Inbox zero") : page.app.folderKind === "outbox" ? qsTr("Nothing waiting to send") : qsTr("No messages")
-            hintText: page.query.trim() !== "" && page.count > 0 ? qsTr("Try a different word") : !page.app.serviceAvailable ? qsTr("Close Mail and open it again. If that doesn't help, restart your phone.") : !page.app.hasAccount ? qsTr("Pull down to add one") : page.syncFailed ? qsTr("Check your connection, then pull down to sync") : page.app.folderKind === "inbox" ? qsTr("All caught up") : ""
+            text: page.query.trim() !== "" && page.count > 0 ? qsTr("No matching messages") : !page.app.serviceAvailable ? qsTr("Mail isn't available") : !page.app.hasAccount ? qsTr("No mail accounts") : page.signInFailed ? qsTr("Couldn't sign in to %1").arg(page.mail.currentAccountName) : page.syncFailed ? qsTr("Couldn't load your mail") : page.app.folderKind === "inbox" ? qsTr("Inbox zero") : page.app.folderKind === "outbox" ? qsTr("Nothing waiting to send") : qsTr("No messages")
+            hintText: page.query.trim() !== "" && page.count > 0 ? qsTr("Try a different word") : !page.app.serviceAvailable ? qsTr("Close Mail and open it again. If that doesn't help, restart your phone.") : !page.app.hasAccount ? qsTr("Pull down to add one") : page.signInFailed ? qsTr("Check the password in Settings › Accounts.") : page.syncFailed ? qsTr("Check your connection, then pull down to sync") : page.app.folderKind === "inbox" ? qsTr("All caught up") : ""
         }
 
         BusyLabel {
