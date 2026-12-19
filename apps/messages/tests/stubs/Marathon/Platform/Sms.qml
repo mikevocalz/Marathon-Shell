@@ -11,6 +11,9 @@ QtObject {
     property bool mmsAvailable: true
     property var sentMms: []
     property var opened: []
+    property bool loaded: true
+    property bool failed: false
+    property int refreshes: 0
 
     signal messageReceived(string sender, string text, real timestamp)
     signal messageSent(string recipient, real timestamp)
@@ -27,6 +30,12 @@ QtObject {
         sentMms = [];
         opened = [];
         mmsAvailable = true;
+        loaded = true;
+        failed = false;
+        refreshes = 0;
+    }
+    function refresh() {
+        refreshes++;
     }
     function getMessages(id) {
         return messages[id] || [];

@@ -30,6 +30,10 @@ pub mod qobject {
         #[qobject]
         #[qproperty(QList_QVariant, conversations, READ, NOTIFY)]
         #[qproperty(bool, mms_available, cxx_name = "mmsAvailable", READ, NOTIFY)]
+        /// `GetConversations` has answered, failed, or been refused.
+        #[qproperty(bool, loaded, READ, NOTIFY)]
+        /// The last `GetConversations` failed: the list is not the daemon's.
+        #[qproperty(bool, failed, READ, NOTIFY)]
         type Sms = super::SmsRust;
 
         #[qsignal]
@@ -101,6 +105,8 @@ const SMS: Service = Service::on("org.marathonos.Telephony", "Sms");
 pub struct SmsRust {
     conversations: QList<QVariant>,
     mms_available: bool,
+    loaded: bool,
+    failed: bool,
 }
 
 type Qt = cxx_qt::CxxQtThread<Sms>;
@@ -164,8 +170,18 @@ impl cxx_qt::Initialize for Sms {
 }
 
 async fn read(qt: &Qt, asked: &mut bool) {
-    if !allowed("sms", asked).await.unwrap_or(false) {
-        return;
+    match allowed("sms", asked).await {
+        Ok(true) => {}
+        // Refused: nothing to read, which is not a failure to read it.
+        Ok(false) => {
+            qt.queue(|obj| show_read(obj, false)).ok();
+            return;
+        }
+        Err(e) => {
+            log::warn("Sms", format_args!("HasPermission: {e}"));
+            qt.queue(|obj| show_read(obj, true)).ok();
+            return;
+        }
     }
     let mms = SMS.ask::<_, bool>("IsMmsAvailable", &()).await;
     match SMS.ask::<_, Vec<OwnedValue>>("GetConversations", &()).await {
@@ -175,12 +191,22 @@ async fn read(qt: &Qt, asked: &mut bool) {
                     set!(obj, mms_available, mms_available_changed, mms);
                 }
                 obj.as_mut().rust_mut().conversations = variant::qlist(&conversations);
-                obj.conversations_changed();
+                obj.as_mut().conversations_changed();
+                show_read(obj, false);
             })
             .ok();
         }
-        Err(e) => log::warn("Sms", format_args!("GetConversations: {e}")),
+        Err(e) => {
+            log::warn("Sms", format_args!("GetConversations: {e}"));
+            qt.queue(|obj| show_read(obj, true)).ok();
+        }
     }
+}
+
+/// The conversations were read (`failed` false) or could not be.
+fn show_read(mut obj: Pin<&mut Sms>, failed: bool) {
+    set!(obj, failed, failed_changed, failed);
+    set!(obj, loaded, loaded_changed, true);
 }
 
 impl Sms {

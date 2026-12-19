@@ -21,6 +21,9 @@ ApplicationWindow {
     property string route: typeof MARATHON_APP_ROUTE !== "undefined" ? MARATHON_APP_ROUTE : ""
     property string routeParams: typeof MARATHON_APP_ROUTE_PARAMS !== "undefined" ? MARATHON_APP_ROUTE_PARAMS : ""
     readonly property var conversations: Sms.conversations
+    // Whether the daemon has answered for the conversations, and whether it failed.
+    readonly property bool conversationsLoaded: Sms.loaded
+    readonly property bool conversationsFailed: Sms.failed
     property var pinnedIds: []
     property var archivedIds: []
     property var drafts: ({})
