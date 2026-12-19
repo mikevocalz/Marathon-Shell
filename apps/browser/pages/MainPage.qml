@@ -64,7 +64,9 @@ Page {
     }
 
     function showTabs() {
-        if (browser.webLayer)
+        // Private pages stay live in WebEngine only. Do not create an image
+        // that can outlive the page in the tab overview or compositor cache.
+        if (browser.webLayer && !browser.isPrivateMode)
             browser.webLayer.capture();
         pageStack.push(Qt.resolvedUrl("TabsPage.qml"), {
             browser: browser

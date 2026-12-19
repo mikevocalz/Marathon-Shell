@@ -197,6 +197,17 @@ TestCase {
         compare(app.webLayer.captures, 1);
     }
 
+    function test_privateTabsNeverCreateOverviewCaptures() {
+        const app = makeApp();
+        const page = app.pageStack.currentPage;
+        app.setPrivateMode(true);
+        app.navigateTo("https://private.example");
+        page.showTabs();
+        const tabs = settle(app, 2);
+        compare(tabs.objectName, "tabsPage");
+        compare(app.webLayer.captures, 0);
+    }
+
     function test_menuPanelActions() {
         const app = makeApp();
         const page = app.pageStack.currentPage;
