@@ -122,4 +122,15 @@ given "DRM='/dev/dri/mp01-display'" || fail "snap ignored drm="
 given "-f kmsgrab" || fail "snap did not use kmsgrab"
 called "root@172.16.42.1:/tmp/marathon-cli-kms.png" || fail "snap did not fetch the grab"
 
+# A device near the top of a long devices.conf: the lookup reads the
+# whole file, so the pipe feeding it never breaks under pipefail.
+i=0
+while [ "$i" -lt 2000 ]; do
+	printf 'spare%04d  q25  user@10.0.0.%d  iface=enu9u%d  Spare phone on the bench\n' "$i" $((i % 250)) "$i"
+	i=$((i + 1))
+done >> "$STUB/cfg/marathon-dev/devices.conf"
+run --device mp01 sh true
+[ "$rc" = 0 ] || fail "--device mp01 exited $rc with a long devices.conf"
+called "root@172.16.42.1 true" || fail "mp01 not reached with a long devices.conf"
+
 echo "PASS: marathon CLI"

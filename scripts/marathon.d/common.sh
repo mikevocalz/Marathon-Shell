@@ -92,7 +92,9 @@ marathon::device::resolve() {
     fi
     if [ -n "$name" ] && [ -f "$MARATHON_DEVICES_FILE" ]; then
         local line
-        line="$(grep -vE '^\s*(#|$)' "$MARATHON_DEVICES_FILE" | awk -v n="$name" '$1==n {print; exit}')"
+        # awk reads to the end: exiting at the match would leave grep to
+        # die of SIGPIPE, and pipefail would end the CLI with 141.
+        line="$(grep -vE '^\s*(#|$)' "$MARATHON_DEVICES_FILE" | awk -v n="$name" '$1==n && !found {print; found=1}')"
         if [ -n "$line" ]; then
             local host kind
             host="$(echo "$line" | awk '{print $3}')"
