@@ -85,6 +85,42 @@ TestCase {
         compare(JSON.parse(app.tabStore.value).length, 1);
     }
 
+    function test_reopenIsPublicTransientAndSingleUse() {
+        const url = "https://news.example/story";
+        const app = makeApp({
+            tabs: JSON.stringify([
+                {
+                    id: 1,
+                    url: url,
+                    title: "Story"
+                }
+            ])
+        });
+        app.closeTab(1);
+        compare(app.closedUrl, url);
+        verify(!app.tabStore.value.includes(url));
+        app.reopenTab();
+        compare(app.currentTab.url, url);
+        compare(app.closedUrl, "");
+        app.reopenTab();
+        compare(app.tabs.count, 2);
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        app.closeTab(app.currentTab.tabId);
+        compare(app.closedUrl, url);
+        app.clearHistory();
+        compare(app.closedUrl, "");
+        app.createNewTab(url, false);
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        app.closeTab(app.currentTab.tabId);
+        compare(app.closedUrl, url);
+        app.setPrivateMode(true);
+        compare(app.closedUrl, "");
+        app.createNewTab(url, false);
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        app.closeTab(app.currentTab.tabId);
+        compare(app.closedUrl, "");
+    }
+
     function test_restoresSavedTabs() {
         const app = makeApp({
             tabs: JSON.stringify([
@@ -175,7 +211,9 @@ TestCase {
         const app = makeApp();
         app.navigateTo("https://kept.org");
         app.saveTabs();
+        compare(app.webLayer.privateClears, 0);
         app.setPrivateMode(true);
+        compare(app.webLayer.privateClears, 1);
         compare(app.tabs.count, 1);
         compare(app.currentTab.url, "https://duckduckgo.com");
         app.addToHistory("https://secret.org", "S");
@@ -185,6 +223,7 @@ TestCase {
         app.createNewTab("https://secret.org", false);
         compare(JSON.parse(app.tabStore.value)[0].url, "https://kept.org");
         app.setPrivateMode(false);
+        compare(app.webLayer.privateClears, 2);
         compare(app.tabs.count, 1);
         compare(app.currentTab.url, "https://kept.org");
     }
@@ -203,6 +242,22 @@ TestCase {
         const app = makeApp();
         app.clearSiteData();
         compare(app.webLayer.clears, 1);
+    }
+
+    function test_copyLinkExcludesPrivateAndSensitivePages() {
+        const app = makeApp();
+        app.navigateTo("https://example.org/article?page=2");
+        verify(app.canCopyCurrentLink);
+        Clipboard.text = "";
+        verify(app.copyCurrentLink());
+        compare(Clipboard.text, "https://example.org/article?page=2");
+        app.navigateTo("https://example.org/callback?code=secret");
+        verify(!app.canCopyCurrentLink);
+        verify(!app.copyCurrentLink());
+        compare(Clipboard.text, "https://example.org/article?page=2");
+        app.setPrivateMode(true);
+        verify(!app.canCopyCurrentLink);
+        verify(!app.copyCurrentLink());
     }
 
     function test_backGoesThroughPagesOverlaysThenHistory() {
@@ -248,7 +303,9 @@ TestCase {
 
     function test_thumbnailIsStoredOnTheTab() {
         const app = makeApp();
-        app.setThumbnail(app.currentTab.tabId, {
+        app.tabs.setProperty(0, "isLoading", false);
+        const publish = app.previews.begin(app.currentTab.tabId);
+        publish({
             url: "file:///thumb.png"
         });
         compare(app.currentTab.thumbnail, "file:///thumb.png");

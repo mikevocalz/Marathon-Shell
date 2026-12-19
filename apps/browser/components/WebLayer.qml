@@ -8,7 +8,15 @@ import MarathonApp.Browser
 Item {
     id: root
 
+    readonly property var searchBridge: BrowserData.searchAvailable ? BrowserData : null
     property var browser
+    property real recoveryHeight: 0
+
+    function recover(tabId) {
+        const tab = repeater.itemAt(browser.currentTabIndex) as BrowserTab;
+        if (tab && tab.tabId === tabId && !browser.editingAddress)
+            tab.recover();
+    }
     property alias normalProfile: normalProfile
     property alias privateProfile: privateProfile
 
@@ -39,7 +47,6 @@ Item {
             view.triggerWebAction(WebEngineView.Stop);
         } else {
             view.triggerWebAction(WebEngineView.ReloadAndBypassCache);
-            view.reload();
         }
     }
 
@@ -58,7 +65,13 @@ Item {
     }
 
     function clearSiteData() {
-        return BrowserData.clearCookiesAndCache(normalProfile) && BrowserData.clearCookiesAndCache(privateProfile);
+        const normalCleared = BrowserData.clearCookiesAndCache(normalProfile);
+        const privateCleared = clearPrivateData();
+        return normalCleared && privateCleared;
+    }
+
+    function clearPrivateData() {
+        return BrowserData.clearCookiesAndCache(privateProfile);
     }
 
     WebEngineProfile {

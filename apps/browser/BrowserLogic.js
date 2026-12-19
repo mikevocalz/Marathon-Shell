@@ -108,6 +108,112 @@ function canPreview(url) {
     return false;
 }
 
+// A single public destination can be reopened during this session. Never
+// retain credentials, callbacks, searches, fragments or private destinations.
+function reopenableUrl(tab, privateMode) {
+    return !privateMode && tab && !tab.isCrashed && !tab.loadError && !tab.isLoading &&
+        canPreview(tab.url) && !/[?#]/.test(tab.url) ? tab.url : "";
+}
+
+// Leave room for paging, undo and bulk actions in the 32-row native bridge.
+// Resolve presses by stable tab ID, never by the current position in the list.
+function tabPanelRows(browser, offset) {
+    const rows = [];
+    const count = browser.tabs.count;
+    const start = Math.max(0, Math.min(offset, Math.floor((count - 1) / 26) * 26));
+    if (start > 0)
+        rows.push({ action: "offset:" + (start - 26), label: qsTr("Previous tabs") });
+    for (let i = start; i < Math.min(start + 26, count); ++i) {
+        const tab = browser.tabs.get(i);
+        const url = reopenableUrl(tab, browser.isPrivateMode);
+        const host = url ? url.match(/^https?:\/\/[^/?#]+/i)[0] : "";
+        const title = host ? String(tab.title || "").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim() : "";
+        const label = browser.isPrivateMode ? qsTr("Private tab %1").arg(i + 1)
+            : tab.url === "about:blank" ? qsTr("Start page") : title || host || qsTr("Tab %1").arg(i + 1);
+        rows.push({ action: "switch:" + tab.tabId, tabId: tab.tabId, label: label,
+            detail: title ? host : "", selected: i === browser.currentTabIndex,
+            removeLabel: qsTr("Close tab %1").arg(label.slice(0, 96)) });
+    }
+    if (start + 26 < count)
+        rows.push({ action: "offset:" + (start + 26), label: qsTr("Next tabs") });
+    if (!browser.isPrivateMode && browser.closedUrl)
+        rows.push({ action: "undo", label: qsTr("Reopen closed tab"), disabled: count >= browser.maxTabs });
+    rows.push({ action: "newTab", label: qsTr("New tab"), disabled: count >= browser.maxTabs });
+    rows.push({ action: "confirmAll", label: qsTr("Close all tabs") });
+    return rows;
+}
+
+// The React Native panel receives presentation text only. Navigation and
+// deletion remain with the Qt owner, where a revision guards each row index.
+function libraryPanelRows(browser, mode, offset) {
+    const source = mode === "bookmarks" ? browser.bookmarks : browser.history;
+    const pageSize = 27;
+    const start = Math.max(0, Math.min(offset, Math.floor(Math.max(0, source.length - 1) / pageSize) * pageSize));
+    const rows = [];
+    if (start > 0)
+        rows.push({ action: "libraryOffset:" + (start - pageSize), label: qsTr("Previous") });
+    for (let i = start; i < Math.min(start + pageSize, source.length); ++i) {
+        const entry = source[i] || {};
+        const safe = canPreview(entry.url);
+        const origin = safe ? String(entry.url).match(/^https?:\/\/[^/?#]+/i)[0] : "";
+        const title = safe ? String(entry.title || "").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim() : "";
+        const label = title || origin || (mode === "bookmarks" ? qsTr("Saved page") : qsTr("Visited page"));
+        rows.push({
+            action: (safe ? (mode === "bookmarks" ? "openBookmark:" : "openHistory:") : (mode === "bookmarks" ? "unavailableBookmark:" : "unavailableHistory:")) + i,
+            label: label.slice(0, 96),
+            detail: origin,
+            removeLabel: (mode === "bookmarks" ? qsTr("Remove bookmark %1") : qsTr("Remove from history %1")).arg(label.slice(0, 96))
+        });
+    }
+    if (start + pageSize < source.length)
+        rows.push({ action: "libraryOffset:" + (start + pageSize), label: qsTr("Next") });
+    if (!source.length)
+        rows.push({ action: "empty", label: mode === "bookmarks" ? qsTr("No bookmarks yet") : qsTr("No browsing history yet"), disabled: true });
+    if (mode === "history" && source.length)
+        rows.push({ action: "clearHistoryPrompt", label: qsTr("Clear browsing history") });
+    return rows;
+}
+
+// Keep production browser preferences inside the NYC-Tron sheet. The model
+// carries bounded labels and stable option indexes; Qt retains every write.
+function settingsPanelRows(browser, mode) {
+    if (mode === "settings") {
+        const home = homepages.find(row => row.url === browser.homepageUrl);
+        return [
+            { action: "settingsHome", label: qsTr("Home page"), detail: home ? home.name : displayHost(browser.homepageUrl) },
+            { action: "settingsSearch", label: qsTr("Search on"), detail: browser.searchEngineName },
+            { action: "settingsPrivate", label: qsTr("Private browsing"), detail: browser.isPrivateMode ? qsTr("On") : qsTr("Off"), selected: browser.isPrivateMode },
+            { action: "settingsClear", label: qsTr("Clear browsing data") }
+        ];
+    }
+    if (mode === "settingsHome") {
+        const rows = [{ action: "settingsBack", label: qsTr("Back to settings") }].concat(homepages.map((row, index) => ({
+            action: "setHome:" + index,
+            label: row.url === "about:blank" && browser.webLayer?.searchBridge ? qsTr("Shuri start page") : row.name,
+            selected: row.url === browser.homepageUrl
+        })));
+        const current = browser.currentTab && canPreview(browser.currentTab.url)
+            ? String(browser.currentTab.url).match(/^https?:\/\/[^/?#]+/i)[0] : "";
+        if (current)
+            rows.push({ action: "setHomeCurrent", label: qsTr("Use current site"), detail: current, selected: current === browser.homepageUrl });
+        return rows;
+    }
+    if (mode === "settingsSearch")
+        return [{ action: "settingsBack", label: qsTr("Back to settings") }].concat(searchEngines.map((row, index) => ({ action: "setSearch:" + index, label: row.name, selected: row.name === browser.searchEngineName })));
+    if (mode === "settingsClear")
+        return [
+            { action: "settingsBack", label: qsTr("Cancel") },
+            { action: "clearHistorySettings", label: qsTr("Clear browsing history") },
+            { action: "clearSitesSettings", label: qsTr("Clear cookies and cache") },
+            { action: "clearAllSettings", label: qsTr("Clear history, cookies and cache") }
+        ];
+    return [];
+}
+
+function systemPages(entries, privateMode) {
+    return privateMode ? [] : entries.filter(entry => canPreview(entry.url));
+}
+
 // An untouched address field offers the bookmarks, then the latest visits.
 function startingPoints(bookmarks, history) {
     const out = bookmarks.filter(b => b && canPreview(b.url)).slice(0, suggestionLimit).map(b => ({ kind: "bookmark", title: b.title || b.url, subtitle: b.url, value: b.url }));
@@ -183,6 +289,8 @@ function removeBookmark(bookmarks, url) {
 }
 
 function addHistory(history, url, title, now) {
+    if (url === "about:blank")
+        return history;
     const old = history.find(h => h.url === url);
     if (old) {
         return history.map(h => h.url !== url ? h : Object.assign({}, h, {
@@ -219,15 +327,16 @@ function dateGroup(timestamp, now) {
 }
 
 function tabRow(id, url, title, fresh) {
+    const loading = fresh && url !== "about:blank";
     return {
         tabId: id,
         url: url,
         title: title || "New tab",
         // WebEngineView takes seconds to spawn on the L5; show progress from t=0.
-        isLoading: fresh,
+        isLoading: loading,
         canGoBack: false,
         canGoForward: false,
-        loadProgress: fresh ? 5 : 0,
+        loadProgress: loading ? 5 : 0,
         isCrashed: false,
         isNewTab: fresh,
         crashCount: 0,
@@ -256,4 +365,54 @@ function indexOfName(list, name) {
 
 function indexOfUrl(list, url) {
     return list.findIndex(e => e.url === url);
+}
+
+// Keep raw page data on the Marathon owner side of the Tron surface.
+function matchController(browser, query, original = query) {
+    const ownerId = browser.currentTab && browser.currentTab.tabId;
+    let position = 0;
+    function collect() {
+        if (browser.isPrivateMode || !browser.currentTab || browser.currentTab.tabId !== ownerId)
+            return [];
+        if (!query.trim())
+            return startingPoints(browser.bookmarks, browser.history).slice(0, suggestionLimit);
+        const tabs = [];
+        for (let i = 0; i < browser.tabs.count; ++i) {
+            const tab = browser.tabs.get(i);
+            if (tab.tabId !== ownerId)
+                tabs.push(tab);
+        }
+        return localResults(query, tabs, browser.bookmarks, browser.history, 8);
+    }
+    const rows = collect();
+    function snapshot() {
+        const row = rows[position - 1];
+        return { matchCount: rows.length, matchPosition: position, switchTab: !!row && row.kind === "tab" };
+    }
+    // The host destroys the controller on edit, blur or profile change.
+    function dispatch(action, step = 1) {
+        if (action === "cancelMatch")
+            position = 0;
+        else if (action === "previewMatch" && rows.length)
+            position = step < 0 ? (position <= 1 ? rows.length : position - 1) : position % rows.length + 1;
+        const row = rows[position - 1];
+        if (!row)
+            return original;
+        if (!collect().some(r => r.kind === row.kind && r.tabId === row.tabId && r.value === row.value)) {
+            position = 0;
+            rows.length = 0;
+            return original;
+        }
+        if (action === "acceptMatch") {
+            rows.length = 0;
+            position = 0;
+            if (row.kind === "tab")
+                browser.switchToTab(row.tabId);
+            else
+                browser.navigateTo(row.value);
+            return null;
+        }
+        return row.value;
+    }
+    return {snapshot: snapshot, dispatch: dispatch};
 }

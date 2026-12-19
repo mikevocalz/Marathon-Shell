@@ -10,6 +10,62 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../BrowserLogic.js'), 'utf
     .replace(/^\.pragma library/, ''), logic);
 
 const page = { tabId: 21, url: 'https://example.org/', title: 'Marathon' };
+test('library panels page records without exposing sensitive entries', () => {
+    const entries=Array.from({length:60},(_,i)=>({url:`https://example.org/page/${i}?q=${i}`,title:`Page ${i}`}));
+    entries[1]={url:'https://secret.test/reset-password?token=secret',title:'secret title'};
+    const browser={bookmarks:entries,history:entries};
+    const seen=[];
+    for (const mode of ['bookmarks','history']) {
+        for (const offset of [0,27,54]) {
+            const rows=logic.libraryPanelRows(browser,mode,offset);
+            assert.ok(rows.length<=30);
+            assert.doesNotMatch(JSON.stringify(rows),/token=secret|secret title/);
+            seen.push(...rows.filter(row=>/^(?:open|unavailable)/.test(row.action)).map(row=>row.action));
+        }
+    }
+    assert.equal(seen.length,120);
+    assert.equal(logic.libraryPanelRows(browser,'bookmarks',0)[1].action,'unavailableBookmark:1');
+    assert.deepEqual(Array.from(logic.libraryPanelRows({bookmarks:[],history:[]},'history',0),row=>row.disabled),[true]);
+});
+test('tab panel pages by stable ID and redacts private and sensitive labels', () => {
+    const tabs = Array.from({length:60}, (_, i) => ({...page,tabId:i+21}));
+    tabs[1] = {tabId:22, url:'https://find.test/?q=secret', title:'secret'};
+    tabs[2] = {tabId:23, url:'https://user:secret@shop.test/', title:'secret'};
+    const browser = {tabs:{count:tabs.length,get:i=>tabs[i]}, currentTabIndex:28,
+        maxTabs:60, isPrivateMode:false, closedUrl:page.url};
+    const all = [];
+    for (const offset of [0,26,52]) {
+        const rows = logic.tabPanelRows(browser,offset);
+        assert.ok(rows.length <= 32);
+        assert.doesNotMatch(JSON.stringify(rows),/secret|shop\.test|find\.test/);
+        assert.ok(rows.find(row => row.action==='newTab').disabled);
+        assert.ok(rows.find(row => row.action==='undo').disabled);
+        all.push(...rows.filter(row=>row.tabId));
+    }
+    assert.deepEqual(all.map(row=>row.tabId),tabs.map(t=>t.tabId));
+    assert.equal(all.find(row=>row.selected).action,'switch:49');
+    assert.equal(all[0].detail,'https://example.org');
+    browser.isPrivateMode=true;
+    assert.doesNotMatch(JSON.stringify(logic.tabPanelRows(browser,0)),/Marathon|secret|https|undo/);
+});
+test('NYC-Tron settings rows keep writes index-based and redact the current page', () => {
+    const browser={homepageUrl:'about:blank',searchEngineName:'DuckDuckGo',isPrivateMode:false,
+        webLayer:{searchBridge:{}},currentTab:{url:'https://site.test/callback?code=secret'}};
+    const main=logic.settingsPanelRows(browser,'settings');
+    assert.deepEqual(Array.from(main,row=>row.action),['settingsHome','settingsSearch','settingsPrivate','settingsClear']);
+    assert.doesNotMatch(JSON.stringify(main),/secret|callback/);
+    assert.equal(logic.settingsPanelRows(browser,'settingsHome').some(row=>row.action==='setHomeCurrent'),false);
+    browser.currentTab.url='https://site.test/article?q=private';
+    const homes=logic.settingsPanelRows(browser,'settingsHome');
+    assert.equal(homes.at(-1).detail,'https://site.test');
+    assert.doesNotMatch(JSON.stringify(homes),/private/);
+    assert.deepEqual(Array.from(logic.settingsPanelRows(browser,'settingsSearch'),row=>row.action),
+        ['settingsBack','setSearch:0','setSearch:1','setSearch:2','setSearch:3','setSearch:4']);
+    const clear=logic.settingsPanelRows(browser,'settingsClear');
+    assert.deepEqual(Array.from(clear,row=>row.label),
+        ['Cancel','Clear browsing history','Clear cookies and cache','Clear history, cookies and cache']);
+    assert.doesNotMatch(JSON.stringify(clear),/site data/i);
+});
 test('prefer open pages, deduplicate bookmarks and history, and preserve IDs', () => {
     const rows = logic.suggestions(' MARATHON ', [page], [page], 'Bing', [page]);
     assert.deepEqual(Array.from(rows, row => row.kind), ['tab', 'search']);
@@ -35,6 +91,30 @@ test('local results exclude unsupported schemes and keep distinct URLs', () => {
         [page.url, page.url + 'other']);
 });
 
+test('Tron snapshot excludes URLs, cancel restores query, stale and private matches fail closed', () => {
+    const active = {tabId: 5};
+    const tabs = [active, {...page}];
+    const switched = [];
+    const browser = {currentTab: active, tabs: {count: 2, get: i => tabs[i]},
+        bookmarks: [], history: [], switchToTab: id => switched.push(id)};
+    const c = logic.matchController(browser, 'atlas');
+    assert.equal(c.snapshot().matchCount, 0);
+    const hit = logic.matchController(browser, 'marathon');
+    assert.equal(hit.dispatch('previewMatch'), page.url);
+    assert.deepEqual({...hit.snapshot()}, {matchCount: 1, matchPosition: 1, switchTab: true});
+    assert.equal(hit.dispatch('cancelMatch'), 'marathon');
+    hit.dispatch('previewMatch');
+    tabs[1].url += 'changed';
+    hit.dispatch('acceptMatch');
+    assert.deepEqual(switched, []);
+    const fresh = logic.matchController(browser, 'marathon');
+    fresh.dispatch('previewMatch');
+    fresh.dispatch('acceptMatch');
+    assert.deepEqual(switched, [21]);
+    browser.isPrivateMode = true;
+    assert.equal(logic.matchController(browser, 'marathon').snapshot().matchCount, 0);
+});
+
 test('typed and untouched previews suppress credentials and authentication callbacks', () => {
     const sensitive = [
         'https://guest:secret@site.test/',
@@ -57,4 +137,25 @@ test('typed and untouched previews suppress credentials and authentication callb
     const entries = [null, ...sensitive, ordinary];
     assert.deepEqual(Array.from(logic.startingPoints(entries, entries), r=>r.value), [ordinary.url]);
     assert.deepEqual(Array.from(logic.localResults('atlas',entries,entries,entries,8), r=>r.value), [ordinary.url]);
+});
+
+test('the local start page needs no loading callback and does not enter history', () => {
+    const tab = logic.tabRow(17, 'about:blank', '', true);
+    assert.equal(tab.isNewTab, true);
+    assert.equal(tab.isLoading, false);
+    assert.equal(tab.loadProgress, 0);
+    const history = [page];
+    assert.equal(logic.addHistory(history, tab.url, tab.title, 100), history);
+    assert.equal(logic.tabRow(18, page.url, page.title, true).isLoading, true);
+});
+
+test('private and sensitive pages stay out of system results and reopen state', () => {
+    const pages = [page, {...page,url:'https://login.test/callback?code=secret'},
+        {...page,url:'https://user:pass@example.org/'}, {...page,url:'about:blank'}];
+    assert.deepEqual(Array.from(logic.systemPages(pages,false)),[page]);
+    assert.equal(logic.systemPages(pages,true).length,0);
+    assert.equal(logic.reopenableUrl(page,false),page.url);
+    assert.equal(logic.reopenableUrl(page,true),'');
+    for (const tab of [...pages.slice(1),{...page,isLoading:true},{...page,url:page.url+'?q=search'},{...page,url:page.url+'#fragment'}])
+        assert.equal(logic.reopenableUrl(tab,false),'');
 });

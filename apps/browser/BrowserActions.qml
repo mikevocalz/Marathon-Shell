@@ -34,8 +34,8 @@ Item {
     // The page in front, never a private tab.
     KeelContext {
         purpose: "reading a web page"
-        text: root.browser.currentTab ? String(root.browser.currentTab.title).substring(0, 300) + "\n" + String(root.browser.currentTab.url).substring(0, 2048) : ""
-        active: root.browser.pageStack.currentPage !== null && root.browser.pageStack.currentPage.objectName === "mainPage" && !root.browser.isPrivateMode && root.browser.currentTab !== null && !root.browser.currentTab.isNewTab && Logic.schemeBadge(root.browser.currentTab.url) !== "none"
+        text: active && root.browser.currentTab ? String(root.browser.currentTab.title).substring(0, 300) + "\n" + String(root.browser.currentTab.url).substring(0, 2048) : ""
+        active: root.browser.pageStack.currentPage !== null && root.browser.pageStack.currentPage.objectName === "mainPage" && !root.browser.isPrivateMode && root.browser.currentTab !== null && !root.browser.currentTab.isNewTab && Logic.canPreview(root.browser.currentTab.url) && !/[?#]/.test(root.browser.currentTab.url)
     }
 
     KeelAction {
@@ -140,10 +140,13 @@ Item {
                 return;
             }
             const out = [];
-            for (let i = 0; i < root.browser.tabs.count && i < 50; i++)
-                out.push(Object.assign(root.page(root.browser.tabs.get(i)), {
-                    active: i === root.browser.currentTabIndex
-                }));
+            for (let i = 0; i < root.browser.tabs.count && out.length < 50; i++) {
+                const tab = root.browser.tabs.get(i);
+                if (Logic.canPreview(tab.url))
+                    out.push(Object.assign(root.page(tab), {
+                        active: i === root.browser.currentTabIndex
+                    }));
+            }
             call.reply(out);
         }
     }
@@ -187,7 +190,14 @@ Item {
                 required: true
             }
         }
-        onInvoked: (args, call) => call.reply(Logic.matches(root.browser.bookmarks, args.query).slice(0, args.limit || 10).map(root.page))
+        onInvoked: (args, call) => {
+            if (root.browser.isPrivateMode) {
+                call.fail("NotAvailable", "Browser is in private browsing");
+                return;
+            }
+            const entries = Logic.systemPages(root.browser.bookmarks, root.browser.isPrivateMode);
+            call.reply(Logic.matches(entries, args.query).slice(0, args.limit || 10).map(root.page));
+        }
     }
 
     KeelAction {
@@ -237,7 +247,12 @@ Item {
             }
         }
         onInvoked: (args, call) => {
-            const found = Logic.matches(root.browser.history, args.query).slice().sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+            if (root.browser.isPrivateMode) {
+                call.fail("NotAvailable", "Browser is in private browsing");
+                return;
+            }
+            const entries = Logic.systemPages(root.browser.history, root.browser.isPrivateMode);
+            const found = Logic.matches(entries, args.query).slice().sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
             call.reply(found.slice(0, args.limit || 20).map(h => Object.assign(root.page(h), {
                     lastVisit: new Date(Number(h.timestamp) || 0).toISOString()
                 })));

@@ -36,9 +36,28 @@ Item {
         }
     }
 
+    function recover() {
+        if (!current || webView.loading)
+            return;
+        if (loadError) {
+            const target = failedUrl;
+            setTab("loadError", "");
+            if (url === target || !Logic.isWebUrl(target))
+                webView.reload();
+            else
+                browser.navigateTo(target);
+        } else if (isCrashed) {
+            webView.crashed = false;
+            webView.reload();
+        }
+    }
+
     function capture() {
-        if (webView.visible && width > 0)
-            webView.grabToImage(result => root.browser.setThumbnail(root.tabId, result), Qt.size(width / 2, height / 2));
+        if (!current || !webView.visible || webView.loading || width < 2 || height < 2)
+            return;
+        const publish = browser.previews.begin(tabId);
+        if (publish && !webView.grabToImage(publish, Qt.size(width / 2, height / 2)))
+            publish(null);
     }
 
     function setTab(role, value) {
@@ -59,10 +78,12 @@ Item {
         id: webView
 
         anchors.fill: parent
-        focus: !root.browser.editingAddress
+        enabled: !root.loadError
+        focus: enabled && !root.browser.editingAddress
         url: root.url
         profile: root.browser.isPrivateMode ? root.webLayer.privateProfile : root.webLayer.normalProfile
         active: root.browser.applicationActive && root.current
+        recoveryHeight: root.webLayer.recoveryHeight
         crashed: root.isCrashed
         onCrashedChanged: root.setTab("isCrashed", crashed)
         onRenderProcessTerminated: function (terminationStatus, exitCode) {
@@ -70,6 +91,7 @@ Item {
             if (terminationStatus !== WebEngineView.NormalTerminationStatus) {
                 root.setTab("crashCount", (root.browser.tabs.get(root.index).crashCount || 0) + 1);
                 root.setTab("lastCrashAt", Date.now());
+                root.setTab("isLoading", false);
                 root.setTab("isCrashed", true);
                 crashed = true;
             }
@@ -80,14 +102,14 @@ Item {
         }
         onNavigationRequested: request => {
             if (!Logic.isWebUrl(request.url.toString())) {
-                console.warn("Browser: blocked navigation to unsupported scheme: " + request.url);
+                console.warn("Browser: blocked navigation to unsupported scheme");
                 request.reject();
                 return;
             }
             request.accept();
         }
         onCertificateError: error => {
-            console.warn("Browser: TLS certificate error for " + error.url + " (" + error.type + "): " + error.description);
+            console.warn("Browser: TLS certificate error (" + error.type + ")");
             error.rejectCertificate();
             // Main-frame rejections surface as a LoadFailed error page.
             if (error.isMainFrame === false && root.current)
@@ -102,6 +124,8 @@ Item {
                 root.webLayer.scrolled(scrollPosition.y);
         }
         onUrlChanged: {
+            if (root.browser && root.index >= 0)
+                root.browser.previews.discard(root.tabId);
             if (!root.browser.updatingTabUrl)
                 root.setTab("url", url.toString());
         }
@@ -111,6 +135,10 @@ Item {
         }
         onLoadingChanged: function (loadRequest) {
             const loading = loadRequest.status === WebEngineView.LoadStartedStatus;
+            if (loading) {
+                captureTimer.stop();
+                root.browser.previews.discard(root.tabId);
+            }
             root.setTab("isLoading", loading);
             if (loading)
                 root.setTab("loadError", "");
@@ -118,12 +146,13 @@ Item {
                 root.setTab("title", title);
                 root.browser.addToHistory(url.toString(), title);
                 root.setTab("isCrashed", false);
-                captureTimer.restart();
+                if (!root.browser.isPrivateMode)
+                    captureTimer.restart();
             }
             // -3 is net::ERR_ABORTED: superseded by another navigation, not a failure.
             // An HTTP error status is the site's own page, already on screen.
             if (loadRequest.status === WebEngineView.LoadFailedStatus && loadRequest.errorCode !== -3 && loadRequest.errorDomain !== WebEngineLoadingInfo.HttpStatusCodeDomain) {
-                console.warn("Browser: load failed for " + loadRequest.url + ": " + loadRequest.errorString + " (" + loadRequest.errorCode + ")");
+                console.warn("Browser: page load failed (" + loadRequest.errorCode + ")");
                 root.setTab("failedUrl", loadRequest.url.toString());
                 root.setTab("loadError", root.loadErrorMessage(loadRequest));
             }
@@ -138,43 +167,46 @@ Item {
         visible: root.loadError !== ""
         color: Theme.overlayBackgroundColor
 
-        Column {
-            anchors.centerIn: parent
-            width: parent.width - 2 * Theme.horizontalPageMargin
-            spacing: Theme.paddingLarge
+        RecoveryViewport {
+            bottomInset: root.webLayer.recoveryHeight
+            message: details
+            Column {
+                id: details
+                anchors.centerIn: parent
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                spacing: Theme.paddingLarge
 
-            Icon {
-                anchors.horizontalCenter: parent.horizontalCenter
-                source: "image://theme/icon-l-warning"
-            }
-            InfoLabel {
-                text: qsTr("Can't open this page")
-            }
-            Label {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: root.loadError
-                color: Theme.secondaryColor
-            }
-            Label {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                truncationMode: TruncationMode.Elide
-                elide: Text.ElideMiddle
-                text: Logic.displayHost(root.failedUrl)
-                font.pixelSize: Theme.fontSizeSmall
-                color: Theme.secondaryColor
-            }
-            Button {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("Try again")
-                onClicked: {
-                    root.setTab("loadError", "");
-                    if (root.url === root.failedUrl || root.failedUrl === "")
-                        webView.reload();
-                    else
-                        root.browser.navigateTo(root.failedUrl);
+                Icon {
+                    visible: root.height - root.webLayer.recoveryHeight >= 320
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    source: "image://theme/icon-l-warning"
+                }
+                InfoLabel {
+                    text: qsTr("Can't open this page")
+                }
+                Label {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: root.loadError
+                    color: Theme.secondaryColor
+                }
+                Label {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    truncationMode: TruncationMode.Elide
+                    elide: Text.ElideMiddle
+                    textFormat: Text.PlainText
+                    text: Logic.displayHost(root.failedUrl)
+                    font.pixelSize: Theme.fontSizeSmall
+                    color: Theme.secondaryColor
+                }
+                Button {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: !root.webLayer.recoveryHeight
+                    text: qsTr("Try again")
+                    onClicked: root.recover()
                 }
             }
         }
