@@ -78,7 +78,7 @@ if(APPLE)
         message(STATUS "Using Qt from QT_ROOT: $ENV{QT_ROOT}")
     else()
         set(CMAKE_PREFIX_PATH "/opt/homebrew/opt/qt@6" ${CMAKE_PREFIX_PATH})
-        message(STATUS "Using Homebrew Qt 6.9.3 on macOS")
+        message(STATUS "Searching for Qt in Homebrew on macOS")
     endif()
 elseif(UNIX)
     # On Linux, try standard Qt6 installation paths
@@ -106,6 +106,7 @@ find_package(Qt6 6.4 REQUIRED COMPONENTS
     Positioning
     LinguistTools
 )
+message(STATUS "Marathon Qt SDK: ${Qt6_VERSION}")
 set(MARATHON_LANGUAGES de fr es ga en_XA)
 set(QT_I18N_TRANSLATED_LANGUAGES ${MARATHON_LANGUAGES})
 # Qt6::Location was a hard requirement when Marathon's Maps app used

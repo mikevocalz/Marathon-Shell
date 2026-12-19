@@ -43,7 +43,8 @@ if apk list -I qt6-qtdeclarative 2>/dev/null | grep -q "^qt6-qtdeclarative-$qtve
 	fi
 	cp "$lib" /usr/lib/libQt6Qml.so.$qtver
 else
-	echo "::warning::Alpine's qt6-qtdeclarative is no longer $qtver: rebase or drop packaging/packages/qt6-qtdeclarative"
+	echo "::error::Alpine Qt Declarative differs from $qtver. Rebase the packaged Qt patches before testing."
+	exit 1
 fi
 
 # Tests that check file permissions pass trivially as root, so build and test
