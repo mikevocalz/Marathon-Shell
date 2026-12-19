@@ -164,6 +164,54 @@ Item {
         snapshot: dock.owner.showMatches ? dock.model : null
         onInvoked: (action, version) => fabric.browserAction(action, version)
     }
+    // The target Qt/React host does not yet expose Fabric accessibility.
+    // Mirror only the mounted NYC-Tron sheet semantics. These items draw
+    // nothing, accept no pointer input and dispatch through the same stale
+    // revision checks as the React controls.
+    Item {
+        objectName: "sheetA11yClose"
+        visible: dock.sheetMode
+        enabled: visible
+        x: Math.max(0, dock.width - width)
+        width: 56
+        height: 56
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Close")
+        Accessible.onPressAction: if (visible && enabled)
+            fabric.browserAction("sheetClose", dock.owner.searchRevision)
+    }
+    Repeater {
+        model: dock.sheetMode || dock.editActions ? dock.owner.panel.rows : []
+        delegate: Item {
+            id: sheetSemantics
+
+            required property int index
+            required property var modelData
+            readonly property bool removable: modelData.action === "switch" || (dock.owner.overlay === "bookmarks" && modelData.action === "visit")
+            objectName: "sheetA11yRow_" + index
+            x: 16
+            y: (dock.sheetMode ? 64 : 0) + index * 48
+            width: Math.max(44, dock.width - 32 - (removable ? 48 : 0))
+            height: 48
+            enabled: !modelData.disabled
+            Accessible.role: Accessible.Button
+            Accessible.name: String(modelData.label || "") + (modelData.detail ? ", " + modelData.detail : "")
+            Accessible.onPressAction: if (visible && enabled && (dock.sheetMode || dock.editActions))
+                fabric.browserAction("sheetPick:" + index, dock.owner.searchRevision)
+            Item {
+                objectName: "sheetA11yRemove_" + sheetSemantics.index
+                visible: sheetSemantics.removable
+                enabled: visible
+                x: sheetSemantics.width
+                width: 48
+                height: 48
+                Accessible.role: Accessible.Button
+                Accessible.name: sheetSemantics.modelData.action === "switch" ? qsTr("Close tab %1").arg(sheetSemantics.modelData.label) : qsTr("Remove bookmark %1").arg(sheetSemantics.modelData.label)
+                Accessible.onPressAction: if (visible && enabled && dock.sheetMode)
+                    fabric.browserAction("sheetRemove:" + sheetSemantics.index, dock.owner.searchRevision)
+            }
+        }
+    }
     Row {
         anchors.fill: parent
         Repeater {

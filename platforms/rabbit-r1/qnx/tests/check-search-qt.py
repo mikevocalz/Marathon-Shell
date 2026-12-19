@@ -141,6 +141,11 @@ Window {
         browser.input.text = "replace"
         browser.input.selectAll()
     }
+    function openA11yMenu() {
+        browser.openPanel("more")
+        return !!action("sheetA11yClose") && !!action("sheetA11yRow_0")
+    }
+    function overlayName() { return browser.overlay }
     function rotate() {
         const before = board.model.revision
         browser.anchors.fill = undefined
@@ -381,6 +386,14 @@ assert window.restored(), "Escape should restore the draft, caret and selection"
 result = window.exercise()
 if result != "pass":
     raise AssertionError(result)
+assert window.openA11yMenu()
+app.processEvents()
+press("sheetA11yRow_0", "Start page")
+assert not window.overlayName()
+assert window.openA11yMenu()
+app.processEvents()
+press("sheetA11yClose", "Close")
+assert not window.overlayName()
 assert window.beginRequest()
 app.processEvents()
 press("dock_stop", "Stop loading")
@@ -394,5 +407,5 @@ assert window.submitUrl()
 app.processEvents()
 press("submitAddress", "Go to address")
 assert window.submitted()
-print("PASS R1 Qt search, stale actions, wheel, cancellation, edit, privacy and retry")
+print("PASS R1 Qt search, accessible Tron sheets, stale actions, wheel, cancellation, edit, privacy and retry")
 window.close()
