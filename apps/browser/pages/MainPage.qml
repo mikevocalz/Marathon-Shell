@@ -15,10 +15,12 @@ Page {
     readonly property bool localStart: !!webLoader.item?.searchBridge && tab?.url === "about:blank" && !tab.isLoading && !tab.loadError && !tab.isCrashed && width >= 360 && height >= 560
     readonly property bool loading: tab !== null && tab.isLoading === true
     readonly property bool bookmarked: tab !== null && Logic.isBookmarked(browser.bookmarks, tab.url)
-    readonly property var shareResources: browser.canCopyCurrentLink && tab ? [{
-        name: tab.title || Logic.displayHost(tab.url) || qsTr("Link"),
-        data: String(tab.url)
-    }] : []
+    readonly property var shareResources: browser.canCopyCurrentLink && tab ? [
+        {
+            name: tab.title || Logic.displayHost(tab.url) || qsTr("Link"),
+            data: String(tab.url)
+        }
+    ] : []
     property bool shareAvailable: KeelShareService.available()
     property var shareAction: systemShare
     property bool toolbarShown: true
