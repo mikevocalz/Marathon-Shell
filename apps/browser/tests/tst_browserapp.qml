@@ -126,17 +126,21 @@ TestCase {
         app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
         app.closeTab(app.currentTab.tabId);
         compare(app.closedUrl, url);
+        const publicClosed = app.closedStore.value;
         app.setPrivateMode(true);
-        compare(app.closedUrl, "");
+        compare(app.closedStore.value, publicClosed);
+        compare(app.closedUrl, url);
         app.createNewTab(url, false);
         app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
         app.closeTab(app.currentTab.tabId);
-        compare(app.closedUrl, "");
+        compare(app.closedStore.value, publicClosed);
+        compare(app.closedUrl, url);
         app.setPrivateMode(false);
         app.createNewTab("https://example.org/callback?code=secret", false);
         app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
         app.closeTab(app.currentTab.tabId);
-        compare(app.closedUrl, "");
+        compare(app.closedStore.value, publicClosed);
+        compare(app.closedUrl, url);
     }
 
     function test_restoresSavedTabs() {
