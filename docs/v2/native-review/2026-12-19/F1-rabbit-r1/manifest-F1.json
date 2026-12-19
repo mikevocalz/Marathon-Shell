@@ -1,0 +1,358 @@
+{
+  "kind": "native-design-review",
+  "source_commit": "cf20ab9f19b21703bfcaf71269371c15d58d4fab",
+  "source_parents": [],
+  "source_tree": "90160520554698c24466137a689fad4e0f7b3c8d",
+  "source_dirty": false,
+  "repository": "/home/ci/src",
+  "screen": "/home/ci/src/build-r1/src/devices/qnx/marathon-screen",
+  "qt_version": "6.12.1",
+  "keel": "not used: the R1 shell does not load Keel",
+  "renderer": "Qt Quick offscreen software, Qt device scale 1",
+  "profile": {
+    "id": "F1",
+    "name": "Rabbit R1",
+    "runner": "r1-shell",
+    "sizes": [
+      {
+        "label": "r1",
+        "width": 480,
+        "height": 640,
+        "scale_dpi": null,
+        "source": "platforms/rabbit-r1/qnx",
+        "qt_scale_factor": 1,
+        "size_class": "compact"
+      }
+    ],
+    "not_captured": [
+      {
+        "cell": "reduced motion",
+        "blocker": "marathon-screen has no reduced-motion setting to select"
+      },
+      {
+        "cell": "two ambiences",
+        "blocker": "the R1 shell has no ambience support"
+      },
+      {
+        "cell": "light",
+        "blocker": "every frame with {'SHURI_APPEARANCE': 'day'} matches the dark run byte for byte; the R1 shell has no theme or text-size path for it to change"
+      },
+      {
+        "cell": "dark-large",
+        "blocker": "every frame with {'SHURI_APPEARANCE': 'night', 'SHURI_LARGE': '1'} matches the dark run byte for byte; the R1 shell has no theme or text-size path for it to change"
+      }
+    ]
+  },
+  "data": "Self-test fixtures in an isolated temporary storage directory",
+  "limits": [
+    "Frames are taken where the self-test calls board.checkFrame, so screens it does not visit are absent",
+    "Host renders do not prove touch, wheel, frame pacing or legibility on the 2.88-inch panel",
+    "Fonts come from the host font configuration, not the QNX image's DejaVu Sans"
+  ],
+  "runs": [
+    {
+      "app": "r1-shell",
+      "state": "dark",
+      "status": "captured",
+      "log": "F1-dark.log",
+      "environment": {
+        "SHURI_APPEARANCE": "night"
+      },
+      "images": [
+        {
+          "dpr": 1,
+          "file": "F1-dark-01-lock.png",
+          "height": 640,
+          "sequence": 1,
+          "state": "lock",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "0b9a34ddb149d35f92235727025b83545b8723ce661caa2873a0ba6ea2fe7ac0"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-02-home.png",
+          "height": 640,
+          "sequence": 2,
+          "state": "home",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "4488115caeabd829c2fb82c50a391dea7f5a4378c008288b3d04aa6713759b70"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-03-quick-settings.png",
+          "height": 640,
+          "sequence": 3,
+          "state": "quick-settings",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "04bbec8049ea5c4525639c765338d4f2ba1d7aabdf4f2aabad612e7cc137a45d"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-04-home.png",
+          "height": 640,
+          "sequence": 4,
+          "state": "home",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "4488115caeabd829c2fb82c50a391dea7f5a4378c008288b3d04aa6713759b70"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-05-tiles.png",
+          "height": 640,
+          "sequence": 5,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "9465e333f09b375f85a208c8ac97a4a549ce7ad605e3c0a9445f18bacb8e9aa2"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-06-tiles.png",
+          "height": 640,
+          "sequence": 6,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "9465e333f09b375f85a208c8ac97a4a549ce7ad605e3c0a9445f18bacb8e9aa2"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-07-tiles.png",
+          "height": 640,
+          "sequence": 7,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "690045a1d50e7a1c0d49c484ece9fd833853adcc30816b323617b4fb38ca4e63"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-08-tiles.png",
+          "height": 640,
+          "sequence": 8,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "e3eec4bf91e39979b1ec631536953e7b0b83cccb63b7e46164b05f84032043e2"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-09-tiles.png",
+          "height": 640,
+          "sequence": 9,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "19890305af63e5ace05f97777f9154c1108dc6f4f76cb9cbf1b22ef64538d511"
+        }
+      ]
+    },
+    {
+      "app": "r1-shell",
+      "state": "light",
+      "status": "identical to dark",
+      "log": "F1-light.log",
+      "environment": {
+        "SHURI_APPEARANCE": "day"
+      },
+      "images": [
+        {
+          "dpr": 1,
+          "file": "F1-light-01-lock.png",
+          "height": 640,
+          "sequence": 1,
+          "state": "lock",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "0b9a34ddb149d35f92235727025b83545b8723ce661caa2873a0ba6ea2fe7ac0"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-light-02-home.png",
+          "height": 640,
+          "sequence": 2,
+          "state": "home",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "4488115caeabd829c2fb82c50a391dea7f5a4378c008288b3d04aa6713759b70"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-light-03-quick-settings.png",
+          "height": 640,
+          "sequence": 3,
+          "state": "quick-settings",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "04bbec8049ea5c4525639c765338d4f2ba1d7aabdf4f2aabad612e7cc137a45d"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-light-04-home.png",
+          "height": 640,
+          "sequence": 4,
+          "state": "home",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "4488115caeabd829c2fb82c50a391dea7f5a4378c008288b3d04aa6713759b70"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-light-05-tiles.png",
+          "height": 640,
+          "sequence": 5,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "9465e333f09b375f85a208c8ac97a4a549ce7ad605e3c0a9445f18bacb8e9aa2"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-light-06-tiles.png",
+          "height": 640,
+          "sequence": 6,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "9465e333f09b375f85a208c8ac97a4a549ce7ad605e3c0a9445f18bacb8e9aa2"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-light-07-tiles.png",
+          "height": 640,
+          "sequence": 7,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "690045a1d50e7a1c0d49c484ece9fd833853adcc30816b323617b4fb38ca4e63"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-light-08-tiles.png",
+          "height": 640,
+          "sequence": 8,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "e3eec4bf91e39979b1ec631536953e7b0b83cccb63b7e46164b05f84032043e2"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-light-09-tiles.png",
+          "height": 640,
+          "sequence": 9,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "19890305af63e5ace05f97777f9154c1108dc6f4f76cb9cbf1b22ef64538d511"
+        }
+      ]
+    },
+    {
+      "app": "r1-shell",
+      "state": "dark-large",
+      "status": "identical to dark",
+      "log": "F1-dark-large.log",
+      "environment": {
+        "SHURI_APPEARANCE": "night",
+        "SHURI_LARGE": "1"
+      },
+      "images": [
+        {
+          "dpr": 1,
+          "file": "F1-dark-large-01-lock.png",
+          "height": 640,
+          "sequence": 1,
+          "state": "lock",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "0b9a34ddb149d35f92235727025b83545b8723ce661caa2873a0ba6ea2fe7ac0"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-large-02-home.png",
+          "height": 640,
+          "sequence": 2,
+          "state": "home",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "4488115caeabd829c2fb82c50a391dea7f5a4378c008288b3d04aa6713759b70"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-large-03-quick-settings.png",
+          "height": 640,
+          "sequence": 3,
+          "state": "quick-settings",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "04bbec8049ea5c4525639c765338d4f2ba1d7aabdf4f2aabad612e7cc137a45d"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-large-04-home.png",
+          "height": 640,
+          "sequence": 4,
+          "state": "home",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "4488115caeabd829c2fb82c50a391dea7f5a4378c008288b3d04aa6713759b70"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-large-05-tiles.png",
+          "height": 640,
+          "sequence": 5,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "9465e333f09b375f85a208c8ac97a4a549ce7ad605e3c0a9445f18bacb8e9aa2"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-large-06-tiles.png",
+          "height": 640,
+          "sequence": 6,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "9465e333f09b375f85a208c8ac97a4a549ce7ad605e3c0a9445f18bacb8e9aa2"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-large-07-tiles.png",
+          "height": 640,
+          "sequence": 7,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "690045a1d50e7a1c0d49c484ece9fd833853adcc30816b323617b4fb38ca4e63"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-large-08-tiles.png",
+          "height": 640,
+          "sequence": 8,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "e3eec4bf91e39979b1ec631536953e7b0b83cccb63b7e46164b05f84032043e2"
+        },
+        {
+          "dpr": 1,
+          "file": "F1-dark-large-09-tiles.png",
+          "height": 640,
+          "sequence": 9,
+          "state": "tiles",
+          "width": 480,
+          "size_class": "compact",
+          "sha256": "19890305af63e5ace05f97777f9154c1108dc6f4f76cb9cbf1b22ef64538d511"
+        }
+      ]
+    }
+  ]
+}

@@ -20,6 +20,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Run formatters
         id: format
@@ -27,23 +29,39 @@ jobs:
         shell: bash
         run: |
           git config --global --add safe.directory $GITHUB_WORKSPACE
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            mapfile -d '' format_files < <(git diff --name-only -z --diff-filter=ACMR "$base"...HEAD)
+          else
+            mapfile -d '' format_files < <(git ls-files -z)
+          fi
+
           echo "=== Running clang-format ==="
-          clang-format -i $(git ls-files '*.cpp' '*.h')
+          cpp_files=()
+          for file in "${format_files[@]}"; do
+            [[ "$file" == *.cpp || "$file" == *.h ]] && cpp_files+=("$file")
+          done
+          (("${#cpp_files[@]}" == 0)) || clang-format -i "${cpp_files[@]}"
 
           echo "=== Running qmlformat ==="
           # Fixture module links point at tracked production QML. Format those
           # targets once; qmlformat -i would replace a link with a regular file.
-          git ls-files -z '*.qml' ':!crates/keel-actions-codegen/tests/golden' |
-            while IFS= read -r -d '' file; do
-              if [[ ! -L "$file" ]]; then
-                /usr/lib/qt6/bin/qmlformat -i "$file"
-              fi
-            done
+          for file in "${format_files[@]}"; do
+            if [[ "$file" == *.qml && "$file" != crates/keel-actions-codegen/tests/golden/* && ! -L "$file" ]]; then
+              /usr/lib/qt6/bin/qmlformat -i "$file"
+            fi
+          done
 
           echo "=== Checking Rust formatting ==="
           cargo fmt --manifest-path crates/Cargo.toml --all -- --check
 
           if [[ -n $(git status --porcelain) ]]; then
+            # Name the files and lines so a failure can be fixed without
+            # matching the runner's formatter versions locally.
+            clang-format --version
+            /usr/lib/qt6/bin/qmlformat --version || true
+            git --no-pager diff --stat
+            git --no-pager diff | head -300
             echo "needs_formatting=true" >> $GITHUB_OUTPUT
           else
             echo "needs_formatting=false" >> $GITHUB_OUTPUT
