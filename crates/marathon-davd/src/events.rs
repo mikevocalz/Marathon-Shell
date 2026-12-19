@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use ical::parser::ical::component::IcalEvent;
+use ical::property::Property;
 use rusqlite::{params, Connection};
 use zbus::Variant as Value;
 
@@ -19,8 +21,9 @@ pub struct Event {
     pub start_ms: i64,
     pub end_ms: i64,
     pub all_day: bool,
-    /// `daily`, `weekly` or `monthly` when the `RRULE` is no more than that;
-    /// otherwise only the first occurrence shows.
+    /// `daily`, `weekly` or `monthly` when the `RRULE` is no more than that
+    /// and no occurrence is excluded or overridden; otherwise only the first
+    /// occurrence shows.
     pub recurring: String,
 }
 
@@ -97,9 +100,82 @@ fn simple_rule(rule: &str) -> Option<&'static str> {
     freq
 }
 
+fn param<'p>(p: &'p Property, name: &str) -> Option<&'p str> {
+    p.params
+        .iter()
+        .flatten()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .and_then(|(_, v)| v.first())
+        .map(String::as_str)
+}
+
+/// A date-time property's time, in its `VALUE` and `TZID`.
+fn property_ms(p: &Property) -> Option<i64> {
+    let date_only = param(p, "VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE"));
+    ical_ms(
+        p.value.as_deref().unwrap_or_default().trim(),
+        date_only,
+        param(p, "TZID"),
+    )
+}
+
+fn property<'e>(event: &'e IcalEvent, name: &str) -> Option<&'e Property> {
+    event
+        .properties
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case(name))
+}
+
+fn cancelled(event: &IcalEvent) -> bool {
+    property(event, "STATUS")
+        .and_then(|p| p.value.as_deref())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("CANCELLED"))
+}
+
 impl Event {
+    /// The events of one calendar resource; `None` if one cannot be read.
+    /// An override (a `RECURRENCE-ID` sibling) moves or cancels one of its
+    /// master's occurrences, which the Calendar app's own repetition cannot
+    /// skip: the master then shows only its first occurrence, as with
+    /// `EXDATE`, and not at all when the override is for that one.
+    /// Cancelled events, overrides among them, do not show.
+    pub fn read(events: &[IcalEvent]) -> Option<Vec<Self>> {
+        let mut read = Vec::new();
+        // Each override's UID and the start of the occurrence it replaces.
+        let mut overrides = Vec::new();
+        for event in events {
+            let Some(e) = Self::from_ical(event) else {
+                if cancelled(event) {
+                    continue;
+                }
+                return None;
+            };
+            if !e.recurrence_id.is_empty() {
+                overrides.push((
+                    e.uid.clone(),
+                    property(event, "RECURRENCE-ID").and_then(property_ms),
+                ));
+            }
+            if !cancelled(event) {
+                read.push(e);
+            }
+        }
+        read.retain_mut(|e| {
+            if !e.recurrence_id.is_empty() {
+                return true;
+            }
+            let mut mine = overrides.iter().filter(|(uid, _)| *uid == e.uid).peekable();
+            if mine.peek().is_none() {
+                return true;
+            }
+            "none".clone_into(&mut e.recurring);
+            !mine.any(|(_, at)| *at == Some(e.start_ms))
+        });
+        Some(read)
+    }
+
     /// `None` without a `UID` or a readable `DTSTART`.
-    pub fn from_ical(event: &ical::parser::ical::component::IcalEvent) -> Option<Self> {
+    pub fn from_ical(event: &IcalEvent) -> Option<Self> {
         let mut e = Self {
             recurring: "none".to_owned(),
             ..Self::default()
@@ -108,15 +184,6 @@ impl Event {
         let mut exceptions = false;
         for p in &event.properties {
             let value = p.value.as_deref().unwrap_or_default().trim();
-            let param = |name: &str| {
-                p.params
-                    .iter()
-                    .flatten()
-                    .find(|(k, _)| k.eq_ignore_ascii_case(name))
-                    .and_then(|(_, v)| v.first())
-                    .map(String::as_str)
-            };
-            let date_only = param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE"));
             match p.name.to_ascii_uppercase().as_str() {
                 "UID" => value.clone_into(&mut e.uid),
                 "RECURRENCE-ID" => value.clone_into(&mut e.recurrence_id),
@@ -124,10 +191,10 @@ impl Event {
                 "DESCRIPTION" => value.clone_into(&mut e.description),
                 "LOCATION" => value.clone_into(&mut e.location),
                 "DTSTART" => {
-                    start = Some(ical_ms(value, date_only, param("TZID"))?);
-                    e.all_day = date_only;
+                    start = Some(property_ms(p)?);
+                    e.all_day = param(p, "VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE"));
                 }
-                "DTEND" => end = ical_ms(value, date_only, param("TZID")),
+                "DTEND" => end = property_ms(p),
                 "RRULE" => rule = Some(value.to_owned()),
                 "EXDATE" | "RDATE" => exceptions = true,
                 _ => {}
@@ -412,6 +479,60 @@ mod tests {
             repeat("RRULE:FREQ=WEEKLY\r\nEXDATE:20261027T100000Z\r\n"),
             "none"
         );
+    }
+
+    fn resource(ics: &str) -> Vec<Event> {
+        let calendar = ical::IcalParser::new(BufReader::new(ics.as_bytes()))
+            .next()
+            .unwrap()
+            .unwrap();
+        Event::read(&calendar.events).unwrap()
+    }
+
+    const WEEKLY: &str = "BEGIN:VEVENT\r\nUID:w\r\nSUMMARY:Standup\r\nDTSTART:20261020T100000Z\r\nRRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n";
+
+    fn shown(events: &[Event]) -> Vec<(&str, i64, &str)> {
+        events
+            .iter()
+            .map(|e| (e.recurrence_id.as_str(), e.start_ms, e.recurring.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn a_rescheduled_occurrence_shows_once() {
+        // The 27 October standup moved to 28 October at 15:00: the master
+        // no longer repeats on the 27th, and the override shows on the 28th.
+        let events = resource(&format!(
+            "BEGIN:VCALENDAR\r\n{WEEKLY}BEGIN:VEVENT\r\nUID:w\r\nRECURRENCE-ID:20261027T100000Z\r\nSUMMARY:Standup\r\nDTSTART:20261028T150000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        ));
+        assert_eq!(
+            shown(&events),
+            [
+                ("", 1_792_490_400_000, "none"),
+                ("20261027T100000Z", 1_793_199_600_000, "none")
+            ]
+        );
+        // Moving the first occurrence replaces the master's own.
+        let events = resource(&format!(
+            "BEGIN:VCALENDAR\r\n{WEEKLY}BEGIN:VEVENT\r\nUID:w\r\nRECURRENCE-ID:20261020T100000Z\r\nDTSTART:20261021T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        ));
+        assert_eq!(
+            shown(&events),
+            [("20261020T100000Z", 1_792_576_800_000, "none")]
+        );
+    }
+
+    #[test]
+    fn a_cancelled_occurrence_hides_its_day() {
+        let events = resource(&format!(
+            "BEGIN:VCALENDAR\r\n{WEEKLY}BEGIN:VEVENT\r\nUID:w\r\nRECURRENCE-ID:20261027T100000Z\r\nSTATUS:CANCELLED\r\nDTSTART:20261027T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        ));
+        assert_eq!(shown(&events), [("", 1_792_490_400_000, "none")]);
+        // Cancelling the first occurrence leaves nothing to show.
+        let events = resource(&format!(
+            "BEGIN:VCALENDAR\r\n{WEEKLY}BEGIN:VEVENT\r\nUID:w\r\nRECURRENCE-ID;TZID=UTC:20261020T100000\r\nSTATUS:CANCELLED\r\nDTSTART:20261020T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        ));
+        assert_eq!(shown(&events), []);
     }
 
     #[test]

@@ -138,22 +138,7 @@ fn changes(
             continue;
         }
         let read: Option<Vec<Event>> = ical::IcalParser::new(reader())
-            .map(|calendar| {
-                calendar
-                    .ok()?
-                    .events
-                    .iter()
-                    .filter(|e| {
-                        !e.properties.iter().any(|p| {
-                            p.name.eq_ignore_ascii_case("STATUS")
-                                && p.value
-                                    .as_deref()
-                                    .is_some_and(|v| v.eq_ignore_ascii_case("CANCELLED"))
-                        })
-                    })
-                    .map(Event::from_ical)
-                    .collect::<Option<Vec<_>>>()
-            })
+            .map(|calendar| Event::read(&calendar.ok()?.events))
             .collect::<Option<Vec<_>>>()
             .map(|calendars| calendars.into_iter().flatten().collect());
         match read {
