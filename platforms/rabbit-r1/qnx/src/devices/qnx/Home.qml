@@ -442,7 +442,8 @@ Window {
     property int cable: 0
     property int delayIndex: 0
     property bool clockSet: new Date().getFullYear() >= 2026
-    property double offset: clockSet ? 0 : new Date(2026, 11, 17, 8, 9).getTime() - Date.now()
+    property double offset: captureEpochMs > 0 ? captureEpochMs - Date.now()
+                          : clockSet ? 0 : new Date(2026, 11, 17, 8, 9).getTime() - Date.now()
     property date now: new Date(Date.now() + offset)
     property date day: new Date(now.getTime())
     function adjust(unit, amount) {

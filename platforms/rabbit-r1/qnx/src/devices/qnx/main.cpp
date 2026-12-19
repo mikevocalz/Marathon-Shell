@@ -427,6 +427,12 @@ int main(int argc, char **argv) {
     QQmlApplicationEngine engine;
     engine.addImageProvider("roll", platform.roll);
     engine.rootContext()->setContextProperty("board", &platform);
+    // --capture can pin the wall clock so repeated captures render the same
+    // time; a minute rollover would otherwise make identical states differ.
+    const bool capture = QCoreApplication::arguments().contains("--capture");
+    engine.rootContext()->setContextProperty(
+        "captureEpochMs",
+        capture ? qEnvironmentVariable("MARATHON_CAPTURE_EPOCH_MS").toDouble() : 0.0);
     engine.load(QUrl("qrc:/devices/qnx/Home.qml"));
     if (engine.rootObjects().isEmpty())
         return 5;
