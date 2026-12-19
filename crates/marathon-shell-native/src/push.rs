@@ -408,8 +408,12 @@ async fn wait(
         },
         future::or(
             async {
-                networks.recv().await.ok();
-                Some(End::Network)
+                // The watcher returns, closing the channel, when there is no
+                // system bus or NetworkManager's stream ends: no more changes.
+                match networks.recv().await {
+                    Ok(()) => Some(End::Network),
+                    Err(_) => future::pending().await,
+                }
             },
             future::or(
                 async {
@@ -711,6 +715,30 @@ fn from_qsettings(path: &Path) -> HashMap<String, Registration> {
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
+    use marathon_rt::testing::PrivateBus;
+
+    #[test]
+    fn a_network_watcher_that_ended_wakes_nothing() {
+        let Some(bus) = PrivateBus::start() else {
+            return;
+        };
+        async_io::block_on(async {
+            let conn = bus.connect().await.unwrap();
+            let (_change, changes) = async_channel::bounded(1);
+            let (network, networks) = async_channel::bounded(1);
+            let soon = || Timer::after(Duration::from_millis(50));
+            network.try_send(()).unwrap();
+            assert!(matches!(
+                wait(&conn, &changes, &networks, soon()).await,
+                Some(End::Network)
+            ));
+            // No system bus, or NetworkManager's stream ended: the watcher
+            // returned and dropped the only sender.
+            drop(network);
+            assert!(wait(&conn, &changes, &networks, soon()).await.is_none());
+            assert!(wait(&conn, &changes, &networks, soon()).await.is_none());
+        });
+    }
 
     #[test]
     fn endpoints_and_topics_round_trip() {
