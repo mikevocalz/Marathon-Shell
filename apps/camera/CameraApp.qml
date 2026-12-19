@@ -20,8 +20,12 @@ ApplicationWindow {
     readonly property bool noCamera: !!camera && camera.controller.discovered && camera.controller.cameraCount === 0
     // Camera access is off: the camera stays closed until it is allowed.
     property bool cameraDenied: false
-    // The camera failed on its own, not while taking a photo or a video.
-    readonly property bool cameraFailed: !!camera && camera.errorCode === Camera.CameraError && !noCamera && !cameraDenied
+    // The camera failed on its own, not while taking a photo or a video, and
+    // stayed failed. CaptureView reloads the camera once after an error; the
+    // error is shown only if it outlasts that reload, so a transient failure
+    // that recovers does not flash "The camera stopped working".
+    readonly property bool cameraErrorActive: !!camera && camera.errorCode === Camera.CameraError && !noCamera && !cameraDenied
+    property bool cameraFailed: false
     readonly property string mode: Settings.global.captureMode === "video" ? "video" : "photo"
     readonly property bool recording: !!camera && camera.videoRecorder.recording
     // Camera start-up blocks the GUI thread, so it waits until the page is on screen.
@@ -107,6 +111,22 @@ ApplicationWindow {
             Platform.Lifecycle.endBackgroundTask(_recordingTask);
             _recordingTask = 0;
         }
+    }
+
+    onCameraErrorActiveChanged: {
+        cameraFailed = false;
+        if (cameraErrorActive)
+            cameraFailureGrace.restart();
+        else
+            cameraFailureGrace.stop();
+    }
+
+    Timer {
+        id: cameraFailureGrace
+
+        // CaptureView waits 1 s after unloading, then starts the camera again.
+        interval: 3000
+        onTriggered: app.cameraFailed = app.cameraErrorActive
     }
 
     Component.onCompleted: cameraDenied = !Platform.Permissions.hasPermission(appId, "camera")

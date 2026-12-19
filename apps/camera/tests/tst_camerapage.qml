@@ -141,14 +141,29 @@ TestCase {
     }
 
     // A camera that fails is not a missing camera.
+    // A failure that outlasts the automatic reload shows the error state.
     function test_cameraFailureShowsErrorState() {
         const app = makeApp(windows()[1]);
+        app.camera.controller.failStart = true;
         app.camera.controller.errorOccurred("device lost");
         const error = findChild(app, "cameraError");
-        verify(error.enabled);
+        verify(!error.enabled, "not before the reload has had its chance");
+        tryVerify(() => error.enabled, 8000);
         verify(!findChild(app, "cameraUnavailable").enabled);
         verify(!findChild(app, "cameraDenied").enabled);
         compare(error.text, "The camera stopped working");
+    }
+
+    // A failure the reload recovers from never shows the error state.
+    function test_transientCameraFailureDoesNotFlash() {
+        const app = makeApp(windows()[1]);
+        tryVerify(() => app.camera.controller.active);
+        app.camera.controller.errorOccurred("device busy");
+        const error = findChild(app, "cameraError");
+        tryVerify(() => !app.cameraErrorActive && app.camera.controller.active, 8000);
+        verify(!error.enabled);
+        wait(3500);
+        verify(!error.enabled);
     }
 
     function test_videoSwitchRecords_data() {
