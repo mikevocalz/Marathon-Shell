@@ -21,8 +21,8 @@ Rectangle {
             edit: editingIndex < 0 ? "New shortcut" : "Edit shortcut",
             clear: "Clear browsing history?",
             privacy: "Privacy",
-            clearSite: "Clear cookies and site data?",
-            clearAll: "Clear all browsing data?",
+            clearSite: "Clear cookies and cache?",
+            clearAll: "Clear history, cookies and cache?",
             remove: "Remove shortcut?"
         })
     readonly property var rows: {
@@ -92,9 +92,9 @@ Rectangle {
         } else if (mode === "privacy") {
             data.push(item("clear", "Clear browsing history"));
             if (owner.webEngineAvailable)
-                data.push(item("clearSite", "Clear cookies and site data"), item("clearAll", "Clear all browsing data"));
+                data.push(item("clearSite", "Clear cookies and cache"), item("clearAll", "Clear history, cookies and cache"));
         } else if (mode === "clear" || mode === "clearSite" || mode === "clearAll" || mode === "remove") {
-            const label = mode === "clear" ? "Clear history" : mode === "clearSite" ? "Clear cookies and site data" : mode === "clearAll" ? "Clear all browsing data" : "Remove shortcut";
+            const label = mode === "clear" ? "Clear history" : mode === "clearSite" ? "Clear cookies and cache" : mode === "clearAll" ? "Clear history, cookies and cache" : "Remove shortcut";
             data.push(item("cancel", "Cancel"), item("confirm", label));
         }
         return data;

@@ -16,6 +16,7 @@ def check_webengine_privacy_profiles():
     surface = (browser_dir / "WebEngineSurface.qml").read_text()
     profiles = (browser_dir / "WebProfiles.qml").read_text()
     owner = (browser_dir / "Browser.qml").read_text()
+    sheet = (browser_dir / "BrowserSheet.qml").read_text()
     assert 'profile: privateMode ? privateProfile : normalProfile' in surface
     assert 'storageName = "shuri-r1"' in profiles
     assert 'offTheRecord = false' in profiles
@@ -30,6 +31,10 @@ def check_webengine_privacy_profiles():
     assert 'normalProfile: profiles.item.normalProfile' in owner
     assert 'privateProfile: profiles.item.privateProfile' in owner
     assert 'profiles.item.clearSiteData()' in owner
+    assert 'Cookies and cache cleared.' in owner
+    assert 'Clear cookies and cache' in sheet
+    assert 'Clear history, cookies and cache' in sheet
+    assert 'cookies and site data' not in (owner + sheet).lower()
 
 
 check_webengine_privacy_profiles()

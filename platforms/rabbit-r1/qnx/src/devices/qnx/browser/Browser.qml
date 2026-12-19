@@ -343,11 +343,11 @@ Rectangle {
     }
     function clearSiteData() {
         if (!board.webEngine || !profiles.item) {
-            notice("Site data is unavailable in reader mode.");
+            notice("Cookies and cache are unavailable in reader mode.");
             return false;
         }
         profiles.item.clearSiteData();
-        notice("Cookies and site data cleared.");
+        notice("Cookies and cache cleared.");
         return true;
     }
     function openPanel(name) {
