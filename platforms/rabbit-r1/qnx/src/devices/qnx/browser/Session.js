@@ -108,6 +108,7 @@ function restore(store) {
 
 function current(s) { return s.tabs[s.active] }
 function valid(rows, index) { return Number.isInteger(index) && index >= 0 && index < rows.length }
+function hasPrivateTabs(s) { return s.tabs.some(tab => tab.privateMode) }
 
 function replaceTab(s, tab) {
     const tabs = s.tabs.slice()

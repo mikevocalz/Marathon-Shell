@@ -26,11 +26,14 @@ def check_webengine_privacy_profiles():
     assert 'persistentCookiesPolicy = WebEngineProfile.NoPersistentCookies' in profiles
     assert profiles.count('deleteAllCookies()') == 2
     assert profiles.count('clearHttpCache()') == 2
+    assert 'function clearPrivateData()' in profiles
     assert 'page.setSource(Qt.resolvedUrl(board.webEngine ? "WebEngineSurface.qml"' in owner
     assert 'privateMode: tab.privateMode' in owner
     assert 'normalProfile: profiles.item.normalProfile' in owner
     assert 'privateProfile: profiles.item.privateProfile' in owner
     assert 'profiles.item.clearSiteData()' in owner
+    assert 'Session.hasPrivateTabs(session) && !Session.hasPrivateTabs(next)' in owner
+    assert 'profiles.item.clearPrivateData()' in owner
     assert 'Cookies and cache cleared.' in owner
     assert 'Clear cookies and cache' in sheet
     assert 'Clear history, cookies and cache' in sheet

@@ -235,6 +235,7 @@ Rectangle {
         const next = what === "switch" ? Session.switchTab(session, index) : what === "close" ? Session.closeTab(session, index) : what === "undo" ? Session.undoClose(session) : what === "home" ? Session.home(session) : Session.newTab(session, what === "private");
         if (next === session)
             return;
+        const clearPrivate = Session.hasPrivateTabs(session) && !Session.hasPrivateTabs(next);
         if (what === "close")
             delete shell.browserDrafts[session.tabs[index].id];
         if (what === "home")
@@ -244,6 +245,8 @@ Rectangle {
             cancel();
             page.active = false;
         }
+        if (clearPrivate && profiles.item)
+            profiles.item.clearPrivateData();
         apply(next);
         if (refresh)
             activate();

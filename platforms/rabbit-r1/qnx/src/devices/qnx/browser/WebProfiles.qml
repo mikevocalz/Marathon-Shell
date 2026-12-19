@@ -9,6 +9,10 @@ Item {
     function clearSiteData() {
         normal.cookieStore.deleteAllCookies();
         normal.clearHttpCache();
+        clearPrivateData();
+    }
+
+    function clearPrivateData() {
         privateData.cookieStore.deleteAllCookies();
         privateData.clearHttpCache();
     }

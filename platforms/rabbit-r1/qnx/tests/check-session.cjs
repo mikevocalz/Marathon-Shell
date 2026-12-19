@@ -148,6 +148,15 @@ test('draft, private pages, query, fragment, credentials and closed metadata sta
   assert.equal('closed' in S.persist(s).browser,false);
 });
 
+test('the session identifies when the last private tab closes', () => {
+  let session = S.restore({});
+  assert.equal(S.hasPrivateTabs(session), false);
+  session = S.newTab(session, true);
+  assert.equal(S.hasPrivateTabs(session), true);
+  session = S.closeTab(session, session.active);
+  assert.equal(S.hasPrivateTabs(session), false);
+});
+
 test('corrupt records recover without restoring unsafe URLs or invalid indexes', () => {
   const s=S.restore({browser:{v:1,active:99,history:[null,{}, {url:'file:///x'}],tabs:[
     {id:4,index:2,history:['https://example.org/']},
