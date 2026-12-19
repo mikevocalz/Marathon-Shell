@@ -242,9 +242,17 @@ Page {
             return;
         }
         if (action === "clearHistorySettings" || action === "clearSitesSettings" || action === "clearAllSettings") {
-            if (action !== "clearSitesSettings")
+            panelMode = action === "clearHistorySettings" ? "settingsClearHistoryConfirm" : action === "clearSitesSettings" ? "settingsClearSitesConfirm" : "settingsClearAllConfirm";
+            return;
+        }
+        if (action === "settingsClearCancel") {
+            panelMode = "settingsClear";
+            return;
+        }
+        if (action === "confirmClearHistorySettings" || action === "confirmClearSitesSettings" || action === "confirmClearAllSettings") {
+            if (action !== "confirmClearSitesSettings")
                 browser.clearHistory();
-            if (action !== "clearHistorySettings")
+            if (action !== "confirmClearHistorySettings")
                 browser.clearSiteData();
             panelMode = "settings";
             return;
@@ -442,7 +450,7 @@ Page {
         browser: root.browser
         editor: addressField
         bridge: webLoader.item?.searchBridge ?? null
-        panelTitle: root.panelMode === "tabs" ? qsTr("Tabs") : root.panelMode === "confirm" ? qsTr("Close all tabs?") : root.panelMode === "bookmarks" ? qsTr("Bookmarks") : root.panelMode === "history" ? qsTr("History") : root.panelMode === "historyConfirm" ? qsTr("Clear browsing history?") : root.panelMode === "settings" ? qsTr("Settings") : root.panelMode === "settingsHome" ? qsTr("Home page") : root.panelMode === "settingsSearch" ? qsTr("Search on") : root.panelMode === "settingsClear" ? qsTr("Clear browsing data?") : qsTr("Menu")
+        panelTitle: root.panelMode === "tabs" ? qsTr("Tabs") : root.panelMode === "confirm" ? qsTr("Close all tabs?") : root.panelMode === "bookmarks" ? qsTr("Bookmarks") : root.panelMode === "history" ? qsTr("History") : root.panelMode === "historyConfirm" ? qsTr("Clear browsing history?") : root.panelMode === "settings" ? qsTr("Settings") : root.panelMode === "settingsHome" ? qsTr("Home page") : root.panelMode === "settingsSearch" ? qsTr("Search on") : root.panelMode === "settingsClear" ? qsTr("Clear browsing data") : root.panelMode === "settingsClearHistoryConfirm" ? qsTr("Clear browsing history?") : root.panelMode === "settingsClearSitesConfirm" ? qsTr("Clear cookies and cache?") : root.panelMode === "settingsClearAllConfirm" ? qsTr("Clear all browsing data?") : qsTr("Menu")
         panelRows: !panelOpen ? [] : root.panelMode.startsWith("settings") ? Logic.settingsPanelRows(root.browser, root.panelMode) : root.panelMode === "tabs" ? Logic.tabPanelRows(root.browser, root.tabOffset) : root.panelMode === "bookmarks" || root.panelMode === "history" ? Logic.libraryPanelRows(root.browser, root.panelMode, root.libraryOffset) : root.panelMode === "confirm" ? [
             {
                 action: "cancelAll",

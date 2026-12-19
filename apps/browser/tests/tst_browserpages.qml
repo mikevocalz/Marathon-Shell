@@ -382,6 +382,14 @@ TestCase {
         surface.browserAction("panelPick:0", surface.revision);
         surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "settingsClear"), surface.revision);
         surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "clearAllSettings"), surface.revision);
+        compare(page.panelMode, "settingsClearAllConfirm");
+        compare(app.history.length, 1);
+        compare(app.webLayer.clears, 0);
+        compare(surface.panelRows[1].detail, "This cannot be undone");
+        surface.browserAction("panelPick:0", surface.revision);
+        compare(page.panelMode, "settingsClear");
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "clearAllSettings"), surface.revision);
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "confirmClearAllSettings"), surface.revision);
         compare(app.history.length, 0);
         compare(app.webLayer.clears, 1);
         compare(page.panelMode, "settings");

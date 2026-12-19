@@ -207,6 +207,18 @@ function settingsPanelRows(browser, mode) {
             { action: "clearSitesSettings", label: qsTr("Clear cookies and cache") },
             { action: "clearAllSettings", label: qsTr("Clear history, cookies and cache") }
         ];
+    if (mode === "settingsClearHistoryConfirm" || mode === "settingsClearSitesConfirm" || mode === "settingsClearAllConfirm") {
+        const history = mode === "settingsClearHistoryConfirm";
+        const sites = mode === "settingsClearSitesConfirm";
+        return [
+            { action: "settingsClearCancel", label: qsTr("Cancel") },
+            {
+                action: history ? "confirmClearHistorySettings" : sites ? "confirmClearSitesSettings" : "confirmClearAllSettings",
+                label: history ? qsTr("Clear browsing history") : sites ? qsTr("Clear cookies and cache") : qsTr("Clear all browsing data"),
+                detail: qsTr("This cannot be undone")
+            }
+        ];
+    }
     return [];
 }
 

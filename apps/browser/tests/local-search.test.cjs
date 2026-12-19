@@ -65,6 +65,13 @@ test('NYC-Tron settings rows keep writes index-based and redact the current page
     assert.deepEqual(Array.from(clear,row=>row.label),
         ['Cancel','Clear browsing history','Clear cookies and cache','Clear history, cookies and cache']);
     assert.doesNotMatch(JSON.stringify(clear),/site data/i);
+    assert.deepEqual(Array.from(logic.settingsPanelRows(browser,'settingsClearHistoryConfirm'),row=>row.action),
+        ['settingsClearCancel','confirmClearHistorySettings']);
+    assert.deepEqual(Array.from(logic.settingsPanelRows(browser,'settingsClearSitesConfirm'),row=>row.action),
+        ['settingsClearCancel','confirmClearSitesSettings']);
+    const clearAll=logic.settingsPanelRows(browser,'settingsClearAllConfirm');
+    assert.deepEqual(Array.from(clearAll,row=>row.action),['settingsClearCancel','confirmClearAllSettings']);
+    assert.equal(clearAll[1].detail,'This cannot be undone');
 });
 test('prefer open pages, deduplicate bookmarks and history, and preserve IDs', () => {
     const rows = logic.suggestions(' MARATHON ', [page], [page], 'Bing', [page]);
