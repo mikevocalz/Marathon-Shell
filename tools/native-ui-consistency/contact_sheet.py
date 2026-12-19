@@ -5,7 +5,8 @@ Usage: contact_sheet.py <folder> [<folder> ...]
 
 Each folder holds the PNGs and manifest-<profile>.json that capture_native.py
 wrote. The sheet, contact-sheet.png, shows every captured image scaled to a
-fixed thumbnail height with its file name, in manifest order. Images are only
+fixed thumbnail height with its file name, in manifest order, as a
+256-colour PNG. Images are only
 scaled for the sheet; the captures themselves are left untouched. Requires
 Pillow.
 """
@@ -16,7 +17,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-THUMB_HEIGHT = 320
+THUMB_HEIGHT = 240
 COLUMNS = 6
 GAP = 12
 LABEL = 28
@@ -58,7 +59,9 @@ def sheet(folder):
         canvas.paste(thumb, (x + (cell - thumb.width) // 2, y))
         draw.text((x, y + THUMB_HEIGHT + 6), name[:48], fill=(230, 230, 230), font=font)
     out = folder / "contact-sheet.png"
-    canvas.save(out, optimize=True)
+    # A 256-colour palette keeps a sheet of 30-plus frames near 1 MB; the
+    # captures themselves stay full colour and match their manifest hashes.
+    canvas.quantize(colors=256, method=Image.Quantize.MEDIANCUT).save(out, optimize=True)
     print(f"{out}: {len(thumbs)} images")
     return True
 
