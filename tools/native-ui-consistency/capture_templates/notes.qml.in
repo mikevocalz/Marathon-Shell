@@ -39,7 +39,9 @@ TestCase {
         capture(app, "notes-task-large-320x640", 320, 640);
         Native.Ambience.applyForwarded("");
         resizeApp(app, 1024, 768);
-        verify(app.workspace.isWide);
+        // Two panes from the medium size class (600 units); 1024 px at
+        // pixelRatio 1 is 512 units, a single pane.
+        compare(app.workspace.isWide, app.workspace.mediumOrWider);
         app.workspace.openNote(41);
         tryVerify(() => app.workspace.currentEditor !== null && app.workspace.currentEditor.status === PageStatus.Active);
         compare(app.workspace.currentEditor.noteId, 41);
