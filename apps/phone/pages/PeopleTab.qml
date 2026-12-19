@@ -68,11 +68,19 @@ TabItem {
             text: section === "*" ? qsTr("Favorites") : section
         }
 
-        ViewPlaceholder {
+        PermissionState {
+            objectName: "peoplePermission"
+            enabled: list.count === 0 && !root.phone.hasContactsPermission
+            text: qsTr("Contacts access is off")
+            hintText: qsTr("Pull down to let Phone show your contacts and name callers")
+            onRequestAccess: Permissions.requestPermission(root.phone.appId, "contacts")
+        }
+
+        EmptyState {
             objectName: "peoplePlaceholder"
-            enabled: list.count === 0
-            text: !root.phone.hasContactsPermission ? qsTr("Contacts access is off") : root.phone.contacts.length === 0 ? qsTr("No people") : qsTr("No matches")
-            hintText: !root.phone.hasContactsPermission ? qsTr("Pull down to let Phone show your contacts and name callers") : root.phone.contacts.length === 0 ? qsTr("Pull down to add someone") : ""
+            enabled: list.count === 0 && root.phone.hasContactsPermission
+            text: root.phone.contacts.length === 0 ? qsTr("No people") : qsTr("No matches")
+            hintText: root.phone.contacts.length === 0 ? qsTr("Pull down to add someone") : ""
         }
 
         delegate: SummaryListItem {
