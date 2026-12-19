@@ -636,12 +636,18 @@ impl AndroidApps {
     fn load_permission_apps(&self, permission: &QString) {
         let (qt, permission) = (self.qt_thread(), permission.to_string());
         io::spawn(async move {
-            let apps = async { deckard().await?.get_permission_apps(&permission).await }
-                .await
-                .unwrap_or_default();
-            qt.queue(move |obj| {
-                let list = obj.with_icons(apps);
-                obj.permission_apps_loaded(&q(&permission), &list);
+            // A failed read is reported, not shown as "no apps ask for this".
+            let apps = async { deckard().await?.get_permission_apps(&permission).await }.await;
+            qt.queue(move |obj| match apps {
+                Ok(apps) => {
+                    let list = obj.with_icons(apps);
+                    obj.permission_apps_loaded(&q(&permission), &list);
+                }
+                Err(e) => obj.failed(
+                    &q(&permission),
+                    &q("loadPermissionApps"),
+                    &q(&crate::shell::message(&e)),
+                ),
             })
             .ok();
         });

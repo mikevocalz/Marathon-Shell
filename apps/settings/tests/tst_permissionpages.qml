@@ -116,6 +116,16 @@ TestCase {
         verify(child(s.app.pageStack.currentPage, "noApps").enabled);
     }
 
+    // A failed read from deckardd is not "No apps ask for this".
+    function test_failedLoadIsNotEmpty() {
+        AndroidApps.permissionAppsError = "deckardd did not answer";
+        const s = open("permissions/sms");
+        tryVerify(() => String(s.app.pageStack.currentPage).indexOf("PermissionAppsPage") === 0 && !s.app.pageStack.busy);
+        const page = s.app.pageStack.currentPage;
+        tryVerify(() => child(page, "appsError").enabled);
+        verify(!child(page, "noApps").enabled);
+    }
+
     function test_systemAppsAreFixed() {
         const s = open("permissions/storage");
         tryVerify(() => String(s.app.pageStack.currentPage).indexOf("PermissionAppsPage") === 0 && !s.app.pageStack.busy);

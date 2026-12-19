@@ -35,6 +35,9 @@ Page {
         return marathon.concat(android).sort((x, y) => x.name.localeCompare(y.name));
     }
 
+    // Android is installed but deckardd did not answer the last read.
+    property bool androidFailed: false
+
     function loadAndroid() {
         AndroidApps.loadPermissionApps(permission);
     }
@@ -55,8 +58,10 @@ Page {
         target: AndroidApps
 
         function onPermissionAppsLoaded(permission, apps) {
-            if (permission === page.permission)
+            if (permission === page.permission) {
                 page.androidApps = apps;
+                page.androidFailed = false;
+            }
         }
         function onAppChanged(pkg) {
             page.loadAndroid();
@@ -65,7 +70,9 @@ Page {
             page.loadAndroid();
         }
         function onFailed(pkg, action, error) {
-            if (action === "setPermission" && page.androidApps.some(a => a.pkg === pkg)) {
+            if (action === "loadPermissionApps" && pkg === page.permission)
+                page.androidFailed = AndroidApps.available;
+            else if (action === "setPermission" && page.androidApps.some(a => a.pkg === pkg)) {
                 Notices.show(qsTr("Couldn't change that: %1").arg(error));
                 page.loadAndroid();
             }
@@ -118,9 +125,16 @@ Page {
             onClicked: page.toggle(modelData)
         }
 
-        ViewPlaceholder {
+        ErrorState {
+            objectName: "appsError"
+            enabled: view.count === 0 && page.androidFailed
+            text: qsTr("Couldn't check which apps ask for this")
+            hintText: qsTr("Go back and try again")
+            actionText: ""
+        }
+        EmptyState {
             objectName: "noApps"
-            enabled: view.count === 0
+            enabled: view.count === 0 && !page.androidFailed
             text: qsTr("No apps ask for this")
         }
 
