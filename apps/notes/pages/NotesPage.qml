@@ -17,6 +17,8 @@ Page {
     readonly property bool inFolder: folder !== undefined
     readonly property var scope: inFolder ? Store.inFolder(store.notes, folder) : store.notes
     readonly property var shown: Store.sorted(Store.search(scope, searchText))
+    // A failed write or import with nothing listed: say so, not "No notes".
+    readonly property bool failedEmpty: scope.length === 0 && !store.storageProtected && !!store.storageError
 
     SilicaListView {
         id: view
@@ -82,10 +84,19 @@ Page {
             }
         }
 
+        ErrorState {
+            objectName: "notesError"
+            x: view.originX
+            enabled: page.shown.length === 0 && page.failedEmpty
+            text: page.failedEmpty ? page.store.storageError : ""
+            actionText: page.workspace ? qsTr("Open Recovery") : ""
+            onRetry: page.workspace.showRecovery()
+        }
+
         ViewPlaceholder {
             objectName: "placeholder"
             x: view.originX
-            enabled: page.shown.length === 0
+            enabled: page.shown.length === 0 && !page.failedEmpty
             text: page.store.storageProtected ? qsTr("Notes need recovery") : page.scope.length === 0 ? qsTr("No notes") : qsTr("No matching notes")
             hintText: page.store.storageProtected ? qsTr("Open Recovery to copy the original data") : page.scope.length === 0 ? qsTr("Pull down to add one") : qsTr("Try a different word")
         }

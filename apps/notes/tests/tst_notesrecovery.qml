@@ -559,6 +559,37 @@ TestCase {
         verify(!t.flag.value);
     }
 
+    function test_protectedStoreSectionsShowRecoveryNotEmpty() {
+        const t = makeApp(" {broken data\n");
+        verify(t.app.storageProtected);
+        t.app.workspace.showTasks();
+        tryVerify(() => t.app.workspace.currentSection === 1);
+        verify(findChild(t.app.workspace.collectionPage, "tasksRecovery").enabled);
+        verify(!findChild(t.app.workspace.collectionPage, "tasksPlaceholder").enabled);
+        t.app.workspace.showFolders();
+        tryVerify(() => t.app.workspace.currentSection === 2);
+        verify(findChild(t.app.workspace.collectionPage, "foldersRecovery").enabled);
+        verify(!findChild(t.app.workspace.collectionPage, "foldersPlaceholder").enabled);
+    }
+
+    function test_emptyStoreAfterFailedImportShowsTheError() {
+        const t = makeApp("[]");
+        rejectWrites(t);
+        t.app.legacySettings = createTemporaryObject(legacyComponent, testCase);
+        t.app.permissions = createTemporaryObject(permissionsComponent, testCase);
+        t.flag.value = false;
+        t.app.importLegacy();
+        const page = t.app.workspace.collectionPage;
+        const error = findChild(page, "notesError");
+        verify(error.enabled);
+        compare(error.text, t.app.storageError);
+        verify(!findChild(page, "placeholder").enabled);
+        compare(findChild(t.app.workspace, "recoveryStatus").value, "Last change wasn't saved");
+        t.app.store = t.config;
+        t.app.importLegacy();
+        verify(!error.enabled);
+    }
+
     function test_failedLegacyImportDoesNotMarkImported() {
         const t = makeApp("[]");
         rejectWrites(t);

@@ -266,7 +266,7 @@ Page {
         height: visible ? contentHeight : 0
         visible: root.store.storageProtected || root.store.storageError !== "" || root.store.pendingShares.length > 0
         label: qsTr("Recovery")
-        value: root.store.storageProtected ? qsTr("Original data kept") : root.store.pendingShares.length > 0 ? qsTr("Shared text waiting") : qsTr("Action failed")
+        value: root.store.storageProtected ? qsTr("Original data kept") : root.store.pendingShares.length > 0 ? qsTr("Shared text waiting") : qsTr("Last change wasn't saved")
         onClicked: root.showRecovery()
     }
 
