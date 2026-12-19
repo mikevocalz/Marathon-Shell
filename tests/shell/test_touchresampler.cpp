@@ -176,21 +176,24 @@ class TestTouchResampler : public QObject {
         clock.start();
         const ulong t0 = 1000;
         send(w, QEvent::TouchBegin, QEventPoint::State::Pressed, 0, t0);
-        qint64 nextReport = 23;
+        qint64 nextReport = 23, nextFrame = 17;
         qreal  last = 0, shown = 0;
         while (clock.elapsed() < 300) {
             QTest::qWait(1);
             const qint64 t = clock.elapsed();
-            if (t >= nextReport && t < 150) {
-                last = t;
-                send(w, QEvent::TouchUpdate, QEventPoint::State::Updated, last, t0 + t);
-                nextReport += 23;
+            // A loaded machine wakes this loop late: the reports keep the
+            // panel's 23 ms spacing, and the frames that fell due flush once.
+            for (; nextReport <= t && nextReport < 150; nextReport += 23) {
+                last = qreal(nextReport);
+                send(w, QEvent::TouchUpdate, QEventPoint::State::Updated, last, t0 + nextReport);
             }
-            if (t % 17 == 0) {
+            if (t >= nextFrame) {
                 resampler.flush();
                 const qreal y = w.positions.last().y();
                 QVERIFY2(y >= shown, "stepped back");
                 shown = y;
+                while (nextFrame <= t)
+                    nextFrame += 17;
             }
         }
         QVERIFY2(shown <= last + 12, qPrintable(QStringLiteral("%1 past %2").arg(shown).arg(last)));
