@@ -423,7 +423,10 @@ assert item and item.width() >= 44 and item.height() >= 44
 interface = QAccessible.queryAccessibleInterface(item)
 assert interface.role() == QAccessible.Role.Button
 assert interface.text(QAccessible.Text.Name) == "New tab"
-interface.actionInterface().doAction(QAccessibleActionInterface.pressAction())
+item.forceActiveFocus()
+app.processEvents()
+assert window.property("received").toVariant()["panelJson"].find('"selected":true') >= 0
+QTest.keyClick(window, Qt.Key_Return)
 assert window.property("panelCommand") == "newTab"
 window.setProperty("panelCommand", "")
 item = window.action("panelA11yClose")

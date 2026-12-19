@@ -21,13 +21,14 @@ Item {
     property bool panelOpen: false
     property string panelTitle: "Menu"
     property var panelRows: []
+    property int panelFocus: -1
     readonly property string panelJson: panelOpen ? JSON.stringify({
         title: String(panelTitle).slice(0, 96),
-        rows: panelRows.slice(0, 32).map(row => ({
+        rows: panelRows.slice(0, 32).map((row, index) => ({
                     label: String(row.label || "").slice(0, 96),
                     detail: String(row.detail || "").slice(0, 192),
                     tabId: row.tabId,
-                    selected: row.selected,
+                    selected: !!row.selected || index === panelFocus,
                     removeLabel: String(row.removeLabel || "").slice(0, 128),
                     disabled: !!row.disabled
                 }))
@@ -206,6 +207,13 @@ Item {
         Accessible.name: qsTr("Close")
         Accessible.onPressAction: if (visible && enabled)
             root.browserAction("panelClose", root.revision)
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                event.accepted = true;
+                if (!event.isAutoRepeat)
+                    root.browserAction("panelClose", root.revision);
+            }
+        }
     }
     Repeater {
         model: root.panelActive ? root.panelRows.slice(0, 32) : []
@@ -226,6 +234,15 @@ Item {
             Accessible.name: String(modelData.label || "") + (modelData.detail ? ", " + modelData.detail : "")
             Accessible.onPressAction: if (visible && enabled && root.panelActive)
                 root.browserAction("panelPick:" + index, root.revision)
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    event.accepted = true;
+                    if (!event.isAutoRepeat)
+                        root.browserAction("panelPick:" + index, root.revision);
+                }
+            }
+            onActiveFocusChanged: if (activeFocus && root.panelActive)
+                root.panelFocus = index
             Item {
                 objectName: "panelA11yRemove_" + panelSemantics.index
                 visible: panelSemantics.removable
@@ -238,6 +255,13 @@ Item {
                 Accessible.name: String(panelSemantics.modelData.removeLabel || qsTr("Remove"))
                 Accessible.onPressAction: if (visible && enabled && root.panelActive)
                     root.browserAction("panelRemove:" + panelSemantics.index, root.revision)
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        event.accepted = true;
+                        if (!event.isAutoRepeat)
+                            root.browserAction("panelRemove:" + panelSemantics.index, root.revision);
+                    }
+                }
             }
         }
     }
@@ -454,6 +478,8 @@ Item {
         reset();
     }
     onPanelJsonChanged: syncPanel()
+    onPanelOpenChanged: if (!panelOpen)
+        panelFocus = -1
     onWidthChanged: {
         if (panelActive)
             syncPanel();
