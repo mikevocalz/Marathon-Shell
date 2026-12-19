@@ -12,6 +12,10 @@ Item {
 
     property string pendingSsid: ""
     property bool firstScanDone: Network.availableNetworks.length > 0
+    // NetworkManager answered the last scan request with an error.
+    property bool scanFailed: false
+    // No scan can work: NetworkManager reports no Wi-Fi device, or a scan failed.
+    readonly property bool scanBroken: scanFailed || !Network.wifiAvailable
     // The scan can predate the connection, so mark the joined network here.
     readonly property var networks: Network.availableNetworks.map(n => Object.assign({}, n, {
             "connected": Network.wifiConnected && n.ssid === Network.wifiSsid
@@ -41,6 +45,7 @@ Item {
     }
 
     function rescan() {
+        root.scanFailed = false;
         root.firstScanDone = Network.availableNetworks.length > 0;
         Network.scanWifi();
         scanTimeout.restart();
@@ -73,8 +78,19 @@ Item {
         }
 
         function onAvailableNetworksChanged() {
-            if (Network.availableNetworks.length > 0)
+            if (Network.availableNetworks.length > 0) {
                 root.firstScanDone = true;
+                root.scanFailed = false;
+            }
+        }
+
+        // Only a scan request reports errors while this beat is up: Wi-Fi
+        // is on, and nothing here disconnects.
+        function onNetworkError() {
+            if (!root.pageActive)
+                return;
+            root.scanFailed = true;
+            root.firstScanDone = true;
         }
 
         target: Network
@@ -176,8 +192,9 @@ Item {
                 visible: root.firstScanDone && Network.availableNetworks.length === 0
 
                 Silica.Label {
+                    objectName: "oobeScanTitle"
                     width: parent.width
-                    text: qsTr("No networks found")
+                    text: root.scanBroken ? qsTr("Couldn't scan for Wi-Fi") : qsTr("No networks found")
                     color: Silica.Theme.secondaryHighlightColor
                     font.pixelSize: root.compact ? Silica.Theme.fontSizeLarge : Silica.Theme.fontSizeExtraLarge
                     horizontalAlignment: Text.AlignHCenter
@@ -185,8 +202,9 @@ Item {
                 }
 
                 Silica.Label {
+                    objectName: "oobeScanHint"
                     width: parent.width
-                    text: qsTr("Move closer to a router, then scan again.")
+                    text: root.scanBroken ? qsTr("You can skip this and connect later in Settings.") : qsTr("Move closer to a router, then scan again.")
                     color: Silica.Theme.secondaryColor
                     font.pixelSize: root.compact ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeMedium
                     horizontalAlignment: Text.AlignHCenter
@@ -194,7 +212,10 @@ Item {
                 }
 
                 Silica.Button {
+                    objectName: "oobeScanAgain"
                     anchors.horizontalCenter: parent.horizontalCenter
+                    // Without a Wi-Fi device another scan cannot help.
+                    visible: Network.wifiAvailable
                     text: qsTr("Scan again")
                     onClicked: {
                         HapticManager.light();

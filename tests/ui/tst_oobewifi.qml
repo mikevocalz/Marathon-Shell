@@ -36,6 +36,8 @@ TestCase {
         Network.availableNetworks = [];
         Network.wifiConnected = false;
         Network.wifiSsid = "";
+        Network.wifiAvailable = true;
+        beat.scanFailed = false;
     }
 
     function network(ssid, strength) {
@@ -105,6 +107,41 @@ TestCase {
         compare(Network.scanCount, before + 1);
         b.visible = true;
         compare(Network.scanCount, before + 2);
+    }
+
+    function test_failedScanIsNotAnEmptyList() {
+        SystemStatusStore.isWifiOn = true;
+        const b = createTemporaryObject(beatComponent, beat.parent);
+        const title = findChild(b, "oobeScanTitle");
+        Network.networkError("Failed to scan for networks");
+        tryCompare(title, "visible", true);
+        compare(title.text, "Couldn't scan for Wi-Fi");
+        compare(findChild(b, "oobeScanHint").text, "You can skip this and connect later in Settings.");
+        verify(findChild(b, "oobeScanAgain").visible);
+
+        b.rescan();
+        compare(title.text, "No networks found");
+    }
+
+    function test_noWifiDeviceSaysScanningCannotWork() {
+        SystemStatusStore.isWifiOn = true;
+        Network.wifiAvailable = false;
+        const b = createTemporaryObject(beatComponent, beat.parent);
+        b.firstScanDone = true;
+        const title = findChild(b, "oobeScanTitle");
+        tryCompare(title, "visible", true);
+        compare(title.text, "Couldn't scan for Wi-Fi");
+        verify(!findChild(b, "oobeScanAgain").visible);
+    }
+
+    function test_emptyScanSaysNoNetworksFound() {
+        SystemStatusStore.isWifiOn = true;
+        const b = createTemporaryObject(beatComponent, beat.parent);
+        b.firstScanDone = true;
+        const title = findChild(b, "oobeScanTitle");
+        tryCompare(title, "visible", true);
+        compare(title.text, "No networks found");
+        compare(findChild(b, "oobeScanHint").text, "Move closer to a router, then scan again.");
     }
 
     function test_noBackStateToConsume() {

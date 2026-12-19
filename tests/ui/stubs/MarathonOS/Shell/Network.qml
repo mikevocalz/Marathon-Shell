@@ -6,6 +6,8 @@ QtObject {
     property var availableNetworks: []
     property bool wifiConnected: false
     property string wifiSsid: ""
+    property bool wifiAvailable: true
+    signal networkError(string message)
     signal connectionSuccess
     signal connectionFailed(string message)
     function cancelPendingConnection() {
