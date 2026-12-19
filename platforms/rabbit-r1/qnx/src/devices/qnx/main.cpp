@@ -233,26 +233,39 @@ public:
     // tools/native-ui-consistency/capture_native.py map files to states.
     static QString frameState(const QQuickWindow *window) {
         const auto page = window->property("page").toString();
-        if (window->property("locked").toBool()) return QStringLiteral("lock");
-        if (window->property("typingTurn").toBool()) return QStringLiteral("typing-") + (page.isEmpty() ? QStringLiteral("home") : page.toLower());
-        if (window->property("quickOpen").toBool()) return QStringLiteral("quick-settings");
-        if (!page.isEmpty()) return page.toLower().replace(' ', '-');
-        if (window->property("showTiles").toBool()) return QStringLiteral("tiles");
-        if (window->property("appGrid").toBool()) return QStringLiteral("app-grid");
+        if (window->property("locked").toBool())
+            return QStringLiteral("lock");
+        if (window->property("typingTurn").toBool())
+            return QStringLiteral("typing-") +
+                (page.isEmpty() ? QStringLiteral("home") : page.toLower());
+        if (window->property("quickOpen").toBool())
+            return QStringLiteral("quick-settings");
+        if (!page.isEmpty())
+            return page.toLower().replace(' ', '-');
+        if (window->property("showTiles").toBool())
+            return QStringLiteral("tiles");
+        if (window->property("appGrid").toBool())
+            return QStringLiteral("app-grid");
         return QStringLiteral("home");
     }
     static bool saveCapture(const QQuickWindow *window, const QImage &image) {
-        static unsigned shot = 0;
-        const auto state = frameState(window);
-        const auto dir = qEnvironmentVariable("MARATHON_CAPTURE_DIR", QStringLiteral("."));
-        const auto name = QStringLiteral("%1%2-%3.png").arg(qEnvironmentVariable("MARATHON_CAPTURE_PREFIX"))
-            .arg(++shot, 2, 10, QLatin1Char('0')).arg(state);
+        static unsigned shot  = 0;
+        const auto      state = frameState(window);
+        const auto      dir   = qEnvironmentVariable("MARATHON_CAPTURE_DIR", QStringLiteral("."));
+        const auto      name  = QStringLiteral("%1%2-%3.png")
+                                    .arg(qEnvironmentVariable("MARATHON_CAPTURE_PREFIX"))
+                                    .arg(++shot, 2, 10, QLatin1Char('0'))
+                                    .arg(state);
         if (!image.save(QDir(dir).filePath(name)))
             return false;
-        const QJsonObject entry{{"file", name}, {"state", state}, {"sequence", int(shot)},
-                                {"width", image.width()}, {"height", image.height()},
+        const QJsonObject entry{{"file", name},
+                                {"state", state},
+                                {"sequence", int(shot)},
+                                {"width", image.width()},
+                                {"height", image.height()},
                                 {"dpr", image.devicePixelRatio()}};
-        qInfo().noquote() << "NATIVE_CAPTURE" << QJsonDocument(entry).toJson(QJsonDocument::Compact);
+        qInfo().noquote() << "NATIVE_CAPTURE"
+                          << QJsonDocument(entry).toJson(QJsonDocument::Compact);
         return true;
     }
     Q_INVOKABLE bool checkFrame(QQuickWindow *window) const {

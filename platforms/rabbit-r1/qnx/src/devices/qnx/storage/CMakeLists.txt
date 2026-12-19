@@ -19,6 +19,12 @@ target_link_libraries(mmkv-probe PRIVATE r1mmkv)
 # Apple alike, openssl_aes.h calls the ARMv8 AES assembly; QNX uses the C path.
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "QNX" AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
     target_sources(r1mmkv PRIVATE core/aes/openssl/openssl_aesv8-armx.S)
+    # GNU as rejects aese/aesmc unless the crypto extension is selected;
+    # Apple's assembler enables it by default.
+    if(NOT APPLE)
+        set_source_files_properties(core/aes/openssl/openssl_aesv8-armx.S
+            PROPERTIES COMPILE_OPTIONS "-march=armv8-a+crypto")
+    endif()
 endif()
 add_executable(mmkv-reopen reopen.cpp shell-store.h)
 target_link_libraries(mmkv-reopen PRIVATE Qt6::Quick r1mmkv)
