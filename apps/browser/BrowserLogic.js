@@ -174,6 +174,42 @@ function libraryPanelRows(browser, mode, offset) {
     return rows;
 }
 
+// Keep production browser preferences inside the NYC-Tron sheet. The model
+// carries bounded labels and stable option indexes; Qt retains every write.
+function settingsPanelRows(browser, mode) {
+    if (mode === "settings") {
+        const home = homepages.find(row => row.url === browser.homepageUrl);
+        return [
+            { action: "settingsHome", label: qsTr("Home page"), detail: home ? home.name : displayHost(browser.homepageUrl) },
+            { action: "settingsSearch", label: qsTr("Search on"), detail: browser.searchEngineName },
+            { action: "settingsPrivate", label: qsTr("Private browsing"), detail: browser.isPrivateMode ? qsTr("On") : qsTr("Off"), selected: browser.isPrivateMode },
+            { action: "settingsClear", label: qsTr("Clear browsing data") }
+        ];
+    }
+    if (mode === "settingsHome") {
+        const rows = homepages.map((row, index) => ({
+            action: "setHome:" + index,
+            label: row.url === "about:blank" && browser.webLayer?.searchBridge ? qsTr("Shuri start page") : row.name,
+            selected: row.url === browser.homepageUrl
+        }));
+        const current = browser.currentTab && canPreview(browser.currentTab.url)
+            ? String(browser.currentTab.url).match(/^https?:\/\/[^/?#]+/i)[0] : "";
+        if (current)
+            rows.push({ action: "setHomeCurrent", label: qsTr("Use current site"), detail: current, selected: current === browser.homepageUrl });
+        return rows;
+    }
+    if (mode === "settingsSearch")
+        return searchEngines.map((row, index) => ({ action: "setSearch:" + index, label: row.name, selected: row.name === browser.searchEngineName }));
+    if (mode === "settingsClear")
+        return [
+            { action: "settingsBack", label: qsTr("Cancel") },
+            { action: "clearHistorySettings", label: qsTr("Clear browsing history") },
+            { action: "clearSitesSettings", label: qsTr("Clear cookies and site data") },
+            { action: "clearAllSettings", label: qsTr("Clear history, cookies and site data") }
+        ];
+    return [];
+}
+
 function systemPages(entries, privateMode) {
     return privateMode ? [] : entries.filter(entry => canPreview(entry.url));
 }

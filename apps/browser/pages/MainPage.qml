@@ -183,6 +183,48 @@ Page {
             libraryOffset = Number(action.slice(14));
             return;
         }
+        if (matches.bridge && (action === "settings" || action === "settingsHome" || action === "settingsSearch" || action === "settingsClear")) {
+            panelMode = action;
+            return;
+        }
+        if (action === "settingsBack") {
+            panelMode = "settings";
+            return;
+        }
+        if (action === "settingsPrivate") {
+            browser.setPrivateMode(!browser.isPrivateMode);
+            panelMode = "settings";
+            return;
+        }
+        if (action.startsWith("setHome:")) {
+            const index = Number(action.slice(8));
+            if (index >= 0 && index < Logic.homepages.length)
+                browser.setHomepage(Logic.homepages[index].url);
+            panelMode = "settingsHome";
+            return;
+        }
+        if (action === "setHomeCurrent") {
+            const current = browser.currentTab && Logic.canPreview(browser.currentTab.url) ? String(browser.currentTab.url).match(/^https?:\/\/[^/?#]+/i)[0] : "";
+            if (current)
+                browser.setHomepage(current);
+            panelMode = "settingsHome";
+            return;
+        }
+        if (action.startsWith("setSearch:")) {
+            const index = Number(action.slice(10));
+            if (index >= 0 && index < Logic.searchEngines.length)
+                browser.setSearchEngine(Logic.searchEngines[index].name, Logic.searchEngines[index].url);
+            panelMode = "settingsSearch";
+            return;
+        }
+        if (action === "clearHistorySettings" || action === "clearSitesSettings" || action === "clearAllSettings") {
+            if (action !== "clearSitesSettings")
+                browser.clearHistory();
+            if (action !== "clearHistorySettings")
+                browser.clearSiteData();
+            panelMode = "settings";
+            return;
+        }
         if (action.startsWith("openBookmark:") || action.startsWith("openHistory:")) {
             const bookmark = action.startsWith("openBookmark:");
             const index = Number(action.slice(bookmark ? 13 : 12));
@@ -362,8 +404,8 @@ Page {
         browser: root.browser
         editor: addressField
         bridge: webLoader.item?.searchBridge ?? null
-        panelTitle: root.panelMode === "tabs" ? qsTr("Tabs") : root.panelMode === "confirm" ? qsTr("Close all tabs?") : root.panelMode === "bookmarks" ? qsTr("Bookmarks") : root.panelMode === "history" ? qsTr("History") : root.panelMode === "historyConfirm" ? qsTr("Clear browsing history?") : qsTr("Menu")
-        panelRows: !panelOpen ? [] : root.panelMode === "tabs" ? Logic.tabPanelRows(root.browser, root.tabOffset) : root.panelMode === "bookmarks" || root.panelMode === "history" ? Logic.libraryPanelRows(root.browser, root.panelMode, root.libraryOffset) : root.panelMode === "confirm" ? [
+        panelTitle: root.panelMode === "tabs" ? qsTr("Tabs") : root.panelMode === "confirm" ? qsTr("Close all tabs?") : root.panelMode === "bookmarks" ? qsTr("Bookmarks") : root.panelMode === "history" ? qsTr("History") : root.panelMode === "historyConfirm" ? qsTr("Clear browsing history?") : root.panelMode === "settings" ? qsTr("Settings") : root.panelMode === "settingsHome" ? qsTr("Home page") : root.panelMode === "settingsSearch" ? qsTr("Search on") : root.panelMode === "settingsClear" ? qsTr("Clear browsing data?") : qsTr("Menu")
+        panelRows: !panelOpen ? [] : root.panelMode.startsWith("settings") ? Logic.settingsPanelRows(root.browser, root.panelMode) : root.panelMode === "tabs" ? Logic.tabPanelRows(root.browser, root.tabOffset) : root.panelMode === "bookmarks" || root.panelMode === "history" ? Logic.libraryPanelRows(root.browser, root.panelMode, root.libraryOffset) : root.panelMode === "confirm" ? [
             {
                 action: "cancelAll",
                 label: qsTr("Cancel")

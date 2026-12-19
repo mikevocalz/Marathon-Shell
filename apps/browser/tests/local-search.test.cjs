@@ -48,6 +48,20 @@ test('tab panel pages by stable ID and redacts private and sensitive labels', ()
     browser.isPrivateMode=true;
     assert.doesNotMatch(JSON.stringify(logic.tabPanelRows(browser,0)),/Marathon|secret|https|undo/);
 });
+test('NYC-Tron settings rows keep writes index-based and redact the current page', () => {
+    const browser={homepageUrl:'about:blank',searchEngineName:'DuckDuckGo',isPrivateMode:false,
+        webLayer:{searchBridge:{}},currentTab:{url:'https://site.test/callback?code=secret'}};
+    const main=logic.settingsPanelRows(browser,'settings');
+    assert.deepEqual(Array.from(main,row=>row.action),['settingsHome','settingsSearch','settingsPrivate','settingsClear']);
+    assert.doesNotMatch(JSON.stringify(main),/secret|callback/);
+    assert.equal(logic.settingsPanelRows(browser,'settingsHome').some(row=>row.action==='setHomeCurrent'),false);
+    browser.currentTab.url='https://site.test/article?q=private';
+    const homes=logic.settingsPanelRows(browser,'settingsHome');
+    assert.equal(homes.at(-1).detail,'https://site.test');
+    assert.doesNotMatch(JSON.stringify(homes),/private/);
+    assert.deepEqual(Array.from(logic.settingsPanelRows(browser,'settingsSearch'),row=>row.action),
+        ['setSearch:0','setSearch:1','setSearch:2','setSearch:3','setSearch:4']);
+});
 test('prefer open pages, deduplicate bookmarks and history, and preserve IDs', () => {
     const rows = logic.suggestions(' MARATHON ', [page], [page], 'Bing', [page]);
     assert.deepEqual(Array.from(rows, row => row.kind), ['tab', 'search']);
