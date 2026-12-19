@@ -188,4 +188,54 @@ TestCase {
         keyClick(Qt.Key_Return);
         compare(clickSpy.count, 0);
     }
+
+    // The touch area is 44 scaled units (88 px at pixelRatio 1) while the
+    // drawn button keeps Keel's size, and a press in the margin activates it.
+    function test_touchAreaIsAtLeast44Units_data() {
+        return [
+            {
+                tag: "button",
+                component: button
+            },
+            {
+                tag: "secondary",
+                component: secondaryButton
+            }
+        ];
+    }
+    function test_touchAreaIsAtLeast44Units(data) {
+        const b = createTemporaryObject(data.component, testCase);
+        const target = 88 * Theme.pixelRatio;
+        verify(b.height >= target, "height " + b.height);
+        compare(b.implicitHeight, Theme.itemSizeExtraSmall);
+        clickSpy.target = b;
+        clickSpy.clear();
+        mouseClick(b, b.width / 2, 2);
+        compare(clickSpy.count, 1);
+    }
+    function test_iconButtonTouchAreaIsAtLeast44Units() {
+        const b = createTemporaryObject(iconButton, testCase);
+        const target = 88 * Theme.pixelRatio;
+        verify(b.width >= target && b.height >= target, b.width + "x" + b.height);
+        compare(b.icon.width, b.icon.implicitWidth);
+    }
+
+    // The edge carries the 3:1 boundary contrast that Keel's faint fill lacks.
+    function test_buttonEdgeUsesOpacityLow_data() {
+        return [
+            {
+                tag: "button",
+                component: button
+            },
+            {
+                tag: "secondary",
+                component: secondaryButton
+            }
+        ];
+    }
+    function test_buttonEdgeUsesOpacityLow(data) {
+        const b = createTemporaryObject(data.component, testCase);
+        fuzzyCompare(b.border.color.a, Theme.opacityLow, 0.01);
+        compare(b.border.highlightColor, Theme.highlightColor);
+    }
 }
