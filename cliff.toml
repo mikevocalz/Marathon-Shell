@@ -21,6 +21,8 @@ filter_unconventional = true
 fail_on_unmatched_commit = true
 tag_pattern = "^v[0-9]"
 commit_preprocessors = [
+    # Upstream 16624a12b shipped without a type. Keep its fix in release notes.
+    { pattern = "^Flash's icon on Wayland, and the 1x splash on desktop monitors [(]#665[)]", replace = "fix(flash): Wayland icon and 1x splash on desktop monitors (#665)" },
     { pattern = '^Revert "(.+)"', replace = "revert: $1" },
 ]
 commit_parsers = [
