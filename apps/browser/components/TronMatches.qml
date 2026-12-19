@@ -481,6 +481,9 @@ Item {
     onPanelJsonChanged: syncPanel()
     onPanelOpenChanged: if (!panelOpen)
         panelFocus = -1
+    // A nested sheet or a paged model must not inherit the keyboard selection
+    // index from the rows it replaced.
+    onPanelRowsChanged: panelFocus = -1
     onWidthChanged: {
         if (panelActive)
             syncPanel();

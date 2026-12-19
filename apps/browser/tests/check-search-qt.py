@@ -213,6 +213,12 @@ Window {
         const panel = JSON.parse(received.panelJson)
         return surface.panelActive && panel.title === "Menu" && panel.rows.length === 2 && panel.rows[1].disabled
     }
+    function replacePanelRows() {
+        surface.panelRows = [{action:"back",label:"Back"},{action:"save",label:"Save"}]
+    }
+    function panelSelectionCleared() {
+        return JSON.parse(received.panelJson).rows.every(row => !row.selected)
+    }
     function exercisePanel() {
         const stale = received.revision
         surface.width = 500
@@ -428,8 +434,14 @@ app.processEvents()
 assert window.property("received").toVariant()["panelJson"].find('"selected":true') >= 0
 interface = QAccessible.queryAccessibleInterface(item)
 assert interface.state().selected, "focused NYC-Tron row did not expose selected state"
+window.replacePanelRows()
+app.processEvents()
+assert window.panelSelectionCleared(), "nested NYC-Tron panel inherited a stale focused row"
+item = window.action("panelA11yRow_0")
+item.forceActiveFocus()
+app.processEvents()
 QTest.keyClick(window, Qt.Key_Return)
-assert window.property("panelCommand") == "newTab"
+assert window.property("panelCommand") == "back"
 window.setProperty("panelCommand", "")
 item = window.action("panelA11yClose")
 interface = QAccessible.queryAccessibleInterface(item)
