@@ -149,6 +149,49 @@ TestCase {
         compare(app.callNumber, "5551234567");
     }
 
+    // A name whose longest word is wider than the clamshell column shrinks
+    // until every word fits, so no line breaks inside a word (audit P1).
+    function test_callerNameBreaksOnlyBetweenWords() {
+        Contacts.updateContact(1, {
+            name: "Grace Hopper International"
+        });
+        const app = makeApp();
+        app.width = 412;
+        app.height = 920;
+        Telephony.incomingCall("5551234567");
+        tryVerify(() => app.incomingPage !== null && app.pageStack.currentPage === app.incomingPage);
+        waitIdle(app);
+        const label = findChild(app.incomingPage, "callerLabel");
+        verify(waitForPolish(app.incomingPage.Window.window));
+        verify(label.font.pixelSize < Theme.fontSizeHuge, "the long word shrinks the name");
+        verify(label.font.pixelSize >= Theme.fontSizeExtraLarge);
+        compare(label.wrapMode, Text.WordWrap);
+        verify(label.widestWord * label.font.pixelSize / Theme.fontSizeHuge <= label.width);
+        verify(!label.truncated);
+    }
+
+    // On a landscape tablet the call actions stay one centred group instead
+    // of spreading Message and Decline to the window edges.
+    function test_wideWindowGroupsCallActions() {
+        const app = makeApp();
+        app.width = 1280;
+        app.height = 800;
+        Telephony.incomingCall("5551234567");
+        tryVerify(() => app.incomingPage !== null && app.pageStack.currentPage === app.incomingPage);
+        waitIdle(app);
+        const page = app.incomingPage;
+        const group = findChild(page, "callActions");
+        verify(group.width <= Theme.dp(666) + 0.5, "group width " + group.width);
+        const left = group.mapToItem(page, 0, 0).x;
+        fuzzyCompare(left, (page.width - group.width) / 2, 1);
+        const message = actionRect(page, findChild(page, "messageButton"));
+        const decline = actionRect(page, findChild(page, "declineButton"));
+        verify(decline.x - (message.x + message.width) <= group.width / 2);
+        const answer = findChild(page, "answerButton");
+        verify(answer.width <= group.width + 0.5);
+        compare(answer.implicitHeight, Theme.itemSizeMedium);
+    }
+
     function test_declineHangsUpAndCloses() {
         const app = makeApp();
         Telephony.incomingCall("0871234567");
