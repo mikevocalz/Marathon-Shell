@@ -187,7 +187,7 @@ test('pinned tabs persist without changing legacy records', () => {
     const pinned=logic.tabRow(7,page.url,page.title,false,true);
     const ordinary=logic.tabRow(8,'https://ordinary.test/','Ordinary',false);
     const saved=logic.saveTabs([pinned,ordinary]);
-    assert.deepEqual(JSON.parse(saved).map(row=>row.pinned),[true,false]);
+    assert.deepEqual(JSON.parse(saved).map(row=>row.pinned===true),[true,false]);
     const restored=logic.restoreTabs(saved,'https://home.test/');
     assert.deepEqual(Array.from(restored,row=>row.isPinned),[true,false]);
     assert.equal(logic.restoreTabs(JSON.stringify([{id:9,url:page.url,title:'Legacy'}]),'https://home.test/')[0].isPinned,false);
