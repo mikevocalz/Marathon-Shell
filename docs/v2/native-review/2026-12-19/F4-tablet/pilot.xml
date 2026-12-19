@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="qmltestrunner" timestamp="2026&#x002D;12&#x002D;19T15:04:52" hostname="e2a9ca6b0c26" tests="3" failures="0" errors="0" skipped="0" time="3.821">
+  <properties>
+    <property name="QTestVersion" value="6.12.1"/>
+    <property name="QtVersion" value="6.12.1"/>
+    <property name="QtBuild" value="Qt 6.12.1 (arm64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by GCC 15.2.0)"/>
+  </properties>
+  <testcase name="NativeReviewPilot::initTestCase" classname="qmltestrunner" time="0.000"/>
+  <testcase name="NativeReviewPilot::test_capture" classname="qmltestrunner" time="3.806">
+    <system-out>
+      <![CDATA[qml: NATIVE_CAPTURE {"name":"F4-pilot-main-landscape-1280x800","width":1280,"height":800,"fontFamily":"Sail Sans Pro Light","resolvedFont":{"family":"Source Sans 3","styleName":"Regular","bold":false,"weight":400,"italic":false,"pointSize":24,"pixelSize":32},"fontSizeMedium":32,"pixelRatio":1}]]>
+      <![CDATA[qml: NATIVE_CAPTURE {"name":"F4-pilot-main-portrait-800x1280","width":800,"height":1280,"fontFamily":"Sail Sans Pro Light","resolvedFont":{"family":"Source Sans 3","styleName":"Regular","bold":false,"weight":400,"italic":false,"pointSize":24,"pixelSize":32},"fontSizeMedium":32,"pixelRatio":1}]]>
+      <![CDATA[qml: NATIVE_CAPTURE {"name":"F4-pilot-main-split-640x800","width":640,"height":800,"fontFamily":"Sail Sans Pro Light","resolvedFont":{"family":"Source Sans 3","styleName":"Regular","bold":false,"weight":400,"italic":false,"pointSize":24,"pixelSize":32},"fontSizeMedium":32,"pixelRatio":1}]]>
+      <![CDATA[qml: NATIVE_CAPTURE {"name":"F4-pilot-main-2-landscape-1280x800","width":1280,"height":800,"fontFamily":"Sail Sans Pro Light","resolvedFont":{"family":"Source Sans 3","styleName":"Regular","bold":false,"weight":400,"italic":false,"pointSize":24,"pixelSize":32},"fontSizeMedium":32,"pixelRatio":1}]]>
+      <![CDATA[qml: NATIVE_CAPTURE {"name":"F4-pilot-main-2-portrait-800x1280","width":800,"height":1280,"fontFamily":"Sail Sans Pro Light","resolvedFont":{"family":"Source Sans 3","styleName":"Regular","bold":false,"weight":400,"italic":false,"pointSize":24,"pixelSize":32},"fontSizeMedium":32,"pixelRatio":1}]]>
+      <![CDATA[qml: NATIVE_CAPTURE {"name":"F4-pilot-main-2-split-640x800","width":640,"height":800,"fontFamily":"Sail Sans Pro Light","resolvedFont":{"family":"Source Sans 3","styleName":"Regular","bold":false,"weight":400,"italic":false,"pointSize":24,"pixelSize":32},"fontSizeMedium":32,"pixelRatio":1}]]>
+    </system-out>
+  </testcase>
+  <testcase name="NativeReviewPilot::cleanupTestCase" classname="qmltestrunner" time="0.000"/>
+</testsuite>
