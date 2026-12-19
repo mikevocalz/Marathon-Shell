@@ -441,7 +441,12 @@ function restoreTabs(json, homepage) {
 }
 
 function saveTabs(rows) {
-    return JSON.stringify(rows.map(t => ({ id: t.tabId, url: t.url, title: t.title, pinned: t.isPinned === true })));
+    return JSON.stringify(rows.map(t => {
+        const row = { id: t.tabId, url: t.url, title: t.title };
+        if (t.isPinned === true)
+            row.pinned = true;
+        return row;
+    }));
 }
 
 function nextTabId(rows) {
