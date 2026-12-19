@@ -49,6 +49,65 @@ SCENES = {
     ],
 }
 
+# Form-factor profiles from the Marathon 2 visual audit (section 5). Sizes come
+# from devices/*/device.toml where a device exists. "apps" profiles render every
+# selected app scene at each profile size; "r1-shell" runs the QNX R1 shell's
+# own self-test with --capture. Cells this harness cannot produce are listed
+# with their blocker and written to the manifest as "not captured".
+PROFILES = {
+    "F1": {"name": "Rabbit R1", "runner": "r1-shell",
+           "sizes": [("r1", 480, 640, None, "platforms/rabbit-r1/qnx")],
+           "not_captured": [
+               ("reduced motion", "marathon-screen has no reduced-motion setting to select"),
+               ("two ambiences", "the R1 shell has no ambience support"),
+           ]},
+    "F2": {"name": "Square keyboard phone", "runner": "apps",
+           "sizes": [("q25", 720, 720, 240, "devices/zinwa/q25/device.toml"),
+                     ("cm5", 720, 720, 254, "devices/hackberrypi/cm5/device.toml")],
+           "not_captured": [("shell surfaces", "full-shell capture needs the compositor; only app pages run in qmltestrunner")]},
+    "F3": {"name": "Tall phone", "runner": "apps",
+           "sizes": [("librem5", 720, 1440, 287, "devices/purism/librem5/device.toml"),
+                     ("oneplus6", 1080, 2280, None, "devices/oneplus/enchilada/device.toml")],
+           "not_captured": [("shell surfaces", "full-shell capture needs the compositor; only app pages run in qmltestrunner")]},
+    "F4": {"name": "Tablet", "runner": "apps",
+           "sizes": [("landscape", 1280, 800, None, "--tablet-preview"),
+                     ("portrait", 800, 1280, None, "--tablet-preview"),
+                     ("split", 640, 800, None, "--tablet-preview narrow split window")],
+           "not_captured": [("--tablet-preview shell", "full-shell capture needs the compositor; app pages are rendered at tablet sizes instead")]},
+    "F5": {"name": "Foldable", "runner": "apps",
+           "sizes": [("open", 884, 844, None, "--fold-preview"),
+                     ("split-keyboard", 634, 784, None, "--fold-preview"),
+                     ("clamshell", 412, 920, None, "--fold-preview")],
+           "not_captured": [("postures F4-F8 keys", "posture keys drive the --fold-preview shell, which needs the compositor"),
+                            ("dual screen", "feature/duo-simulator and feature/hinge-layout are not merged into the base")]},
+    "F6": {"name": "Desktop window", "runner": "apps",
+           "sizes": [("desktop", 1024, 768, None, "desktop shell"),
+                     ("resized", 1366, 700, None, "freely resized desktop window")],
+           "not_captured": [("desktop shell chrome", "full-shell capture needs the compositor; only app pages run in qmltestrunner")]},
+}
+# The R1 self-test runs once per state. Keel "huge" text maps to SHURI_LARGE.
+R1_STATES = [("dark", {"SHURI_APPEARANCE": "night"}),
+             ("light", {"SHURI_APPEARANCE": "day"}),
+             ("dark-large", {"SHURI_APPEARANCE": "night", "SHURI_LARGE": "1"})]
+
+
+def size_class(width):
+    """Window size class of the width in scaled units (Qt device scale 1 here)."""
+    if width < 600:
+        return "compact"
+    if width < 840:
+        return "medium"
+    if width < 1200:
+        return "expanded"
+    return "large"
+
+
+def scene_stem(name):
+    """mail-inbox-320x640 -> mail-inbox; the size comes from the profile."""
+    head, _, tail = name.rpartition("-")
+    return head if "x" in tail and tail.replace("x", "").isdigit() else name
+
+
 HELPERS = """
     Text {
         id: captureFontProbe
@@ -75,7 +134,24 @@ HELPERS = """
         compare(captureFontProbe.fontInfo.family, "Source Sans 3");
     }
 
+    // With a profile, each scene is captured at every profile size instead of
+    // its native size, then the app returns to the size the template expects.
+    readonly property var profileSizes: @PROFILE_SIZES@
+    readonly property string profilePrefix: @PROFILE_PREFIX@
+
     function capture(app, name, w, h) {
+        if (profileSizes.length === 0) {
+            captureAt(app, name, w, h);
+            return;
+        }
+        const stem = name.replace(/-[0-9]+x[0-9]+$/, "");
+        for (const size of profileSizes)
+            captureAt(app, profilePrefix + stem + "-" + size.label + "-" + size.width + "x" + size.height,
+                      size.width, size.height);
+        resizeApp(app, w, h);
+    }
+
+    function captureAt(app, name, w, h) {
         resizeApp(app, w, h);
         tryVerify(() => app.pageStack.currentPage !== null && !app.pageStack.busy);
         tryCompare(app.pageStack.currentPage, "status", PageStatus.Active);
@@ -218,6 +294,130 @@ def review_report(path):
     return versions
 
 
+def keel_version():
+    """Pinned Keel version and commit from the package recipe."""
+    values = {}
+    for line in (ROOT / "packaging/packages/keel-silica/APKBUILD").read_text(encoding="utf-8").splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key in {"pkgver", "_commit"}:
+            values[key] = value.strip()
+    return {"version": values.get("pkgver"), "commit": values.get("_commit")}
+
+
+def host_qt_version():
+    for tool, query in (("qtpaths6", ["--qt-query", "QT_VERSION"]), ("qtpaths", ["--qt-query", "QT_VERSION"]),
+                        ("qmake6", ["-query", "QT_VERSION"]), ("qmake", ["-query", "QT_VERSION"])):
+        found = shutil.which(tool)
+        if found:
+            result = subprocess.run([found, *query], capture_output=True, text=True, check=False)
+            if result.returncode == 0 and result.stdout.strip().startswith("6."):
+                return result.stdout.strip()
+    return None
+
+
+def profile_record(profile_id):
+    profile = PROFILES[profile_id]
+    return {
+        "id": profile_id,
+        "name": profile["name"],
+        "runner": profile["runner"],
+        "sizes": [{"label": label, "width": w, "height": h, "scale_dpi": dpi, "source": source,
+                   "qt_scale_factor": 1, "size_class": size_class(w)}
+                  for label, w, h, dpi, source in profile["sizes"]],
+        "not_captured": [{"cell": cell, "blocker": blocker} for cell, blocker in profile["not_captured"]],
+    }
+
+
+def capture_r1(screen, output, manifest):
+    """F1: run the R1 shell self-test once per state with --capture."""
+    _, width, height, _, _ = PROFILES["F1"]["sizes"][0]
+    errors = []
+    for state, extra in R1_STATES:
+        prefix = f"F1-{state}-"
+        for stale in output.glob(f"{prefix}*.png"):
+            stale.unlink()
+        log = output / f"F1-{state}.log"
+        run = {"app": "r1-shell", "state": state, "status": "failed", "log": log.name,
+               "environment": extra, "images": []}
+        manifest["runs"].append(run)
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
+                   QT_SCALE_FACTOR="1", MARATHON_CAPTURE_DIR=str(output),
+                   MARATHON_CAPTURE_PREFIX=prefix, LC_ALL="C.UTF-8", TZ="UTC", **extra)
+        try:
+            with log.open("w", encoding="utf-8") as stream:
+                result = subprocess.run([screen, "--self-test", "--capture"], cwd=output, env=env,
+                                        stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=False)
+            if result.returncode:
+                raise ValueError(f"marathon-screen exited {result.returncode}; see {log}")
+            frames = [json.loads(line.split("NATIVE_CAPTURE ", 1)[1])
+                      for line in log.read_text(encoding="utf-8").splitlines() if "NATIVE_CAPTURE " in line]
+            if not frames:
+                raise ValueError(f"marathon-screen wrote no NATIVE_CAPTURE frames; see {log}")
+            for frame in frames:
+                path = output / frame["file"]
+                if png_dimensions(path) != (width, height):
+                    raise ValueError(f"wrong capture dimensions: {path}")
+                run["images"].append({**frame, "size_class": size_class(width),
+                                      "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+            run["status"] = "captured"
+            print(f"[native-capture] F1 {state}: {len(frames)} PNGs")
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            errors.append(f"F1 {state}: {error}")
+            run["error"] = str(error)
+            print(f"[native-capture] FAIL F1 {state}: {error}", file=sys.stderr)
+    # A state whose every frame matches the dark run byte for byte did not
+    # change the UI. Keep the record, drop the duplicate PNGs, and report the
+    # state as not captured so identical frames never count as coverage.
+    reference = {i["sequence"]: i["sha256"] for r in manifest["runs"]
+                 if r["state"] == "dark" and r["status"] == "captured" for i in r["images"]}
+    for run in manifest["runs"]:
+        if run["state"] == "dark" or run["status"] != "captured" or not reference:
+            continue
+        if all(reference.get(i["sequence"]) == i["sha256"] for i in run["images"]):
+            for image in run["images"]:
+                (output / image["file"]).unlink(missing_ok=True)
+            run["status"] = "identical to dark"
+            manifest["profile"]["not_captured"].append({
+                "cell": run["state"],
+                "blocker": f"every frame with {run['environment']} matches the dark run byte for byte; "
+                           "the R1 shell has no theme or text-size path for it to change"})
+    return errors
+
+
+def manifest_path(output, profile):
+    return output / (f"manifest-{profile}.json" if profile else "manifest.json")
+
+
+def main_r1(args):
+    if args.r1_screen is None or not args.r1_screen.is_file():
+        raise ValueError("set --r1-screen or R1_SCREEN to the host-built marathon-screen")
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "kind": "native-design-review",
+        "source_commit": git_output("rev-parse", "HEAD"),
+        "source_tree": git_output("rev-parse", "HEAD^{tree}"),
+        "source_dirty": bool(git_output("status", "--porcelain")),
+        "repository": str(ROOT),
+        "screen": str(args.r1_screen.resolve()),
+        "qt_version": host_qt_version(),
+        "keel": "not used: the R1 shell does not load Keel",
+        "renderer": "Qt Quick offscreen software, Qt device scale 1",
+        "profile": profile_record("F1"),
+        "data": "Self-test fixtures in an isolated temporary storage directory",
+        "limits": [
+            "Frames are taken where the self-test calls board.checkFrame, so screens it does not visit are absent",
+            "Host renders do not prove touch, wheel, frame pacing or legibility on the 2.88-inch panel",
+            "Fonts come from the host font configuration, not the QNX image's DejaVu Sans",
+        ],
+        "runs": [],
+    }
+    errors = capture_r1(str(args.r1_screen.resolve()), output, manifest)
+    manifest_path(output, "F1").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(f"[native-capture] evidence: {manifest_path(output, 'F1')}")
+    return 1 if errors else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path,
@@ -228,8 +428,14 @@ def main():
                         help="real theme icon directories, separated by the platform path separator")
     parser.add_argument("--app", action="append", choices=SCENES,
                         help="capture only this app; repeat to select several")
+    parser.add_argument("--profile", choices=PROFILES,
+                        help="capture one form-factor profile (F1 is the R1 shell; F2-F6 render app scenes at the profile sizes)")
+    parser.add_argument("--r1-screen", default=os.environ.get("R1_SCREEN"), type=Path,
+                        help="host-built platforms/rabbit-r1/qnx marathon-screen, required for --profile F1")
     args = parser.parse_args()
     try:
+        if args.profile == "F1":
+            return main_r1(args)
         runner = executable(args.runner)
         if args.keel_qml is None:
             raise ValueError("set --keel-qml or KEEL_QML to the real Keel build's qml directory")
@@ -260,13 +466,25 @@ def main():
                 "No shell decorations, system keyboard, modem/provider integration or device GPU evidence",
                 "Repository fonts are isolated and checked; Qt/Keel versions and graphics backends can still change rasterization",
             ],
+            "keel": keel_version(),
             "runs": [],
         }
+        prefix = ""
+        sizes = []
+        if args.profile:
+            manifest["profile"] = profile_record(args.profile)
+            prefix = f"{args.profile}-"
+            sizes = [{"label": label, "width": w, "height": h}
+                     for label, w, h, _, _ in PROFILES[args.profile]["sizes"]]
         errors = []
         for app in apps:
             report = output / f"{app}.xml"
             log = output / f"{app}.log"
             expected = SCENES[app]
+            if args.profile:
+                expected = [(f"{prefix}{scene_stem(name)}-{size['label']}-{size['width']}x{size['height']}",
+                             size["width"], size["height"], description)
+                            for name, _, _, description in SCENES[app] for size in sizes]
             for name, _, _, _ in expected:
                 (output / f"{name}.png").unlink(missing_ok=True)
             report.unlink(missing_ok=True)
@@ -281,6 +499,8 @@ def main():
                     text = text.replace("@HELPERS@", HELPERS)
                     text = text.replace("@REPO@", ROOT.as_uri())
                     text = text.replace("@OUTPUT@", json.dumps(str(output)))
+                    text = text.replace("@PROFILE_SIZES@", json.dumps(sizes))
+                    text = text.replace("@PROFILE_PREFIX@", json.dumps(prefix))
                     harness.write_text(text, encoding="utf-8")
                     command = [runner, "-import", str(keel), "-import", str(ROOT / "marathon-silica"),
                                "-import", str(ROOT / f"apps/{app}/tests/stubs"),
@@ -294,7 +514,8 @@ def main():
                     run["fonts"] = production_font_environment(state, env)
                     with log.open("w", encoding="utf-8") as stream:
                         result = subprocess.run(command, cwd=ROOT, env=env, stdout=stream,
-                                                stderr=subprocess.STDOUT, timeout=60, check=False)
+                                                stderr=subprocess.STDOUT, timeout=240 if sizes else 60,
+                                                check=False)
                     if result.returncode:
                         raise ValueError(f"qmltestrunner exited {result.returncode}; see {log}")
                     run["qt_versions"] = review_report(report)
@@ -303,6 +524,7 @@ def main():
                     if png_dimensions(path) != (width, height):
                         raise ValueError(f"wrong capture dimensions: {path}")
                     run["images"].append({"file": path.name, "width": width, "height": height,
+                                          "size_class": size_class(width), "state": "fixture default",
                                           "description": description,
                                           "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
                 run["theme_evidence"] = [line.split("NATIVE_CAPTURE ", 1)[1]
@@ -316,8 +538,8 @@ def main():
                 print(f"[native-capture] FAIL {app}: {error}", file=sys.stderr)
                 if log.exists():
                     print("\n".join(log.read_text(encoding="utf-8").splitlines()[-35:]), file=sys.stderr)
-            (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        print(f"[native-capture] evidence: {output / 'manifest.json'}")
+            manifest_path(output, args.profile).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        print(f"[native-capture] evidence: {manifest_path(output, args.profile)}")
         return 1 if errors else 0
     except (OSError, ValueError) as error:
         print(f"[native-capture] FAIL: {error}", file=sys.stderr)
