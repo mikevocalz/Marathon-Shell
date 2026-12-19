@@ -13,7 +13,6 @@
 #include "network-client.h"
 #include <QFile>
 #include <QGuiApplication>
-#include <QClipboard>
 #include <QFont>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -188,15 +187,6 @@ public:
     }
     Q_INVOKABLE bool webAddress(const QString &s) const {
         return PageReader::allowed(QUrl(s,QUrl::StrictMode));
-    }
-    Q_INVOKABLE bool copyToClipboard(const QString &s) const {
-        if (!webAddress(s))
-            return false;
-        auto *clipboard = QGuiApplication::clipboard();
-        if (!clipboard)
-            return false;
-        clipboard->setText(s, QClipboard::Clipboard);
-        return true;
     }
     QString browserFixture() const {
 #ifndef Q_OS_QNX

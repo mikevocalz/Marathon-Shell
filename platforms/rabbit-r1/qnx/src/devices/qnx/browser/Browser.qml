@@ -352,8 +352,12 @@ Rectangle {
         return true;
     }
     function copyLink() {
-        if (!canCopyLink || !board.copyToClipboard(location))
+        if (!canCopyLink)
             return false;
+        copyBuffer.text = location;
+        copyBuffer.selectAll();
+        copyBuffer.copy();
+        copyBuffer.clear();
         notice("Link copied.");
         return true;
     }
@@ -470,6 +474,12 @@ Rectangle {
         id: profiles
         active: board.webEngine
         source: active ? "WebProfiles.qml" : ""
+    }
+    // Qt owns the platform clipboard. This has no visual or pointer surface.
+    TextInput {
+        id: copyBuffer
+        visible: false
+        Accessible.ignored: true
     }
     Keys.onEscapePressed: back()
     Keys.onBackPressed: back()

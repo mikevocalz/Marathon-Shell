@@ -17,7 +17,6 @@ def check_webengine_privacy_profiles():
     profiles = (browser_dir / "WebProfiles.qml").read_text()
     owner = (browser_dir / "Browser.qml").read_text()
     sheet = (browser_dir / "BrowserSheet.qml").read_text()
-    platform = (browser_dir.parent / "main.cpp").read_text()
     assert 'profile: privateMode ? privateProfile : normalProfile' in surface
     assert 'storageName = "shuri-r1"' in profiles
     assert 'offTheRecord = false' in profiles
@@ -36,10 +35,9 @@ def check_webengine_privacy_profiles():
     assert 'Clear cookies and cache' in sheet
     assert 'Clear history, cookies and cache' in sheet
     assert 'cookies and site data' not in (owner + sheet).lower()
-    assert 'Q_INVOKABLE bool copyToClipboard' in platform
-    assert 'clipboard->setText(s,QClipboard::Clipboard)' in platform
     assert 'data.push(item("copyLink", "Copy link"))' in sheet
     assert '!tab.privateMode && Session.safe(location)' in owner
+    assert 'copyBuffer.copy()' in owner
 
 
 check_webengine_privacy_profiles()
@@ -93,9 +91,7 @@ QtObject {
     function updateControls(snapshot) { model = snapshot; return true }
     function releaseControls() { controls = null }
     property var requests: []
-    property var copied: []
     function webAddress(url) { requests.push(url); return false }
-    function copyToClipboard(url) { copied.push(url); return true }
 }
 """)
 engine.rootContext().setContextProperty("board", board)
@@ -340,7 +336,7 @@ Window {
         const copy = panel.rows.findIndex(row => row.label === "Copy link")
         if (copy < 0) return "copy link missing"
         board.controls.browserAction("sheetPick:" + copy, board.model.revision)
-        if (board.copied.length !== 1 || board.copied[0] !== "https://copy.test/" || browser.overlay)
+        if (browser.notification !== "Link copied." || browser.overlay)
             return "copy link failed"
         browser.tabAction("private")
         browser.input.forceActiveFocus()
@@ -447,6 +443,7 @@ assert window.restored(), "Escape should restore the draft, caret and selection"
 result = window.exercise()
 if result != "pass":
     raise AssertionError(result)
+assert app.clipboard().text() == "https://copy.test/", "public link did not reach the platform clipboard"
 assert window.openA11yMenu()
 app.processEvents()
 item = window.action("sheetA11yRow_0")
