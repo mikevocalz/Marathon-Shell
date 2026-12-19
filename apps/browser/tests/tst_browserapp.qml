@@ -229,6 +229,22 @@ TestCase {
         compare(app.historyStore.value, "[]");
     }
 
+    function test_pinnedTabPersistsAndPrivateCannotChangeIt() {
+        const app = makeApp();
+        app.navigateTo("https://reading.example/article");
+        verify(app.toggleCurrentTabPinned());
+        verify(app.currentTab.isPinned);
+        compare(JSON.parse(app.tabStore.value)[0].pinned, true);
+        app.setPrivateMode(true);
+        verify(!app.toggleCurrentTabPinned());
+        compare(JSON.parse(app.tabStore.value)[0].pinned, true);
+        app.setPrivateMode(false);
+        verify(app.currentTab.isPinned);
+        app.navigateTo("https://reading.example/callback?code=secret");
+        verify(!app.toggleCurrentTabPinned());
+        verify(app.currentTab.isPinned);
+    }
+
     function test_privateModeKeepsNothing() {
         const app = makeApp();
         app.navigateTo("https://kept.org");

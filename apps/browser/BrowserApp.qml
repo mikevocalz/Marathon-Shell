@@ -198,6 +198,14 @@ ApplicationWindow {
             currentTabIndex = i;
     }
 
+    function toggleCurrentTabPinned() {
+        if (isPrivateMode || !currentTab || !Logic.canPreview(currentTab.url))
+            return false;
+        tabs.setProperty(currentTabIndex, "isPinned", currentTab.isPinned !== true);
+        saveTabs();
+        return true;
+    }
+
     function setPrivateMode(enabled) {
         if (isPrivateMode === enabled)
             return;

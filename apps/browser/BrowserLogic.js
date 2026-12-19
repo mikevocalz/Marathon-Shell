@@ -193,10 +193,12 @@ function tabPanelRows(browser, offset) {
         const url = reopenableUrl(tab, browser.isPrivateMode);
         const host = url ? url.match(/^https?:\/\/[^/?#]+/i)[0] : "";
         const title = host ? String(tab.title || "").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim() : "";
+        const pinned = tab.isPinned === true && !!url;
         const label = browser.isPrivateMode ? qsTr("Private tab %1").arg(i + 1)
             : tab.url === "about:blank" ? qsTr("Start page") : title || host || qsTr("Tab %1").arg(i + 1);
+        const detail = pinned ? (title ? qsTr("Pinned · %1").arg(host) : qsTr("Pinned")) : title ? host : "";
         rows.push({ action: "switch:" + tab.tabId, tabId: tab.tabId, label: label,
-            detail: title ? host : "", selected: i === browser.currentTabIndex,
+            detail: detail, selected: i === browser.currentTabIndex,
             removeLabel: qsTr("Close tab %1").arg(label.slice(0, 96)) });
     }
     if (start + 26 < count)
@@ -412,7 +414,7 @@ function dateGroup(timestamp, now) {
     return "Older";
 }
 
-function tabRow(id, url, title, fresh) {
+function tabRow(id, url, title, fresh, pinned) {
     const loading = fresh && url !== "about:blank";
     return {
         tabId: id,
@@ -425,6 +427,7 @@ function tabRow(id, url, title, fresh) {
         loadProgress: loading ? 5 : 0,
         isCrashed: false,
         isNewTab: fresh,
+        isPinned: pinned === true,
         crashCount: 0,
         lastCrashAt: 0,
         loadError: "",
@@ -434,11 +437,11 @@ function tabRow(id, url, title, fresh) {
 }
 
 function restoreTabs(json, homepage) {
-    return parseList(json).map(t => tabRow(t.id, t.url && t.url !== "about:blank" ? t.url : homepage, t.title, false));
+    return parseList(json).map(t => tabRow(t.id, t.url && t.url !== "about:blank" ? t.url : homepage, t.title, false, t.pinned === true));
 }
 
 function saveTabs(rows) {
-    return JSON.stringify(rows.map(t => ({ id: t.tabId, url: t.url, title: t.title })));
+    return JSON.stringify(rows.map(t => ({ id: t.tabId, url: t.url, title: t.title, pinned: t.isPinned === true })));
 }
 
 function nextTabId(rows) {
