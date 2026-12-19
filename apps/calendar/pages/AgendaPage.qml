@@ -17,8 +17,24 @@ Page {
         objectName: "agendaView"
         anchors.fill: parent
         model: page.shown
-        header: PageHeader {
-            title: qsTr("All events")
+        header: Column {
+            width: view.width
+
+            PageHeader {
+                title: qsTr("All events")
+            }
+            Label {
+                objectName: "calendarLoadNotice"
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                // With no events the placeholder below says it instead.
+                visible: text !== "" && page.shown.length > 0
+                text: page.app.accountNotice
+                wrapMode: Text.Wrap
+                color: Theme.secondaryColor
+                font.pixelSize: Theme.fontSizeSmall
+                bottomPadding: Theme.paddingMedium
+            }
         }
         // Past events stay above; open where today's begin.
         Component.onCompleted: {
@@ -42,9 +58,31 @@ Page {
             }
         }
 
-        ViewPlaceholder {
+        LoadingState {
+            objectName: "agendaLoading"
+            running: page.shown.length === 0 && page.app.syncedState === "loading"
+            text: qsTr("Loading events")
+        }
+
+        PermissionState {
+            objectName: "agendaPermission"
+            enabled: page.shown.length === 0 && page.app.syncedState === "denied"
+            text: qsTr("Calendar can't see your account events")
+            hintText: qsTr("Allow Calendar access in Settings › Apps.")
+            actionText: qsTr("Open Settings")
+            onRequestAccess: page.app.openAccessSettings()
+        }
+
+        ErrorState {
+            objectName: "agendaError"
+            enabled: page.shown.length === 0 && page.app.syncedState === "unavailable"
+            text: qsTr("Couldn't refresh account calendars")
+            onRetry: page.app.refreshSynced()
+        }
+
+        EmptyState {
             objectName: "placeholder"
-            enabled: page.shown.length === 0
+            enabled: page.shown.length === 0 && !page.app.accountsPending
             text: qsTr("No events")
             hintText: qsTr("Pull down to add one")
         }
