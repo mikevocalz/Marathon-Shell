@@ -62,6 +62,11 @@ Page {
             disabled: browser.isPrivateMode || tab === null || Logic.schemeBadge(tab.url) === "none"
         },
         {
+            action: "pin",
+            label: tab !== null && tab.isPinned === true ? qsTr("Unpin tab") : qsTr("Pin tab"),
+            disabled: browser.isPrivateMode || tab === null || !Logic.canPreview(tab.url)
+        },
+        {
             action: "copyLink",
             label: qsTr("Copy link")
         },
@@ -305,6 +310,9 @@ Page {
             break;
         case "bookmark":
             browser.toggleBookmark();
+            break;
+        case "pin":
+            browser.toggleCurrentTabPinned();
             break;
         case "copyLink":
             browser.copyCurrentLink();

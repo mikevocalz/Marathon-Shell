@@ -57,6 +57,8 @@ test('tab panel pages by stable ID and redacts private and sensitive labels', ()
     assert.deepEqual(all.map(row=>row.tabId),tabs.map(t=>t.tabId));
     assert.equal(all.find(row=>row.selected).action,'switch:49');
     assert.equal(all[0].detail,'https://example.org');
+    tabs[0].isPinned=true;
+    assert.equal(logic.tabPanelRows(browser,0).find(row=>row.tabId===21).detail,'Pinned · https://example.org');
     browser.isPrivateMode=true;
     assert.doesNotMatch(JSON.stringify(logic.tabPanelRows(browser,0)),/Marathon|secret|https|undo/);
 });
@@ -179,6 +181,16 @@ test('the local start page needs no loading callback and does not enter history'
     const history = [page];
     assert.equal(logic.addHistory(history, tab.url, tab.title, 100), history);
     assert.equal(logic.tabRow(18, page.url, page.title, true).isLoading, true);
+});
+
+test('pinned tabs persist without changing legacy records', () => {
+    const pinned=logic.tabRow(7,page.url,page.title,false,true);
+    const ordinary=logic.tabRow(8,'https://ordinary.test/','Ordinary',false);
+    const saved=logic.saveTabs([pinned,ordinary]);
+    assert.deepEqual(JSON.parse(saved).map(row=>row.pinned),[true,false]);
+    const restored=logic.restoreTabs(saved,'https://home.test/');
+    assert.deepEqual(Array.from(restored,row=>row.isPinned),[true,false]);
+    assert.equal(logic.restoreTabs(JSON.stringify([{id:9,url:page.url,title:'Legacy'}]),'https://home.test/')[0].isPinned,false);
 });
 
 test('private and sensitive pages stay out of system results and reopen state', () => {

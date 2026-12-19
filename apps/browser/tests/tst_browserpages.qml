@@ -277,6 +277,35 @@ TestCase {
         verify(!surface.panelActive);
     }
 
+    function test_fabricMenuPinsPublicTabThroughTron() {
+        const app = makeApp();
+        const page = app.pageStack.currentPage;
+        const surface = findChild(page, "tronMatches");
+        app.webLayer.searchBridge = {
+            mountSearch: item => item,
+            updateSearch: (item, value) => true
+        };
+        app.navigateTo("https://reading.example/article");
+        page.toggleMenu();
+        tryCompare(surface, "panelActive", true);
+        let index = surface.panelRows.findIndex(row => row.action === "pin");
+        verify(index >= 0);
+        compare(surface.panelRows[index].label, "Pin tab");
+        verify(!surface.panelRows[index].disabled);
+        surface.browserAction("panelPick:" + index, surface.revision);
+        verify(app.currentTab.isPinned);
+        compare(JSON.parse(app.tabStore.value)[0].pinned, true);
+        page.toggleMenu();
+        index = surface.panelRows.findIndex(row => row.action === "pin");
+        compare(surface.panelRows[index].label, "Unpin tab");
+        surface.browserAction("panelPick:" + index, surface.revision);
+        verify(!app.currentTab.isPinned);
+        app.navigateTo("https://reading.example/callback?code=secret");
+        page.toggleMenu();
+        index = surface.panelRows.findIndex(row => row.action === "pin");
+        verify(surface.panelRows[index].disabled);
+    }
+
     function test_fabricLibraryPanelsKeepDataAndActionsInQt() {
         const history = [];
         const bookmarks = [];
