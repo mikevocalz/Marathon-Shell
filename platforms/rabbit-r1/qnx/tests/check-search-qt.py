@@ -145,6 +145,7 @@ Window {
         browser.openPanel("more")
         return !!action("sheetA11yClose") && !!action("sheetA11yRow_0")
     }
+    function firstSheetRowSelected() { return JSON.parse(board.model.sheetJson).rows[0].selected }
     function overlayName() { return browser.overlay }
     function rotate() {
         const before = board.model.revision
@@ -388,7 +389,13 @@ if result != "pass":
     raise AssertionError(result)
 assert window.openA11yMenu()
 app.processEvents()
-press("sheetA11yRow_0", "Start page")
+item = window.action("sheetA11yRow_0")
+interface = QAccessible.queryAccessibleInterface(item)
+assert interface.text(QAccessible.Text.Name) == "Start page"
+item.forceActiveFocus()
+app.processEvents()
+assert window.firstSheetRowSelected()
+QTest.keyClick(window, Qt.Key_Return)
 assert not window.overlayName()
 assert window.openA11yMenu()
 app.processEvents()

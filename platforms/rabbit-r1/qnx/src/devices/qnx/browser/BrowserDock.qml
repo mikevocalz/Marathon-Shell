@@ -175,10 +175,18 @@ Item {
         x: Math.max(0, dock.width - width)
         width: 56
         height: 56
+        activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Close")
         Accessible.onPressAction: if (visible && enabled)
             fabric.browserAction("sheetClose", dock.owner.searchRevision)
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                event.accepted = true;
+                if (!event.isAutoRepeat)
+                    fabric.browserAction("sheetClose", dock.owner.searchRevision);
+            }
+        }
     }
     Repeater {
         model: dock.sheetMode || dock.editActions ? dock.owner.panel.rows : []
@@ -194,10 +202,20 @@ Item {
             width: Math.max(44, dock.width - 32 - (removable ? 48 : 0))
             height: 48
             enabled: !modelData.disabled
+            activeFocusOnTab: enabled
             Accessible.role: Accessible.Button
             Accessible.name: String(modelData.label || "") + (modelData.detail ? ", " + modelData.detail : "")
             Accessible.onPressAction: if (visible && enabled && (dock.sheetMode || dock.editActions))
                 fabric.browserAction("sheetPick:" + index, dock.owner.searchRevision)
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    event.accepted = true;
+                    if (!event.isAutoRepeat)
+                        fabric.browserAction("sheetPick:" + index, dock.owner.searchRevision);
+                }
+            }
+            onActiveFocusChanged: if (activeFocus && (dock.sheetMode || dock.editActions))
+                dock.owner.panel.selected = index
             Item {
                 objectName: "sheetA11yRemove_" + sheetSemantics.index
                 visible: sheetSemantics.removable
@@ -205,10 +223,18 @@ Item {
                 x: sheetSemantics.width
                 width: 48
                 height: 48
+                activeFocusOnTab: true
                 Accessible.role: Accessible.Button
                 Accessible.name: sheetSemantics.modelData.action === "switch" ? qsTr("Close tab %1").arg(sheetSemantics.modelData.label) : qsTr("Remove bookmark %1").arg(sheetSemantics.modelData.label)
                 Accessible.onPressAction: if (visible && enabled && dock.sheetMode)
                     fabric.browserAction("sheetRemove:" + sheetSemantics.index, dock.owner.searchRevision)
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        event.accepted = true;
+                        if (!event.isAutoRepeat)
+                            fabric.browserAction("sheetRemove:" + sheetSemantics.index, dock.owner.searchRevision);
+                    }
+                }
             }
         }
     }
