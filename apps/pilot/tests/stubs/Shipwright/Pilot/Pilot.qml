@@ -11,6 +11,8 @@ QtObject {
     property var confirmations: []
     property var guide: ["hidden"]
     property var openedUrls: []
+    // What Triage answers: an array of items, or {error} when pilotd is away.
+    property var triageAnswer: []
 
     signal turnFinished(string json)
     signal nowChanged(string json)
@@ -28,6 +30,10 @@ QtObject {
         confirmations = [];
         openedUrls = [];
         guide = ["hidden"];
+        triageAnswer = [];
+    }
+    function triage() {
+        return JSON.stringify(triageAnswer);
     }
     function settings() {
         return JSON.stringify({

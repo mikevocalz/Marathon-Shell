@@ -135,7 +135,8 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "removeVoiceModels"]
         fn remove_voice_models(self: &Pilot) -> QString;
-        /// Proactive triage results, JSON array.
+        /// Proactive triage results, JSON array; `{"error": ...}` when
+        /// pilotd cannot be asked.
         #[qinvokable]
         fn triage(self: &Pilot) -> QString;
         /// A push-to-talk turn through pilot-voice; the result (with
@@ -594,8 +595,8 @@ impl qobject::Pilot {
     }
 
     pub fn triage(&self) -> QString {
-        self.with(|c| Ok(c.triage()))
-            .map_or_else(|_| q("[]"), |s| q(&s))
+        self.with(Client::triage)
+            .map_or_else(|e| err_json(&e), |s| q(&s))
     }
 
     pub fn listen(self: Pin<&mut Self>) {

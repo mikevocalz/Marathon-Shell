@@ -153,10 +153,9 @@ impl Client {
     }
 
     /// Triage results for the Events list, newest first; `[]` when this
-    /// pilotd has none.
-    pub fn triage(&self) -> String {
-        self.call::<_, String>("Triage", &(100u32,))
-            .unwrap_or_else(|_| "[]".into())
+    /// pilotd has none, an error when it cannot be asked.
+    pub fn triage(&self) -> Result<String, String> {
+        self.call("Triage", &(100u32,))
     }
 
     /// A camera turn: the question and the prepared photo's bytes.
