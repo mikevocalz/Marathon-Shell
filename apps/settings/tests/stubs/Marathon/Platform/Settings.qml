@@ -17,6 +17,8 @@ QtObject {
     property string ringtone: "/sounds/ring_classic.wav"
     property string notificationSound: "/sounds/chime.wav"
     property string alarmSound: "/sounds/alarm_dawn.wav"
+    // The shell did not answer for the sound files: the lists come back empty.
+    property bool soundsFailed: false
     property real ringtoneVolume: 0.8
     property real notificationVolume: 0.7
     property real alarmVolume: 0.9
@@ -73,8 +75,11 @@ QtObject {
         kdeTheming = true;
         androidTheming = true;
         unthemedApps = [];
+        soundsFailed = false;
     }
     function availableRingtones() {
+        if (soundsFailed)
+            return [];
         return ["/sounds/ring_classic.wav", "/sounds/ring_bright.wav"];
     }
     function availableNotificationSounds() {

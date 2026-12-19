@@ -256,6 +256,21 @@ TestCase {
         verify(child(picker, "sound-Bright").selected);
     }
 
+    function test_soundListFailureIsNotEmpty() {
+        const s = open("sound");
+        Settings.soundsFailed = true;
+        child(s.page, "ringtoneButton").clicked(null);
+        const picker = pushed(s.app, s.page);
+        const error = child(picker, "soundsError");
+        verify(error.enabled);
+        verify(!child(picker, "soundsPlaceholder").enabled);
+        compare(error.text, "Couldn't list sounds");
+        Settings.soundsFailed = false;
+        error.retry();
+        compare(child(picker, "soundList").count, 2);
+        verify(!error.enabled);
+    }
+
     function test_alarmSoundPicker() {
         const s = open("sound");
         child(s.page, "alarmSoundButton").clicked(null);

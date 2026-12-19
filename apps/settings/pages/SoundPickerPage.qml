@@ -21,6 +21,13 @@ Page {
             alarm: qsTr("Alarm sound")
         })[soundType]
 
+    // Read once; Try again reads the list again.
+    property var sounds: load()
+
+    function load() {
+        return soundType === "notification" ? Settings.availableNotificationSounds() : soundType === "alarm" ? Settings.availableAlarmSounds() : Settings.availableRingtones();
+    }
+
     function choose(path) {
         Settings[key] = path;
         Audio.previewSound(path);
@@ -31,7 +38,7 @@ Page {
 
         objectName: "soundList"
         anchors.fill: parent
-        model: page.soundType === "notification" ? Settings.availableNotificationSounds() : page.soundType === "alarm" ? Settings.availableAlarmSounds() : Settings.availableRingtones()
+        model: page.sounds
         header: PageHeader {
             title: page.title
             description: qsTr("Tap a sound to choose and hear it")
@@ -76,8 +83,16 @@ Page {
             }
         }
 
-        ViewPlaceholder {
-            enabled: view.count === 0
+        ErrorState {
+            objectName: "soundsError"
+            enabled: view.count === 0 && Settings.soundsFailed
+            text: qsTr("Couldn't list sounds")
+            onRetry: page.sounds = page.load()
+        }
+
+        EmptyState {
+            objectName: "soundsPlaceholder"
+            enabled: view.count === 0 && !Settings.soundsFailed
             text: qsTr("No sounds installed")
         }
 
