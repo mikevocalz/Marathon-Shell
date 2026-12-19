@@ -268,7 +268,7 @@ ApplicationWindow {
     function clearSiteData() {
         closedUrl = "";
         if (webLayer && webLayer.clearSiteData())
-            Notices.show(qsTr("Cookies and site data cleared"));
+            Notices.show(qsTr("Cookies and cache cleared"));
         else
             Notices.show(qsTr("Couldn't clear cookies. Try again."));
     }

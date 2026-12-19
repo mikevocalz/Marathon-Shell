@@ -204,8 +204,8 @@ function settingsPanelRows(browser, mode) {
         return [
             { action: "settingsBack", label: qsTr("Cancel") },
             { action: "clearHistorySettings", label: qsTr("Clear browsing history") },
-            { action: "clearSitesSettings", label: qsTr("Clear cookies and site data") },
-            { action: "clearAllSettings", label: qsTr("Clear history, cookies and site data") }
+            { action: "clearSitesSettings", label: qsTr("Clear cookies and cache") },
+            { action: "clearAllSettings", label: qsTr("Clear history, cookies and cache") }
         ];
     return [];
 }
