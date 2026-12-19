@@ -472,6 +472,15 @@ TestCase {
         verify(child(s.app.pageStack.currentPage, "noAccessApps").enabled);
     }
 
+    function test_specialAccessLoadFails() {
+        AndroidApps.specialAccessError = "deckardd is not running";
+        const s = open("androidaccess/install_apps");
+        tryVerify(() => String(s.app.pageStack.currentPage).indexOf("AndroidAccessPage") === 0 && !s.app.pageStack.busy);
+        const page = s.app.pageStack.currentPage;
+        tryVerify(() => child(page, "accessAppsError").enabled);
+        verify(!child(page, "noAccessApps").enabled);
+    }
+
     function test_logic() {
         compare(Logic.duration(30), "Less than a minute");
         compare(Logic.duration(600), "10 minutes");

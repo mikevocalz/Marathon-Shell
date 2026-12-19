@@ -12,6 +12,7 @@ Page {
     // The controller keeps the pairing dialog's state, including PIN requests from the device.
     readonly property bool dialogWanted: SettingsController.bluetoothDialogVisible && !SettingsController.bluetoothDialogPairing
     readonly property var available: Bluetooth.devices.filter(d => !d.paired)
+    readonly property bool ready: Bluetooth.available && Bluetooth.enabled
     // The paired device being connected or disconnected, until BlueZ reports the new state.
     property string pendingAddress: ""
     property bool pendingConnect: false
@@ -33,7 +34,7 @@ Page {
 
     // Scans only while the page is in front, like Jolla Settings.
     function updateScan() {
-        const wanted = status === PageStatus.Active && Bluetooth.enabled;
+        const wanted = status === PageStatus.Active && ready;
         if (wanted && !Bluetooth.scanning)
             Bluetooth.startScan();
         else if (!wanted && Bluetooth.scanning)
@@ -116,7 +117,7 @@ Page {
         contentHeight: column.height + Theme.paddingLarge
 
         PullDownMenu {
-            visible: Bluetooth.enabled
+            visible: page.ready
 
             MenuItem {
                 objectName: "scanItem"
@@ -136,6 +137,7 @@ Page {
             TextSwitch {
                 objectName: "bluetoothSwitch"
                 text: qsTr("Bluetooth")
+                visible: Bluetooth.available
                 description: !Bluetooth.enabled ? qsTr("Turn on to pair and connect devices") : Bluetooth.scanning ? qsTr("Scanning…") : qsTr("Visible to paired devices")
                 automaticCheck: false
                 checked: Bluetooth.enabled
@@ -163,11 +165,11 @@ Page {
 
             SectionHeader {
                 text: qsTr("Paired devices")
-                visible: Bluetooth.enabled && Bluetooth.pairedDevices.length > 0
+                visible: page.ready && Bluetooth.pairedDevices.length > 0
             }
             Repeater {
                 objectName: "pairedDevices"
-                model: Bluetooth.enabled ? Bluetooth.pairedDevices : []
+                model: page.ready ? Bluetooth.pairedDevices : []
 
                 DeviceItem {
                     id: paired
@@ -197,11 +199,11 @@ Page {
 
             SectionHeader {
                 text: qsTr("Other devices")
-                visible: Bluetooth.enabled
+                visible: page.ready
             }
             Repeater {
                 objectName: "availableDevices"
-                model: Bluetooth.enabled ? page.available : []
+                model: page.ready ? page.available : []
 
                 DeviceItem {
                     objectName: "device-" + modelData.address
@@ -211,10 +213,19 @@ Page {
             }
             InfoLabel {
                 objectName: "noDevices"
-                visible: Bluetooth.enabled && page.available.length === 0
+                visible: page.ready && page.available.length === 0
                 text: Bluetooth.scanning ? qsTr("Looking for devices…") : qsTr("No devices found")
                 font.pixelSize: Theme.fontSizeLarge
             }
+        }
+
+        // BlueZ is not running or has no adapter: there is nothing to turn on.
+        ErrorState {
+            objectName: "bluetoothUnavailable"
+            enabled: !Bluetooth.available
+            text: qsTr("Bluetooth isn't available")
+            hintText: qsTr("Settings can't reach the Bluetooth service on this device")
+            actionText: ""
         }
 
         VerticalScrollDecorator {}

@@ -312,6 +312,19 @@ TestCase {
         verify(Bluetooth.scanning);
     }
 
+    function test_bluetoothUnavailable() {
+        Bluetooth.available = false;
+        const s = open("bluetooth");
+        verify(child(s.page, "bluetoothUnavailable").enabled);
+        verify(!child(s.page, "bluetoothSwitch").visible);
+        verify(!child(s.page, "noDevices").visible);
+        compare(Bluetooth.calls.length, 0);
+
+        Bluetooth.available = true;
+        tryVerify(() => !child(s.page, "bluetoothUnavailable").enabled);
+        verify(child(s.page, "bluetoothSwitch").visible);
+    }
+
     function test_bluetoothScansWhileOpen() {
         Bluetooth.enabled = true;
         const s = open("bluetooth");

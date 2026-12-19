@@ -11,6 +11,8 @@ QtObject {
     property var access: ({})
     property var permissionApps: ({})
     property var googleServices: ({})
+    // When set, loadSpecialAccess fails with it, as deckardd's error does.
+    property string specialAccessError: ""
 
     signal appLoaded(string pkg, var app)
     signal appChanged(string pkg)
@@ -22,6 +24,7 @@ QtObject {
 
     function reset() {
         available = true;
+        specialAccessError = "";
         runtime = {
             state: "running",
             memoryBytes: 734003200,
@@ -157,7 +160,10 @@ QtObject {
     }
     function loadSpecialAccess(kind) {
         record("loadSpecialAccess", [kind]);
-        specialAccessLoaded(kind, access[kind] || []);
+        if (specialAccessError !== "")
+            failed("", "loadSpecialAccess", specialAccessError);
+        else
+            specialAccessLoaded(kind, access[kind] || []);
     }
     function setSpecialAccess(kind, pkg, granted) {
         record("setSpecialAccess", [kind, pkg, granted]);

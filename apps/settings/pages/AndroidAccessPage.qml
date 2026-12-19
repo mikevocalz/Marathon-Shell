@@ -14,6 +14,8 @@ Page {
     property var apps: []
     readonly property var shown: focusPkg !== "" && apps.some(a => a.pkg === focusPkg) ? apps.filter(a => a.pkg === focusPkg) : apps
     property bool loading: true
+    // deckardd did not answer the last load; cleared by the next answer.
+    property bool failed: false
     readonly property var info: Logic.androidAccessKind(kind)
 
     function load() {
@@ -30,6 +32,7 @@ Page {
             if (kind !== page.kind)
                 return;
             page.apps = apps;
+            page.failed = false;
             page.loading = false;
         }
         function onAppChanged(pkg) {
@@ -38,6 +41,7 @@ Page {
         }
         function onFailed(pkg, action, error) {
             if (action === "loadSpecialAccess") {
+                page.failed = true;
                 page.loading = false;
             } else if (action === "setSpecialAccess" && page.apps.some(a => a.pkg === pkg)) {
                 Notices.show(qsTr("Couldn't change that: %1").arg(error));
@@ -87,9 +91,16 @@ Page {
             running: page.loading
         }
 
-        ViewPlaceholder {
+        ErrorState {
+            objectName: "accessAppsError"
+            enabled: !page.loading && page.failed
+            text: qsTr("Couldn't check which apps ask for this")
+            hintText: qsTr("Go back and try again")
+            actionText: ""
+        }
+        EmptyState {
             objectName: "noAccessApps"
-            enabled: !page.loading && view.count === 0
+            enabled: !page.loading && !page.failed && view.count === 0
             text: qsTr("No apps ask for this")
         }
 
