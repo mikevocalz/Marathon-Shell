@@ -138,13 +138,19 @@ HELPERS = """
     // its native size, then the app returns to the size the template expects.
     readonly property var profileSizes: @PROFILE_SIZES@
     readonly property string profilePrefix: @PROFILE_PREFIX@
+    property var profileStems: ({})
 
     function capture(app, name, w, h) {
         if (profileSizes.length === 0) {
             captureAt(app, name, w, h);
             return;
         }
-        const stem = name.replace(/-[0-9]+x[0-9]+$/, "");
+        let stem = name.replace(/-[0-9]+x[0-9]+$/, "");
+        // Two scenes of one app can share a stem (Pilot before and after a
+        // resize); number the repeat so neither file overwrites the other.
+        profileStems[stem] = (profileStems[stem] || 0) + 1;
+        if (profileStems[stem] > 1)
+            stem += "-" + profileStems[stem];
         for (const size of profileSizes)
             captureAt(app, profilePrefix + stem + "-" + size.label + "-" + size.width + "x" + size.height,
                       size.width, size.height);
@@ -396,8 +402,9 @@ def main_r1(args):
     manifest = {
         "kind": "native-design-review",
         "source_commit": git_output("rev-parse", "HEAD"),
+        "source_parents": (git_output("rev-parse", "HEAD^@") or "").split(),
         "source_tree": git_output("rev-parse", "HEAD^{tree}"),
-        "source_dirty": bool(git_output("status", "--porcelain")),
+        "source_dirty": bool(git_output("status", "--porcelain", "--untracked-files=no")),
         "repository": str(ROOT),
         "screen": str(args.r1_screen.resolve()),
         "qt_version": host_qt_version(),
@@ -450,8 +457,9 @@ def main():
         manifest = {
             "kind": "native-design-review",
             "source_commit": git_output("rev-parse", "HEAD"),
+            "source_parents": (git_output("rev-parse", "HEAD^@") or "").split(),
             "source_tree": git_output("rev-parse", "HEAD^{tree}"),
-            "source_dirty": bool(git_output("status", "--porcelain")),
+            "source_dirty": bool(git_output("status", "--porcelain", "--untracked-files=no")),
             "source_inputs": source_inputs(apps),
             "repository": str(ROOT),
             "runner": runner,
@@ -482,9 +490,15 @@ def main():
             log = output / f"{app}.log"
             expected = SCENES[app]
             if args.profile:
-                expected = [(f"{prefix}{scene_stem(name)}-{size['label']}-{size['width']}x{size['height']}",
-                             size["width"], size["height"], description)
-                            for name, _, _, description in SCENES[app] for size in sizes]
+                expected = []
+                seen = {}
+                for name, _, _, description in SCENES[app]:
+                    stem = scene_stem(name)
+                    seen[stem] = seen.get(stem, 0) + 1
+                    if seen[stem] > 1:
+                        stem = f"{stem}-{seen[stem]}"
+                    expected += [(f"{prefix}{stem}-{size['label']}-{size['width']}x{size['height']}",
+                                  size["width"], size["height"], description) for size in sizes]
             for name, _, _, _ in expected:
                 (output / f"{name}.png").unlink(missing_ok=True)
             report.unlink(missing_ok=True)
