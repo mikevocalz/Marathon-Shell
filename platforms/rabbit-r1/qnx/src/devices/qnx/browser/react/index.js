@@ -188,7 +188,7 @@ function PanelList({title,rows,revision,dispatch}) {
         onLayout={e=>{sizes.current[index]=e.nativeEvent.layout.height;reveal();}}
         style={{flexDirection:'row',alignItems:'center'}}>
         <View style={{flex:1}}>
-          <ListItem supportingText={row.detail||undefined} selected={!!row.selected}
+          <ListItem supportingText={row.detail||undefined} selected={!!row.selected} disabled={!!row.disabled}
             onPress={()=>dispatch(`sheetPick:${index}`)}>{String(row.label||'')}</ListItem>
         </View>
         {row.removable?<IconButton aria-label={String(row.removeLabel||'Remove')} targetSize={44}

@@ -219,6 +219,8 @@ async function main() {
   const sheetKeys = tree.root.findAllByType('Pressable');
   assert.deepEqual(sheetKeys.map(key=>key.props.accessibilityLabel).filter(Boolean),
     ['Close','Start page','Close tab Start page','New tab']);
+  assert.equal(sheetKeys.find(key=>key.props.accessibilityLabel==='Start page').props.accessibilityState.selected,true);
+  assert.equal(sheetKeys.find(key=>key.props.accessibilityLabel==='New tab').props.accessibilityState.selected,false);
   const beforeSheet = emitted.length;
   await act(async()=>sheetKeys.find(key=>key.props.accessibilityLabel==='Start page').props.onPress());
   await act(async()=>sheetKeys.find(key=>key.props.accessibilityLabel==='Close tab Start page').props.onPress());

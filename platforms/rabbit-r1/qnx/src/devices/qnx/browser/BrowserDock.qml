@@ -196,6 +196,7 @@ Item {
             required property int index
             required property var modelData
             readonly property bool removable: modelData.action === "switch" || (dock.owner.overlay === "bookmarks" && modelData.action === "visit")
+            readonly property bool selected: dock.owner.panel.selected >= 0 ? dock.owner.panel.selected === index : modelData.action === "switch" && modelData.n === dock.owner.session.active
             objectName: "sheetA11yRow_" + index
             x: 16
             y: (dock.sheetMode ? 64 : 0) + index * 48
@@ -204,6 +205,7 @@ Item {
             enabled: !modelData.disabled
             activeFocusOnTab: enabled
             Accessible.role: Accessible.Button
+            Accessible.selected: selected
             Accessible.name: String(modelData.label || "") + (modelData.detail ? ", " + modelData.detail : "")
             Accessible.onPressAction: if (visible && enabled && (dock.sheetMode || dock.editActions))
                 fabric.browserAction("sheetPick:" + index, dock.owner.searchRevision)

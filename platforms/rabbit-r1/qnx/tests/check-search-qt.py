@@ -401,6 +401,8 @@ assert interface.text(QAccessible.Text.Name) == "Start page"
 item.forceActiveFocus()
 app.processEvents()
 assert window.firstSheetRowSelected()
+interface = QAccessible.queryAccessibleInterface(item)
+assert interface.state().selected, "focused NYC-Tron row did not expose selected state"
 QTest.keyClick(window, Qt.Key_Return)
 assert not window.overlayName()
 assert window.openA11yMenu()
