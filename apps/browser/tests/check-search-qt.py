@@ -418,10 +418,27 @@ print("PASS Qt start surface, resize, accessible address, keyboard, private tran
 window.openPanel()
 app.processEvents()
 assert window.panelReady()
+item = window.action("panelA11yRow_0")
+assert item and item.width() >= 44 and item.height() >= 44
+interface = QAccessible.queryAccessibleInterface(item)
+assert interface.role() == QAccessible.Role.Button
+assert interface.text(QAccessible.Text.Name) == "New tab"
+interface.actionInterface().doAction(QAccessibleActionInterface.pressAction())
+assert window.property("panelCommand") == "newTab"
+window.setProperty("panelCommand", "")
+item = window.action("panelA11yClose")
+interface = QAccessible.queryAccessibleInterface(item)
+assert interface.text(QAccessible.Text.Name) == "Close"
+interface.actionInterface().doAction(QAccessibleActionInterface.pressAction())
+assert window.property("panelDismissals") == 1
+window.setProperty("panelDismissals", 0)
+window.openPanel()
+app.processEvents()
+assert window.panelReady()
 assert window.exercisePanel()
 app.processEvents()
 assert not window.property("received").toVariant()["panelJson"]
-print("PASS Qt NYC-Tron panel model, disabled action, stale dispatch and dismissal")
+print("PASS Qt NYC-Tron panel model, screen-reader actions, stale dispatch and dismissal")
 window.setProperty("currentTabIndex", 0)
 window.setProperty("isPrivateMode", False)
 window.setProperty("editingAddress", False)

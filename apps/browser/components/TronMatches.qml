@@ -191,6 +191,57 @@ Item {
             root.browserAction("recoverPage", root.revision)
     }
 
+    // The target Qt/React host does not yet expose Fabric accessibility.
+    // Mirror only the mounted NYC-Tron panel semantics: no visuals, pointer
+    // handlers or duplicate business logic live in this native tree.
+    Item {
+        objectName: "panelA11yClose"
+        visible: root.panelActive
+        enabled: visible
+        x: Math.max(0, root.width - width)
+        width: 56
+        height: 56
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Close")
+        Accessible.onPressAction: if (visible && enabled)
+            root.browserAction("panelClose", root.revision)
+    }
+    Repeater {
+        model: root.panelActive ? root.panelRows.slice(0, 32) : []
+        delegate: Item {
+            id: panelSemantics
+
+            required property int index
+            required property var modelData
+            readonly property bool removable: !!modelData.removeLabel
+            objectName: "panelA11yRow_" + index
+            x: 16
+            y: 64 + index * 48
+            width: Math.max(44, root.width - 32 - (removable ? 48 : 0))
+            height: 48
+            enabled: !modelData.disabled
+            activeFocusOnTab: enabled
+            Accessible.role: Accessible.Button
+            Accessible.name: String(modelData.label || "") + (modelData.detail ? ", " + modelData.detail : "")
+            Accessible.onPressAction: if (visible && enabled && root.panelActive)
+                root.browserAction("panelPick:" + index, root.revision)
+            Item {
+                objectName: "panelA11yRemove_" + panelSemantics.index
+                visible: panelSemantics.removable
+                enabled: visible
+                x: panelSemantics.width
+                width: 48
+                height: 48
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: String(panelSemantics.modelData.removeLabel || qsTr("Remove"))
+                Accessible.onPressAction: if (visible && enabled && root.panelActive)
+                    root.browserAction("panelRemove:" + panelSemantics.index, root.revision)
+            }
+        }
+    }
+
     Shortcut {
         sequence: "Ctrl+R"
         enabled: root.visible && root.enabled && root.recovering
