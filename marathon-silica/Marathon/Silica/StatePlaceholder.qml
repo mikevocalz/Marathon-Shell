@@ -15,7 +15,7 @@ S.ViewPlaceholder {
 
     readonly property Item actionButton: action
 
-    _hintLabel.color: S.Theme.secondaryHighlightColor
+    _hintLabel.color: root.palette.secondaryHighlightColor
     _hintLabel.opacity: 1.0
     height: _mainLabel.height + (hintText.length > 0 ? _hintLabel.height : 0) + (action.visible ? S.Theme.paddingLarge + action.height : 0)
 

@@ -360,6 +360,8 @@ Page {
 
         ViewPlaceholder {
             objectName: "placeholder"
+            // Centred in the list, not the window, when the detail pane is open.
+            x: view.originX
             enabled: !page.loading && page.shown === 0
             text: page.query.trim() !== "" && page.count > 0 ? qsTr("No matching messages") : !page.app.serviceAvailable ? qsTr("Mail isn't available") : !page.app.hasAccount ? qsTr("No mail accounts") : page.syncFailed ? qsTr("Couldn't load your mail") : page.app.folderKind === "inbox" ? qsTr("Inbox zero") : page.app.folderKind === "outbox" ? qsTr("Nothing waiting to send") : qsTr("No messages")
             hintText: page.query.trim() !== "" && page.count > 0 ? qsTr("Try a different word") : !page.app.serviceAvailable ? qsTr("Close Mail and open it again. If that doesn't help, restart your phone.") : !page.app.hasAccount ? qsTr("Pull down to add one") : page.syncFailed ? qsTr("Check your connection, then pull down to sync") : page.app.folderKind === "inbox" ? qsTr("All caught up") : ""
