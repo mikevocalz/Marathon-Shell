@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
+import Marathon.Platform 1.0
 import MarathonApp.Camera 1.0
 
 TestCase {
@@ -35,6 +36,7 @@ TestCase {
     }
 
     function init() {
+        Permissions.reset();
         Settings.global.captureMode = "image";
         Settings.global.portraitCaptureButtonLocation = 3;
         Settings.global.landscapeCaptureButtonLocation = 5;
@@ -122,6 +124,31 @@ TestCase {
         tryVerify(() => placeholder.visible && placeholder.opacity > 0);
         verify(placeholder.width > 0 && placeholder.height > 0);
         compare(placeholder.text, "No camera available");
+    }
+
+    // Access turned off closes the camera and says how to turn it back on.
+    function test_deniedCameraShowsPermissionState() {
+        const app = makeApp(windows()[1]);
+        Permissions.permissionDenied("camera", "camera");
+        const denied = findChild(app, "cameraDenied");
+        verify(denied.enabled);
+        verify(!findChild(app, "cameraError").enabled);
+        verify(!findChild(app, "cameraUnavailable").enabled);
+        tryVerify(() => !app.camera.controller.active);
+        compare(denied.text, "Camera can't use the camera");
+        denied.requestAccess();
+        compare(Permissions.requests, ["camera"]);
+    }
+
+    // A camera that fails is not a missing camera.
+    function test_cameraFailureShowsErrorState() {
+        const app = makeApp(windows()[1]);
+        app.camera.controller.errorOccurred("device lost");
+        const error = findChild(app, "cameraError");
+        verify(error.enabled);
+        verify(!findChild(app, "cameraUnavailable").enabled);
+        verify(!findChild(app, "cameraDenied").enabled);
+        compare(error.text, "The camera stopped working");
     }
 
     function test_videoSwitchRecords_data() {

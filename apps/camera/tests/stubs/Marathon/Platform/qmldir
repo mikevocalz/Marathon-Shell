@@ -1,2 +1,3 @@
 module Marathon.Platform
 singleton Lifecycle 1.0 Lifecycle.qml
+singleton Permissions 1.0 Permissions.qml
