@@ -241,6 +241,22 @@ TestCase {
         compare(app.webLayer.clears, 1);
     }
 
+    function test_copyLinkExcludesPrivateAndSensitivePages() {
+        const app = makeApp();
+        app.navigateTo("https://example.org/article?page=2");
+        verify(app.canCopyCurrentLink);
+        Clipboard.text = "";
+        verify(app.copyCurrentLink());
+        compare(Clipboard.text, "https://example.org/article?page=2");
+        app.navigateTo("https://example.org/callback?code=secret");
+        verify(!app.canCopyCurrentLink);
+        verify(!app.copyCurrentLink());
+        compare(Clipboard.text, "https://example.org/article?page=2");
+        app.setPrivateMode(true);
+        verify(!app.canCopyCurrentLink);
+        verify(!app.copyCurrentLink());
+    }
+
     function test_backGoesThroughPagesOverlaysThenHistory() {
         const app = makeApp();
         const main = app.pageStack.currentPage;

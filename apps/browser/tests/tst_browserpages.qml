@@ -379,6 +379,17 @@ TestCase {
         compare(app.pageStack.depth, 1);
     }
 
+    function test_copyLinkOnlyAppearsForPublicSafePages() {
+        const app = makeApp();
+        const page = app.pageStack.currentPage;
+        app.navigateTo("https://example.org/article?page=2");
+        verify(page.menuRows.some(row => row.action === "copyLink"));
+        app.navigateTo("https://example.org/callback?code=secret");
+        verify(!page.menuRows.some(row => row.action === "copyLink"));
+        app.setPrivateMode(true);
+        verify(!page.menuRows.some(row => row.action === "copyLink"));
+    }
+
     function test_menuPanelActions() {
         const app = makeApp();
         const page = app.pageStack.currentPage;

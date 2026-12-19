@@ -62,6 +62,7 @@ ApplicationWindow {
     readonly property string searchEngineName: engineStore.value
     readonly property string searchEngineUrl: engineUrlStore.value
     readonly property string homepageUrl: homepageStore.value
+    readonly property bool canCopyCurrentLink: !isPrivateMode && currentTab !== null && Logic.canPreview(currentTab.url)
     property bool isPrivateMode: false
     property bool editingAddress: false
     property bool updatingTabUrl: false
@@ -271,6 +272,14 @@ ApplicationWindow {
             Notices.show(qsTr("Cookies and cache cleared"));
         else
             Notices.show(qsTr("Couldn't clear cookies. Try again."));
+    }
+
+    function copyCurrentLink() {
+        if (!canCopyCurrentLink)
+            return false;
+        Clipboard.text = currentTab.url;
+        Notices.show(qsTr("Link copied"));
+        return true;
     }
 
     function setSearchEngine(name, url) {
