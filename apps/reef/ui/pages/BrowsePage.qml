@@ -45,14 +45,36 @@ Page {
         }
 
         PullDownMenu {
+            busy: Reef.busy
+            MenuItem {
+                objectName: "refreshBrowse"
+                text: qsTr("Refresh")
+                enabled: !Reef.busy
+                onClicked: Reef.refresh()
+            }
             MenuItem {
                 text: qsTr("Search")
                 onClicked: pageStack.push(Qt.resolvedUrl("SearchPage.qml"))
             }
         }
 
-        ViewPlaceholder {
-            enabled: list.count === 0 && !Reef.busy
+        LoadingState {
+            objectName: "browseLoading"
+            running: Reef.busy && list.count === 0
+            text: qsTr("Loading apps")
+        }
+
+        ErrorState {
+            objectName: "browseError"
+            enabled: list.count === 0 && !Reef.busy && Reef.lastError.length > 0
+            text: qsTr("Couldn't load the apps")
+            hintText: qsTr("Pull down to try again")
+            onRetry: Reef.refresh()
+        }
+
+        EmptyState {
+            objectName: "browseEmpty"
+            enabled: list.count === 0 && !Reef.busy && Reef.lastError.length === 0
             text: qsTr("Nothing here yet")
             hintText: qsTr("Reef's catalogue has no apps here for this phone yet.")
         }
