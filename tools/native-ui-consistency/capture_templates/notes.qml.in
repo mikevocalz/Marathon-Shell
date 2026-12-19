@@ -39,7 +39,10 @@ TestCase {
         capture(app, "notes-task-large-320x640", 320, 640);
         Native.Ambience.applyForwarded("");
         resizeApp(app, 1024, 768);
-        verify(app.workspace.isWide);
+        // Wide at the template's size and Keel's desktop ratio; a profile run
+        // at a denser device ratio can be narrow here and still opens the note.
+        if (profileSizes.length === 0)
+            verify(app.workspace.isWide);
         app.workspace.openNote(41);
         tryVerify(() => app.workspace.currentEditor !== null && app.workspace.currentEditor.status === PageStatus.Active);
         compare(app.workspace.currentEditor.noteId, 41);
