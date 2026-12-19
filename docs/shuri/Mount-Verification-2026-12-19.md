@@ -5,6 +5,8 @@ This record separates the portable bundle checks from the native mount and devic
 ## Revisions exercised
 
 - Marathon v2 PR 31: `a6da5b9e4c8f8e7f46aec29e5c901c5627103fae`
+- Destructive-action confirmation: `9cf28f86237923d579746e899ea81a3806b9730c`
+- Pinned integration workflow: `ea0bc46e93ddbfe6fc116abcf8b28327f15e4c7f`
 - React Native QNX: `4b62fbd5bca323af510760184fcfa87c2d443226`
 - NYC-Tron UI QNX/Qt parity PR 130: `08874605544ab0089c801ad856806cffacb4ecba`
 
@@ -21,6 +23,8 @@ node tron/bundle.cjs "$RNQNX" "$TRON_QNX" "$OUT"
 
 The mounted-component check exercised the real QNX `Sheet` export plus the native List, IconButton and theme provider at four widths in both appearances. Metro selected the Marathon platform, the React Native QNX view primitives and the NYC-Tron QNX component conditions. Hermes produced `MarathonBrowser.hbc` at 1,236,361 bytes, within the browser's 2 MiB limit.
 
+The manual host's Node-version exception is now closed for this layer of verification. [Shuri QNX integration run 50487811669](https://github.com/mikevocalz/Marathon-Shell/actions/runs/50487811669) repeated the frozen installs, component mount, Metro selection and Hermes compilation on Node 26. It passed at the confirmation revision and produced 1,236,375 bytes of bytecode. The workflow pins both dependency commits and explicitly labels the native and device gates it does not cover.
+
 ## Gates still open
 
-The React Native QNX checkout requires Node 26 or newer; this host provided Node 24.24.0, so dependency installation required disabling the package-manager engine check. The host also had no CMake or QNX SDP/toolchain. Therefore this run does not establish that `rnqnx_react_host` compiled, that the Qt plugin mounted the bytecode, or that input, accessibility, rotation, private browsing and adaptive layouts work on a QNX device. Those checks remain mandatory before the native mount or S18 can be marked verified.
+Neither host run had CMake, the QNX SDP nor a physical target. Therefore they do not establish that `rnqnx_react_host` compiled, that the Qt plugin mounted the bytecode, or that input, accessibility, rotation, private browsing and adaptive layouts work on a QNX device. Those checks remain mandatory before the native mount or S18 can be marked verified.
