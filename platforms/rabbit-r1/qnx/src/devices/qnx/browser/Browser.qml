@@ -27,6 +27,7 @@ Rectangle {
     readonly property int current: tab.index
     readonly property var bookmarks: session.bookmarks
     readonly property bool marked: bookmarks.some(b => b.url === location)
+    readonly property bool canCopyLink: !tab.privateMode && Session.safe(location)
     readonly property bool pageMode: !!location || busy || !!message
     readonly property bool showDock: !editing && !overlay
     readonly property bool tronControlsReady: dock.tronReady
@@ -350,6 +351,12 @@ Rectangle {
         notice("Cookies and cache cleared.");
         return true;
     }
+    function copyLink() {
+        if (!canCopyLink || !board.copyToClipboard(location))
+            return false;
+        notice("Link copied.");
+        return true;
+    }
     function openPanel(name) {
         address.focus = false;
         focusIndex = -1;
@@ -401,6 +408,8 @@ Rectangle {
             tabAction(action);
         else if (action === "save")
             toggleSave();
+        else if (action === "copyLink")
+            copyLink();
         else if (action === "address")
             address.forceActiveFocus();
         else

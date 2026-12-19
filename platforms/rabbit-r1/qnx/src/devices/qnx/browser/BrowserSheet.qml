@@ -73,6 +73,8 @@ Rectangle {
                 data.push(item(owner.busy ? "stop" : "reload", owner.busy ? "Stop" : "Reload"), item("tabs", "Tabs"));
                 if (owner.location && !owner.tab.privateMode && Session.safe(owner.location))
                     data.push(item("save", owner.marked ? "Remove bookmark" : "Bookmark this page"));
+                if (owner.canCopyLink)
+                    data.push(item("copyLink", "Copy link"));
                 data.push(item("bookmarks", "Bookmarks"), item("history", "History"));
             }
             if (s.closed)

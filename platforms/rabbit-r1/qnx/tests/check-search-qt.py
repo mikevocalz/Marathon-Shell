@@ -17,6 +17,7 @@ def check_webengine_privacy_profiles():
     profiles = (browser_dir / "WebProfiles.qml").read_text()
     owner = (browser_dir / "Browser.qml").read_text()
     sheet = (browser_dir / "BrowserSheet.qml").read_text()
+    platform = (browser_dir.parent / "main.cpp").read_text()
     assert 'profile: privateMode ? privateProfile : normalProfile' in surface
     assert 'storageName = "shuri-r1"' in profiles
     assert 'offTheRecord = false' in profiles
@@ -35,6 +36,10 @@ def check_webengine_privacy_profiles():
     assert 'Clear cookies and cache' in sheet
     assert 'Clear history, cookies and cache' in sheet
     assert 'cookies and site data' not in (owner + sheet).lower()
+    assert 'Q_INVOKABLE bool copyToClipboard' in platform
+    assert 'clipboard->setText(s,QClipboard::Clipboard)' in platform
+    assert 'data.push(item("copyLink", "Copy link"))' in sheet
+    assert '!tab.privateMode && Session.safe(location)' in owner
 
 
 check_webengine_privacy_profiles()
@@ -88,7 +93,9 @@ QtObject {
     function updateControls(snapshot) { model = snapshot; return true }
     function releaseControls() { controls = null }
     property var requests: []
+    property var copied: []
     function webAddress(url) { requests.push(url); return false }
+    function copyToClipboard(url) { copied.push(url); return true }
 }
 """)
 engine.rootContext().setContextProperty("board", board)
@@ -322,11 +329,28 @@ Window {
         if (browser.overlay) return "sheet close"
         if (document.height !== expectedHeight || !document.enabled || !browser.input.enabled)
             return "failed to restore document after overlay"
+        const publicSession = browser.session
+        const publicTabs = publicSession.tabs.slice()
+        publicTabs[publicSession.active] = Object.assign({}, publicTabs[publicSession.active], {
+            url: "https://copy.test/", title: "Copy", history: ["https://copy.test/"], index: 0
+        })
+        browser.session = Object.assign({}, publicSession, {tabs: publicTabs})
+        browser.openPanel("more")
+        panel = JSON.parse(board.model.sheetJson)
+        const copy = panel.rows.findIndex(row => row.label === "Copy link")
+        if (copy < 0) return "copy link missing"
+        board.controls.browserAction("sheetPick:" + copy, board.model.revision)
+        if (board.copied.length !== 1 || board.copied[0] !== "https://copy.test/" || browser.overlay)
+            return "copy link failed"
         browser.tabAction("private")
         browser.input.forceActiveFocus()
         browser.input.text = "atl"
         if (browser.showMatches || board.model.matchCount) return "private results"
         if (!(browser.input.inputMethodHints & Qt.ImhSensitiveData)) return "private keyboard"
+        browser.back()
+        browser.openPanel("more")
+        if (JSON.parse(board.model.sheetJson).rows.some(row => row.label === "Copy link"))
+            return "private copy link exposed"
         browser.back()
         const old = board.model.revision
         browser.openPanel("tabs")
