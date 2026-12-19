@@ -60,6 +60,8 @@ TestCase {
             }
         ];
         MediaLibrary.deleted = [];
+        Permissions.reset();
+        Navigation.reset();
         const app = createTemporaryObject(appComponent, testCase);
         tryVerify(function () {
             return app.photos.length === photos.length;
@@ -117,6 +119,40 @@ TestCase {
         const list = findChild(app.pageStack.currentPage, "collections");
         compare(list.count, 0);
         verify(findChild(app.pageStack.currentPage, "placeholder").enabled);
+    }
+
+    function test_storageDeniedShowsPermissionNotEmpty() {
+        Permissions.granted = false;
+        MediaLibrary.photos = [];
+        MediaLibrary.videos = [];
+        const app = createTemporaryObject(appComponent, testCase);
+        tryVerify(() => app.pageStack.currentPage !== null);
+        const page = app.pageStack.currentPage;
+        const permission = findChild(page, "storagePermission");
+        verify(permission.enabled);
+        verify(!findChild(page, "placeholder").enabled);
+        compare(permission.text, "Gallery can't see your photos");
+        permission.requestAccess();
+        compare(Navigation.launches[0].route, "appmanager/gallery");
+        Permissions.permissionGranted("gallery", "storage");
+        verify(!permission.enabled);
+        verify(findChild(page, "placeholder").enabled);
+        Permissions.permissionDenied("gallery", "storage");
+        verify(permission.enabled);
+        Permissions.reset();
+    }
+
+    function test_gridShowsLoadingWhileRescanning() {
+        const app = makeApp([]);
+        const page = openGrid(app, "all");
+        const loading = findChild(page, "gridLoading");
+        verify(!loading.running);
+        verify(findChild(page, "gridPlaceholder").enabled);
+        MediaLibrary.isScanning = true;
+        verify(loading.running);
+        verify(!findChild(page, "gridPlaceholder").enabled);
+        MediaLibrary.isScanning = false;
+        verify(findChild(page, "gridPlaceholder").enabled);
     }
 
     function test_scanningShowsBusyNotEmpty() {

@@ -141,8 +141,17 @@ Page {
             }
         }
 
-        ViewPlaceholder {
-            enabled: grid.count === 0
+        LoadingState {
+            id: gridLoading
+
+            objectName: "gridLoading"
+            running: grid.count === 0 && root.store.scanning && !root.searching
+            text: qsTr("Looking for photos")
+        }
+
+        EmptyState {
+            objectName: "gridPlaceholder"
+            enabled: grid.count === 0 && !gridLoading.running
             text: root.searching && root.photos.length > 0 ? qsTr("No matching photos") : root.kind === "videos" ? qsTr("No videos") : qsTr("No photos")
             hintText: root.searching && root.photos.length > 0 ? qsTr("Try a different name, album or date") : ""
         }
