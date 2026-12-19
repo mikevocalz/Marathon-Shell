@@ -15,6 +15,9 @@ ApplicationWindow {
     _defaultLabelFormat: Text.PlainText
 
     readonly property var alarms: Alarms.alarms
+    // The shell has answered for the alarm list, and whether it failed.
+    readonly property bool alarmsLoaded: Alarms.loaded
+    readonly property bool alarmsFailed: Alarms.failed
     property var cities: Logic.parseCities(Settings.get("clock/worldCities", ""), Logic.defaultCities)
     readonly property string localZone: WorldClock.localZone()
     property Stopwatch stopwatch: Stopwatch {

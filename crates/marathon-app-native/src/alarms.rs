@@ -9,7 +9,7 @@ use zbus::OwnedVariant as OwnedValue;
 
 use crate::shell::{answers, relay, Service};
 use crate::variant;
-use marathon_rt::io;
+use marathon_rt::{io, log};
 
 #[cxx_qt::bridge(namespace = "marathon::platform")]
 pub mod qobject {
@@ -28,6 +28,10 @@ pub mod qobject {
         #[qobject]
         #[qproperty(QList_QVariant, alarms, READ, NOTIFY)]
         #[qproperty(QList_QVariant, active_alarms, cxx_name = "activeAlarms", READ, NOTIFY)]
+        /// `GetAlarms` has answered, or failed.
+        #[qproperty(bool, loaded, READ, NOTIFY)]
+        /// The last `GetAlarms` failed: the list is not the shell's.
+        #[qproperty(bool, failed, READ, NOTIFY)]
         type Alarms = super::AlarmsRust;
 
         #[qsignal]
@@ -87,6 +91,8 @@ const ALARM: Service = Service::shell("Alarm");
 pub struct AlarmsRust {
     alarms: QList<QVariant>,
     active_alarms: QList<QVariant>,
+    loaded: bool,
+    failed: bool,
 }
 
 type Qt = cxx_qt::CxxQtThread<Alarms>;
@@ -130,7 +136,7 @@ impl cxx_qt::Initialize for Alarms {
                 ALARM.signals::<()>("ActiveAlarmsChanged").await,
                 answers("PermissionGranted", "alarms").await,
             ) else {
-                return;
+                return log::warn(ALARM.name, "no alarm signals");
             };
             let events = alarms
                 .map(|()| Event::Alarms)
@@ -154,19 +160,34 @@ impl cxx_qt::Initialize for Alarms {
 /// `GetAlarms`, or with `all` false `GetActiveAlarms`.
 async fn read(qt: &Qt, all: bool) {
     let method = if all { "GetAlarms" } else { "GetActiveAlarms" };
-    if let Ok(list) = ALARM.ask::<_, Vec<OwnedValue>>(method, &()).await {
-        qt.queue(move |mut obj| {
-            let list = variant::qlist(&list);
+    match ALARM.ask::<_, Vec<OwnedValue>>(method, &()).await {
+        Ok(list) => {
+            qt.queue(move |mut obj| {
+                let list = variant::qlist(&list);
+                if all {
+                    obj.as_mut().rust_mut().alarms = list;
+                    obj.as_mut().alarms_changed();
+                    show_read(obj, false);
+                } else {
+                    obj.as_mut().rust_mut().active_alarms = list;
+                    obj.active_alarms_changed();
+                }
+            })
+            .ok();
+        }
+        Err(e) => {
+            log::warn(ALARM.name, format_args!("{method}: {e}"));
             if all {
-                obj.as_mut().rust_mut().alarms = list;
-                obj.alarms_changed();
-            } else {
-                obj.as_mut().rust_mut().active_alarms = list;
-                obj.active_alarms_changed();
+                qt.queue(|obj| show_read(obj, true)).ok();
             }
-        })
-        .ok();
+        }
     }
+}
+
+/// `GetAlarms` answered (`failed` false) or did not.
+fn show_read(mut obj: Pin<&mut Alarms>, failed: bool) {
+    set!(obj, failed, failed_changed, failed);
+    set!(obj, loaded, loaded_changed, true);
 }
 
 impl Alarms {
