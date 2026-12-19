@@ -274,10 +274,11 @@ Page {
             browser.switchToTab(Number(action.slice(7)));
             return;
         }
+        if (action.startsWith("reopen:")) {
+            browser.reopenClosed(Number(action.slice(7)));
+            return;
+        }
         switch (action) {
-        case "undo":
-            browser.reopenTab();
-            break;
         case "closeAll":
             browser.closeAllTabs();
             break;

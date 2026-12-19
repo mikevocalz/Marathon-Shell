@@ -44,14 +44,14 @@ test('tab panel pages by stable ID and redacts private and sensitive labels', ()
     tabs[1] = {tabId:22, url:'https://find.test/?q=secret', title:'secret'};
     tabs[2] = {tabId:23, url:'https://user:secret@shop.test/', title:'secret'};
     const browser = {tabs:{count:tabs.length,get:i=>tabs[i]}, currentTabIndex:28,
-        maxTabs:60, isPrivateMode:false, closedUrl:page.url};
+        maxTabs:60, isPrivateMode:false, recentlyClosed:[page]};
     const all = [];
     for (const offset of [0,26,52]) {
         const rows = logic.tabPanelRows(browser,offset);
         assert.ok(rows.length <= 32);
         assert.doesNotMatch(JSON.stringify(rows),/secret|shop\.test|find\.test/);
         assert.ok(rows.find(row => row.action==='newTab').disabled);
-        assert.ok(rows.find(row => row.action==='undo').disabled);
+        assert.ok(rows.find(row => row.action==='reopen:0').disabled);
         all.push(...rows.filter(row=>row.tabId));
     }
     assert.deepEqual(all.map(row=>row.tabId),tabs.map(t=>t.tabId));
@@ -59,6 +59,19 @@ test('tab panel pages by stable ID and redacts private and sensitive labels', ()
     assert.equal(all[0].detail,'https://example.org');
     browser.isPrivateMode=true;
     assert.doesNotMatch(JSON.stringify(logic.tabPanelRows(browser,0)),/Marathon|secret|https|undo/);
+});
+test('recently closed rows are bounded, deduplicated and redact unsafe pages', () => {
+    let rows=[];
+    for (let i=0;i<12;i++) rows=logic.rememberClosed(rows,{...page,url:`https://site${i}.test/`,title:`Site ${i}`},i);
+    assert.equal(rows.length,8);
+    assert.equal(rows[0].url,'https://site11.test/');
+    rows=logic.rememberClosed(rows,{...page,url:'https://site7.test/',title:'Updated'},99);
+    assert.equal(rows.length,8);
+    assert.equal(rows[0].title,'Updated');
+    assert.equal(logic.rememberClosed(rows,{...page,url:'https://secret.test/?token=x'},100).length,8);
+    assert.equal(logic.closedTabs(JSON.stringify([{url:'https://user:pass@secret.test/',title:'secret'},...rows])).length,8);
+    assert.equal(logic.removeClosed(rows,0)[0].url,'https://site11.test/');
+    assert.equal(logic.forgetClosedUrl(rows,'https://site11.test/').some(row=>row.url==='https://site11.test/'),false);
 });
 test('NYC-Tron settings rows keep writes index-based and redact the current page', () => {
     const browser={homepageUrl:'about:blank',searchEngineName:'DuckDuckGo',isPrivateMode:false,
