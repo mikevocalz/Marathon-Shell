@@ -178,6 +178,7 @@ ApplicationWindow {
     function setPrivateMode(enabled) {
         if (isPrivateMode === enabled)
             return;
+        const wasPrivate = isPrivateMode;
         closedUrl = "";
         if (enabled)
             saveTabs();
@@ -186,6 +187,10 @@ ApplicationWindow {
         nextTabId = 1;
         currentTabIndex = 0;
         isPrivateMode = enabled;
+        // Reusing an off-the-record profile across separate private sessions
+        // must not reuse its in-memory cookies or cache.
+        if (webLayer && (enabled || wasPrivate))
+            webLayer.clearPrivateData();
         if (!enabled)
             restoreTabs();
         if (tabs.count === 0)

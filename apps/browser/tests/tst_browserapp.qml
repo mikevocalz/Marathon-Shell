@@ -211,7 +211,9 @@ TestCase {
         const app = makeApp();
         app.navigateTo("https://kept.org");
         app.saveTabs();
+        compare(app.webLayer.privateClears, 0);
         app.setPrivateMode(true);
+        compare(app.webLayer.privateClears, 1);
         compare(app.tabs.count, 1);
         compare(app.currentTab.url, "https://duckduckgo.com");
         app.addToHistory("https://secret.org", "S");
@@ -221,6 +223,7 @@ TestCase {
         app.createNewTab("https://secret.org", false);
         compare(JSON.parse(app.tabStore.value)[0].url, "https://kept.org");
         app.setPrivateMode(false);
+        compare(app.webLayer.privateClears, 2);
         compare(app.tabs.count, 1);
         compare(app.currentTab.url, "https://kept.org");
     }

@@ -14,6 +14,7 @@ Rectangle {
     property var discarded: []
     property bool clearResult: true
     property int clears: 0
+    property int privateClears: 0
 
     signal scrolled(real y)
 
@@ -34,6 +35,10 @@ Rectangle {
     }
     function clearSiteData() {
         clears++;
+        return clearResult;
+    }
+    function clearPrivateData() {
+        privateClears++;
         return clearResult;
     }
 

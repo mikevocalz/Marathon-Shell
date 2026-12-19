@@ -65,7 +65,13 @@ Item {
     }
 
     function clearSiteData() {
-        return BrowserData.clearCookiesAndCache(normalProfile) && BrowserData.clearCookiesAndCache(privateProfile);
+        const normalCleared = BrowserData.clearCookiesAndCache(normalProfile);
+        const privateCleared = clearPrivateData();
+        return normalCleared && privateCleared;
+    }
+
+    function clearPrivateData() {
+        return BrowserData.clearCookiesAndCache(privateProfile);
     }
 
     WebEngineProfile {
