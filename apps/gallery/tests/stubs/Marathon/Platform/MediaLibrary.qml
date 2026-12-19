@@ -4,6 +4,7 @@ import QtQml
 QtObject {
     property var albums: []
     property bool isScanning: false
+    property bool failed: false
     property var photos: []
     property var videos: []
     property var deleted: []

@@ -16,6 +16,8 @@ ApplicationWindow {
     property var videos: []
     readonly property var memories: Model.memoryClusters(photos, videos, new Date())
     readonly property bool scanning: MediaLibrary.isScanning
+    // The library daemon did not answer, which is not "no photos".
+    readonly property bool libraryFailed: MediaLibrary.failed
     // The photo open full screen, shown on the cover.
     property var viewerPhoto: null
     property string route: typeof MARATHON_APP_ROUTE !== "undefined" ? MARATHON_APP_ROUTE : ""

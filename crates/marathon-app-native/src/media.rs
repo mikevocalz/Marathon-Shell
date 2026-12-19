@@ -9,7 +9,7 @@ use zbus::OwnedVariant as OwnedValue;
 
 use crate::shell::{allowed, answers, relay, Service};
 use crate::variant;
-use marathon_rt::io;
+use marathon_rt::{io, log};
 
 #[cxx_qt::bridge(namespace = "marathon::platform")]
 pub mod qobject {
@@ -28,6 +28,8 @@ pub mod qobject {
         #[qproperty(i32, photo_count, cxx_name = "photoCount", READ, NOTIFY = library_changed)]
         #[qproperty(i32, video_count, cxx_name = "videoCount", READ, NOTIFY = library_changed)]
         #[qproperty(i32, scan_progress, cxx_name = "scanProgress", READ, NOTIFY = scan_progress_changed)]
+        /// The daemon did not answer the last read of the library.
+        #[qproperty(bool, failed, READ, NOTIFY)]
         type MediaLibrary = super::MediaLibraryRust;
 
         #[qsignal]
@@ -86,6 +88,7 @@ pub struct MediaLibraryRust {
     photo_count: i32,
     video_count: i32,
     scan_progress: i32,
+    failed: bool,
 }
 
 type Qt = cxx_qt::CxxQtThread<MediaLibrary>;
@@ -154,6 +157,10 @@ fn show_scanning(mut obj: Pin<&mut MediaLibrary>, scanning: bool) {
     }
 }
 
+fn show_failed(mut obj: Pin<&mut MediaLibrary>, failed: bool) {
+    set!(obj, failed, failed_changed, failed);
+}
+
 fn show_progress(mut obj: Pin<&mut MediaLibrary>, progress: i32) {
     if obj.scan_progress != progress {
         obj.as_mut().rust_mut().scan_progress = progress;
@@ -165,8 +172,13 @@ async fn read(qt: &Qt, asked: &mut bool) {
     if !allowed("storage", asked).await.unwrap_or(false) {
         return;
     }
-    let Ok(albums) = MEDIA.ask::<_, Vec<OwnedValue>>("Albums", &()).await else {
-        return;
+    let albums = match MEDIA.ask::<_, Vec<OwnedValue>>("Albums", &()).await {
+        Ok(albums) => albums,
+        Err(e) => {
+            log::warn("MediaLibrary", format_args!("Albums: {e}"));
+            qt.queue(|obj| show_failed(obj, true)).ok();
+            return;
+        }
     };
     let scanning = MEDIA.ask::<_, bool>("IsScanning", &()).await;
     let progress = MEDIA.ask::<_, i32>("ScanProgress", &()).await;
@@ -208,13 +220,29 @@ impl MediaLibrary {
     }
     crate::shell::asks! { MEDIA;
         get_photos(album_id: &QString) -> QList<QVariant> => "GetPhotos";
-        get_all_photos() -> QList<QVariant> => "GetAllPhotos";
-        get_videos() -> QList<QVariant> => "GetVideos";
         generate_thumbnail(file_path: &QString) -> QString => "GenerateThumbnail";
     }
 
     fn refresh(&self) {
         let qt = self.qt_thread();
         io::spawn(async move { read(&qt, &mut false).await });
+    }
+
+    fn get_all_photos(&self) -> QList<QVariant> {
+        self.media("GetAllPhotos")
+    }
+
+    fn get_videos(&self) -> QList<QVariant> {
+        self.media("GetVideos")
+    }
+
+    /// `method`'s list, or none and `failed` when the daemon does not answer.
+    fn media(&self, method: &str) -> QList<QVariant> {
+        let answer = MEDIA.ask_now::<_, Vec<OwnedValue>>(method, &());
+        let failed = answer.is_none();
+        self.qt_thread()
+            .queue(move |obj| show_failed(obj, failed))
+            .ok();
+        answer.map_or_default(|list| variant::qlist(&list))
     }
 }

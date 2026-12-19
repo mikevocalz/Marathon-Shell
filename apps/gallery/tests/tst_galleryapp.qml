@@ -142,6 +142,19 @@ TestCase {
         Permissions.reset();
     }
 
+    function test_libraryFailureIsNotEmpty() {
+        MediaLibrary.failed = true;
+        const app = makeApp([]);
+        const page = app.pageStack.currentPage;
+        const error = findChild(page, "libraryError");
+        verify(error.enabled);
+        verify(!findChild(page, "placeholder").enabled);
+        compare(error.text, "Couldn't read your photos");
+        MediaLibrary.failed = false;
+        verify(!error.enabled);
+        verify(findChild(page, "placeholder").enabled);
+    }
+
     function test_gridShowsLoadingWhileRescanning() {
         const app = makeApp([]);
         const page = openGrid(app, "all");
