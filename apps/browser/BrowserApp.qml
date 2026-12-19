@@ -29,6 +29,10 @@ ApplicationWindow {
         key: "/apps/browser/tabs"
         defaultValue: "[]"
     }
+    property var closedStore: ConfigurationValue {
+        key: "/apps/browser/recentlyClosed"
+        defaultValue: "[]"
+    }
     property var engineStore: ConfigurationValue {
         key: "/apps/browser/searchEngine"
         defaultValue: "DuckDuckGo"
@@ -64,6 +68,7 @@ ApplicationWindow {
     readonly property int maxTabs: parseInt(maxTabsStore.value) > 0 ? parseInt(maxTabsStore.value) : 12
     readonly property var bookmarks: Logic.parseList(bookmarkStore.value)
     readonly property var history: Logic.parseList(historyStore.value)
+    readonly property var recentlyClosed: Logic.closedTabs(closedStore.value)
     readonly property string searchEngineName: engineStore.value
     readonly property string searchEngineUrl: engineUrlStore.value
     readonly property string homepageUrl: homepageStore.value
@@ -100,7 +105,6 @@ ApplicationWindow {
     }
 
     function restoreTabs() {
-        closedUrl = "";
         previews.reset();
         const rows = Logic.restoreTabs(tabStore.value, homepageUrl);
         tabs.clear();
@@ -141,17 +145,26 @@ ApplicationWindow {
         return -1;
     }
 
-    property string closedUrl: ""
+    readonly property string closedUrl: recentlyClosed.length ? recentlyClosed[0].url : ""
+    function reopenClosed(index) {
+        if (isPrivateMode || index < 0 || index >= recentlyClosed.length)
+            return false;
+        const row = recentlyClosed[index];
+        if (createNewTab(row.url, false) < 0)
+            return false;
+        closedStore.value = JSON.stringify(Logic.removeClosed(recentlyClosed, index));
+        return true;
+    }
     function reopenTab() {
-        if (!isPrivateMode && closedUrl && createNewTab(closedUrl, false) >= 0)
-            closedUrl = "";
+        return reopenClosed(0);
     }
 
     function closeTab(tabId) {
         const i = indexOfTab(tabId);
         if (i < 0)
             return;
-        closedUrl = Logic.reopenableUrl(tabs.get(i), isPrivateMode);
+        if (!isPrivateMode)
+            closedStore.value = JSON.stringify(Logic.rememberClosed(recentlyClosed, tabs.get(i), Date.now()));
         if (webLayer)
             webLayer.discard(i);
         previews.discard(tabId);
@@ -166,7 +179,12 @@ ApplicationWindow {
     }
 
     function closeAllTabs() {
-        closedUrl = "";
+        let closed = recentlyClosed;
+        if (!isPrivateMode) {
+            for (let i = tabs.count - 1; i >= 0; --i)
+                closed = Logic.rememberClosed(closed, tabs.get(i), Date.now() + i);
+            closedStore.value = JSON.stringify(closed);
+        }
         for (let i = 0; webLayer && i < tabs.count; i++)
             webLayer.discard(i);
         previews.reset();
@@ -184,7 +202,6 @@ ApplicationWindow {
         if (isPrivateMode === enabled)
             return;
         const wasPrivate = isPrivateMode;
-        closedUrl = "";
         if (enabled)
             saveTabs();
         previews.reset();
@@ -275,18 +292,16 @@ ApplicationWindow {
     }
 
     function removeHistory(url) {
-        if (closedUrl === url)
-            closedUrl = "";
+        closedStore.value = JSON.stringify(Logic.forgetClosedUrl(recentlyClosed, url));
         historyStore.value = JSON.stringify(Logic.removeHistory(history, url));
     }
 
     function clearHistory() {
-        closedUrl = "";
+        closedStore.value = "[]";
         historyStore.value = "[]";
     }
 
     function clearSiteData() {
-        closedUrl = "";
         if (webLayer && webLayer.clearSiteData())
             Notices.show(qsTr("Cookies and cache cleared"));
         else
@@ -346,6 +361,7 @@ ApplicationWindow {
         restoreTabs();
         if (tabs.count === 0)
             createNewTab(undefined, false);
+        closedStore.value = JSON.stringify(recentlyClosed);
         openExternalRoute(route, routeParams);
     }
     Component.onDestruction: saveTabs()

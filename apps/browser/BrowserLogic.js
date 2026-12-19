@@ -2,6 +2,7 @@
 
 const historyLimit = 100;
 const suggestionLimit = 8;
+const closedTabLimit = 8;
 
 const searchEngines = [
     { name: "Google", url: "https://www.google.com/search?q=" },
@@ -147,6 +148,38 @@ function reopenableUrl(tab, privateMode) {
         canPreview(tab.url) && !/[?#]/.test(tab.url) ? tab.url : "";
 }
 
+function closedTabs(value) {
+    const source = Array.isArray(value) ? value : parseList(value);
+    const rows = [];
+    for (const entry of source) {
+        if (!entry || !canPreview(entry.url) || /[?#]/.test(entry.url) || rows.some(row => row.url === entry.url))
+            continue;
+        const title = String(entry.title || "").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, 96);
+        rows.push({ url: entry.url, title: title, timestamp: Number(entry.timestamp) || 0 });
+        if (rows.length === closedTabLimit)
+            break;
+    }
+    return rows;
+}
+
+function rememberClosed(closed, tab, now) {
+    const rows = closedTabs(closed);
+    const url = reopenableUrl(tab, false);
+    if (!url)
+        return rows;
+    const title = String(tab.title || "").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, 96);
+    return [{ url: url, title: title, timestamp: Number(now) || 0 }].concat(rows.filter(row => row.url !== url)).slice(0, closedTabLimit);
+}
+
+function removeClosed(closed, index) {
+    const rows = closedTabs(closed);
+    return index >= 0 && index < rows.length ? rows.filter((_, rowIndex) => rowIndex !== index) : rows;
+}
+
+function forgetClosedUrl(closed, url) {
+    return closedTabs(closed).filter(row => row.url !== url);
+}
+
 // Leave room for paging, undo and bulk actions in the 32-row native bridge.
 // Resolve presses by stable tab ID, never by the current position in the list.
 function tabPanelRows(browser, offset) {
@@ -168,8 +201,17 @@ function tabPanelRows(browser, offset) {
     }
     if (start + 26 < count)
         rows.push({ action: "offset:" + (start + 26), label: qsTr("Next tabs") });
-    if (!browser.isPrivateMode && browser.closedUrl)
-        rows.push({ action: "undo", label: qsTr("Reopen closed tab"), disabled: count >= browser.maxTabs });
+    const closed = browser.isPrivateMode ? [] : closedTabs(browser.recentlyClosed || (browser.closedUrl ? [{ url: browser.closedUrl }] : []));
+    const closedRoom = Math.max(0, 30 - rows.length);
+    for (let i = 0; i < Math.min(closedRoom, closed.length); ++i) {
+        const origin = closed[i].url.match(/^https?:\/\/[^/?#]+/i)[0];
+        rows.push({
+            action: "reopen:" + i,
+            label: qsTr("Reopen %1").arg(closed[i].title || displayHost(closed[i].url)),
+            detail: origin,
+            disabled: count >= browser.maxTabs
+        });
+    }
     rows.push({ action: "newTab", label: qsTr("New tab"), disabled: count >= browser.maxTabs });
     rows.push({ action: "confirmAll", label: qsTr("Close all tabs") });
     return rows;

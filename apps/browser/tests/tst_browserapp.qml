@@ -61,6 +61,7 @@ TestCase {
             bookmarkStore: value(o.bookmarks || "[]"),
             historyStore: value(o.history || "[]"),
             tabStore: value(o.tabs || "[]"),
+            closedStore: value(o.closed || "[]"),
             engineStore: value("DuckDuckGo"),
             engineUrlStore: value("https://duckduckgo.com/?q="),
             homepageStore: value("https://duckduckgo.com"),
@@ -87,7 +88,7 @@ TestCase {
         compare(JSON.parse(app.tabStore.value).length, 1);
     }
 
-    function test_reopenIsPublicTransientAndSingleUse() {
+    function test_recentlyClosedIsPublicBoundedPersistentAndSingleUse() {
         const url = "https://news.example/story";
         const app = makeApp({
             tabs: JSON.stringify([
@@ -101,6 +102,7 @@ TestCase {
         app.closeTab(1);
         compare(app.closedUrl, url);
         verify(!app.tabStore.value.includes(url));
+        compare(app.recentlyClosed[0].title, "Story");
         app.reopenTab();
         compare(app.currentTab.url, url);
         compare(app.closedUrl, "");
@@ -109,6 +111,15 @@ TestCase {
         app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
         app.closeTab(app.currentTab.tabId);
         compare(app.closedUrl, url);
+        app.clearSiteData();
+        compare(app.closedUrl, url);
+        const saved = app.closedStore.value;
+        const restarted = makeApp({
+            closed: saved
+        });
+        compare(restarted.closedUrl, url);
+        verify(restarted.reopenClosed(0));
+        compare(restarted.currentTab.url, url);
         app.clearHistory();
         compare(app.closedUrl, "");
         app.createNewTab(url, false);
@@ -118,6 +129,11 @@ TestCase {
         app.setPrivateMode(true);
         compare(app.closedUrl, "");
         app.createNewTab(url, false);
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        app.closeTab(app.currentTab.tabId);
+        compare(app.closedUrl, "");
+        app.setPrivateMode(false);
+        app.createNewTab("https://example.org/callback?code=secret", false);
         app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
         app.closeTab(app.currentTab.tabId);
         compare(app.closedUrl, "");
@@ -408,6 +424,7 @@ TestCase {
         });
         compare(app.bookmarkStore.key, "/apps/browser/bookmarks");
         compare(app.historyStore.key, "/apps/browser/history");
+        compare(app.closedStore.key, "/apps/browser/recentlyClosed");
         compare(app.homepageStore.key, "/apps/browser/homepage");
     }
 }
