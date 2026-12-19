@@ -10,7 +10,9 @@ Page {
     property var store
     property string initialSection: ""
 
-    readonly property bool isWide: width >= Theme.itemSizeLarge * 9
+    // List and editor side by side from the medium size class (600 units).
+    // The old 990 px rule split a 540-unit phone into two cramped panes.
+    readonly property bool isWide: mediumOrWider
     readonly property NoteEditorPage currentEditor: _editor
     readonly property Page collectionPage: collectionStack.currentPage as Page
     readonly property int currentSection: collectionPage instanceof TasksPage ? 1 : collectionPage instanceof FoldersPage || (collectionPage instanceof NotesPage && (collectionPage as NotesPage).inFolder) ? 2 : 0

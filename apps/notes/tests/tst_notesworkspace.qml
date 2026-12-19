@@ -138,6 +138,29 @@ TestCase {
         compare(app.workspace.currentEditor, null);
     }
 
+    // Two panes start at the medium size class, 600 scaled units, not at a
+    // pixel width that a tall phone in portrait already reaches.
+    function test_twoPanesFromMediumSizeClass_data() {
+        return [
+            {
+                tag: "compact-540u",
+                units: 540,
+                wide: false
+            },
+            {
+                tag: "medium-600u",
+                units: 600,
+                wide: true
+            }
+        ];
+    }
+
+    function test_twoPanesFromMediumSizeClass(data) {
+        const app = makeApp([note(1, "Shopping")], data.units * 2 * Theme.pixelRatio);
+        compare(app.workspace.sizeClass, data.wide ? "medium" : "compact");
+        compare(app.workspace.isWide, data.wide);
+    }
+
     function test_reflowPreservesDraftCursorSelectionAndFocus() {
         const app = makeApp([note(1, "A note with a draft")]);
         app.workspace.openNote(1);
