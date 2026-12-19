@@ -2,7 +2,8 @@ add_library(r1mmkv STATIC
     core/CodedInputData.cpp core/CodedInputDataCrypt.cpp core/CodedOutputData.cpp
     core/InterProcessLock.cpp core/KeyValueHolder.cpp core/MMBuffer.cpp
     core/MMKV.cpp core/MMKVLog.cpp core/MMKV_IO.cpp core/MemoryFile.cpp
-    core/MemoryFile_OSX.cpp core/MiniPBCoder.cpp core/PBUtility.cpp core/ThreadLock.cpp
+    core/MemoryFile_Linux.cpp core/MemoryFile_OSX.cpp core/MiniPBCoder.cpp core/PBUtility.cpp
+    core/ThreadLock.cpp core/crc32/crc32_armv8.cpp
     core/aes/AESCrypt.cpp core/aes/openssl/openssl_aes_core.cpp
     core/aes/openssl/openssl_cfb128.cpp core/aes/openssl/openssl_md5_dgst.cpp
     core/aes/openssl/openssl_md5_one.cpp)
@@ -13,7 +14,10 @@ target_link_libraries(r1mmkv PUBLIC z)
 set_target_properties(r1mmkv PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 add_executable(mmkv-probe probe.cpp)
 target_link_libraries(mmkv-probe PRIVATE r1mmkv)
-if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+# MMKV picks the platform code in its own headers. MemoryFile_Linux.cpp and
+# crc32_armv8.cpp compile to nothing outside Linux. On AArch64 hosts, Linux and
+# Apple alike, openssl_aes.h calls the ARMv8 AES assembly; QNX uses the C path.
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "QNX" AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
     target_sources(r1mmkv PRIVATE core/aes/openssl/openssl_aesv8-armx.S)
 endif()
 add_executable(mmkv-reopen reopen.cpp shell-store.h)
