@@ -1,0 +1,287 @@
+// SPDX-FileCopyrightText: 2026 Patrick Quinn
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! marathon-flash: find a phone in MediaTek download mode, identify it,
+//! read its partition table and partitions. Writing comes later.
+
+#![allow(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command-line tool"
+)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use clap::{Args, Parser, Subcommand};
+use marathon_flash::backup;
+use marathon_flash::device::{self, Protocol};
+use marathon_flash::human_size as size;
+use marathon_flash::mtk::brom::{chip, Brom, Identity};
+use marathon_flash::mtk::loader::Loader;
+use marathon_flash::mtk::xml::{Area, Da};
+use marathon_flash::usb::{self, hex, Phone, UsbPipe};
+use marathon_flash::Table;
+
+#[derive(Parser)]
+#[command(version, about = "Install Marathon on phones over USB")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// List the phones in MediaTek download mode.
+    Detect {
+        /// Wait this many seconds for one to appear.
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    /// Identify the phone's chip, its security settings and IDs.
+    Info(Session),
+    /// Print the phone's partition table, then restart it.
+    Gpt(Agent),
+    /// Read a partition ("preloader": the first boot area; "gpt": the partition table) to a new file, then restart the phone.
+    Read {
+        partition: String,
+        file: PathBuf,
+        #[command(flatten)]
+        agent: Agent,
+    },
+    /// Not implemented yet: writes come with device testing.
+    Write { partition: String, file: PathBuf },
+    /// Print a device's install plan. Running it is not implemented yet.
+    Flash { device: String },
+}
+
+#[derive(Args)]
+struct Session {
+    /// Seconds to wait for the phone in download mode.
+    #[arg(long, default_value_t = 60)]
+    wait: u64,
+    /// Record every byte to and from the phone in FILE (`> hex` sent, `< hex` received).
+    #[arg(long)]
+    trace: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct Agent {
+    #[command(flatten)]
+    session: Session,
+    /// The download agent file, e.g. mtkclient's `Loader/MTK_DA_V6.bin`.
+    #[arg(long, env = "MARATHON_FLASH_DA")]
+    da: PathBuf,
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse().command) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(command: Command) -> Result<ExitCode> {
+    match command {
+        Command::Detect { wait } => detect(wait),
+        Command::Info(session) => {
+            let (_, id) = connect(&session)?;
+            print_identity(&id);
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Gpt(agent) => restart_after(start_agent(&agent)?, |da| {
+            let table = marathon_flash::table(da)?;
+            println!("{:<24} {:>14} {:>12}", "partition", "offset", "size");
+            for p in &table.partitions {
+                println!("{:<24} {:>#14x} {:>12}", p.name, p.offset, size(p.size));
+            }
+            Ok(())
+        }),
+        Command::Read {
+            partition,
+            file,
+            agent,
+        } => restart_after(start_agent(&agent)?, |da| {
+            let table = if partition == "preloader" {
+                Table::default()
+            } else {
+                marathon_flash::table(da)?
+            };
+            let boot = da.storage.area(Area::Boot1).1;
+            let image = backup::plan(&[partition], &table, boot)?.remove(0);
+            let started = Instant::now();
+            let sha256 = backup::read_image(da, &table, &image, &file, &mut |_| {})?;
+            eprintln!(
+                "Read {} in {:.0} s to {}.",
+                size(image.size),
+                started.elapsed().as_secs_f64(),
+                file.display()
+            );
+            println!("{sha256}  {}", file.display());
+            Ok(())
+        }),
+        Command::Write { .. } => {
+            eprintln!(
+                "marathon-flash write is not implemented yet: writes come with device testing."
+            );
+            Ok(ExitCode::from(2))
+        }
+        Command::Flash { device } => {
+            print_plan(&device)?;
+            eprintln!("\nmarathon-flash flash is not implemented yet: this is the plan only, and nothing was written.");
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
+fn detect(wait: u64) -> Result<ExitCode> {
+    let phones = if wait == 0 {
+        usb::phones()?
+    } else {
+        usb::wait_for_phone(Duration::from_secs(wait))?
+            .into_iter()
+            .collect()
+    };
+    if phones.is_empty() {
+        println!("No phone in MediaTek download mode.");
+        return Ok(ExitCode::FAILURE);
+    }
+    for p in &phones {
+        println!(
+            "{:04x}:{:04x} {} on bus {} address {}",
+            usb::MTK_VID,
+            p.product_id,
+            p.mode.name(),
+            p.bus,
+            p.address
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn wait_for(session: &Session) -> Result<Phone> {
+    eprintln!("Waiting for the phone in download mode...");
+    usb::wait_for_phone(Duration::from_secs(session.wait))?
+        .context("no phone came up in MediaTek download mode")
+}
+
+fn connect(session: &Session) -> Result<(Brom<UsbPipe>, Identity)> {
+    let phone = wait_for(session)?;
+    let pipe = UsbPipe::open(&phone, session.trace.as_deref())
+        .context("opening the phone over USB; this user may need a udev rule for 0e8d (docs/install/ZINWA_Q25.md)")?;
+    let mut brom = Brom::handshake(pipe, phone.mode)?;
+    let id = brom.identify()?;
+    eprintln!("Connected to the {}.", phone.mode.name());
+    Ok((brom, id))
+}
+
+fn start_agent(agent: &Agent) -> Result<Da<UsbPipe>> {
+    let loader = load(&agent.da)?;
+    let (brom, id) = connect(&agent.session)?;
+    print_identity(&id);
+    eprintln!("Starting the download agent...");
+    Ok(Da::start(brom, &id, &loader)?)
+}
+
+fn load(path: &Path) -> Result<Loader> {
+    let data = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok(Loader::parse(data)?)
+}
+
+/// WORK, then the phone restarts, also when WORK fails.
+fn restart_after(
+    mut da: Da<UsbPipe>,
+    work: impl FnOnce(&mut Da<UsbPipe>) -> Result<(), marathon_flash::Error>,
+) -> Result<ExitCode> {
+    da.restart_after(work)?;
+    eprintln!("The phone restarts.");
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_identity(id: &Identity) {
+    let name = chip(id.hwcode).map_or("unknown to Marathon Flash", |c| c.description);
+    let t = id.target;
+    println!("chip         {:#06x} ({name})", id.hwcode);
+    println!(
+        "answering    {}",
+        if id.is_brom { "boot ROM" } else { "preloader" }
+    );
+    println!(
+        "versions     hw sub {:#06x}, hw {:#06x}, sw {:#06x}, bl {:#04x}, brom {:#04x}",
+        id.hw_sub_code, id.hwver, id.swver, id.blver, id.bromver
+    );
+    println!(
+        "security     {:#x}: secure boot {}, SLA {}, DAA {}",
+        t.0,
+        on(t.sbc()),
+        on(t.sla()),
+        on(t.daa())
+    );
+    println!(
+        "ME ID        {}",
+        id.meid.as_deref().map_or_else(|| "not given".into(), hex)
+    );
+    println!(
+        "SoC ID       {}",
+        id.socid.as_deref().map_or_else(|| "not given".into(), hex)
+    );
+    if let Ok(manifests) = device::manifests() {
+        for m in manifests
+            .iter()
+            .filter(|m| m.install.hwcode == Some(id.hwcode))
+        {
+            println!("installs as  {} ({})", m.id, m.name);
+        }
+    }
+}
+
+fn print_plan(id: &str) -> Result<()> {
+    let m = device::find(id)?;
+    let i = &m.install;
+    println!("{} ({}, {})", m.name, m.id, m.soc);
+    match i.protocol {
+        Protocol::MtkDa => println!(
+            "MediaTek download mode, chip {:#06x}",
+            i.hwcode.unwrap_or_default()
+        ),
+        Protocol::Fastboot => println!("fastboot, product {}", i.product.as_deref().unwrap_or("?")),
+    }
+    if !i.backup.is_empty() {
+        println!("back up: {}", i.backup.join(", "));
+    }
+    for (n, writes) in i.sessions().iter().enumerate() {
+        if n > 0 {
+            println!(
+                "restart the phone into the same mode ({} s off)",
+                i.session_gap_secs
+            );
+        }
+        println!("session {}:", n + 1);
+        for w in *writes {
+            let splice = if w.splice.is_some() {
+                ", spliced into the phone's own lk"
+            } else {
+                ""
+            };
+            println!("  write {} <- {}{splice}", w.partition, w.file);
+        }
+    }
+    if let Some(slot) = &i.set_active {
+        println!("make slot {slot} active");
+    }
+    Ok(())
+}
+
+fn on(b: bool) -> &'static str {
+    if b {
+        "on"
+    } else {
+        "off"
+    }
+}
