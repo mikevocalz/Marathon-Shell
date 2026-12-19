@@ -80,8 +80,17 @@ Page {
             text: qsTr("Contacts")
         }
 
-        ViewPlaceholder {
-            enabled: view.count === 0 && !root.isNumber
+        PermissionState {
+            objectName: "contactsDenied"
+            enabled: view.count === 0 && !root.isNumber && root.app.contactsDenied
+            text: qsTr("Messages can't see your contacts")
+            hintText: qsTr("You can still type a number. To pick from contacts, allow Contacts access in Settings › Apps.")
+            onRequestAccess: Permissions.requestPermission(root.app.appId, "contacts")
+        }
+
+        EmptyState {
+            objectName: "contactsEmpty"
+            enabled: view.count === 0 && !root.isNumber && !root.app.contactsDenied
             text: root.typed === "" ? qsTr("No contacts") : qsTr("No contacts found")
             hintText: qsTr("Enter a phone number above")
         }
