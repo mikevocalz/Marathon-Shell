@@ -187,11 +187,11 @@ function settingsPanelRows(browser, mode) {
         ];
     }
     if (mode === "settingsHome") {
-        const rows = homepages.map((row, index) => ({
+        const rows = [{ action: "settingsBack", label: qsTr("Back to settings") }].concat(homepages.map((row, index) => ({
             action: "setHome:" + index,
             label: row.url === "about:blank" && browser.webLayer?.searchBridge ? qsTr("Shuri start page") : row.name,
             selected: row.url === browser.homepageUrl
-        }));
+        })));
         const current = browser.currentTab && canPreview(browser.currentTab.url)
             ? String(browser.currentTab.url).match(/^https?:\/\/[^/?#]+/i)[0] : "";
         if (current)
@@ -199,7 +199,7 @@ function settingsPanelRows(browser, mode) {
         return rows;
     }
     if (mode === "settingsSearch")
-        return searchEngines.map((row, index) => ({ action: "setSearch:" + index, label: row.name, selected: row.name === browser.searchEngineName }));
+        return [{ action: "settingsBack", label: qsTr("Back to settings") }].concat(searchEngines.map((row, index) => ({ action: "setSearch:" + index, label: row.name, selected: row.name === browser.searchEngineName })));
     if (mode === "settingsClear")
         return [
             { action: "settingsBack", label: qsTr("Cancel") },

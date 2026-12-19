@@ -339,6 +339,46 @@ TestCase {
         verify(!surface.panelActive);
     }
 
+    function test_fabricSettingsStayInTronAndKeepWritesInQt() {
+        const app = makeApp([], [
+            {
+                url: "https://history.example/",
+                title: "History",
+                timestamp: 1
+            }
+        ]);
+        const page = app.pageStack.currentPage;
+        const surface = findChild(page, "tronMatches");
+        app.webLayer.searchBridge = {
+            mountSearch: item => item,
+            updateSearch: (item, value) => true
+        };
+        page.toggleMenu();
+        tryCompare(surface, "panelActive", true);
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "settings"), surface.revision);
+        compare(page.panelMode, "settings");
+        compare(app.pageStack.depth, 1);
+
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "settingsHome"), surface.revision);
+        compare(page.panelMode, "settingsHome");
+        compare(surface.panelRows[0].action, "settingsBack");
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "setHome:3"), surface.revision);
+        compare(app.homepageUrl, "about:blank");
+        surface.browserAction("panelPick:0", surface.revision);
+        compare(page.panelMode, "settings");
+
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "settingsSearch"), surface.revision);
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "setSearch:0"), surface.revision);
+        compare(app.searchEngineName, "Google");
+        surface.browserAction("panelPick:0", surface.revision);
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "settingsClear"), surface.revision);
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "clearAllSettings"), surface.revision);
+        compare(app.history.length, 0);
+        compare(app.webLayer.clears, 1);
+        compare(page.panelMode, "settings");
+        compare(app.pageStack.depth, 1);
+    }
+
     function test_menuPanelActions() {
         const app = makeApp();
         const page = app.pageStack.currentPage;

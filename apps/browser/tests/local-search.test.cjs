@@ -60,7 +60,7 @@ test('NYC-Tron settings rows keep writes index-based and redact the current page
     assert.equal(homes.at(-1).detail,'https://site.test');
     assert.doesNotMatch(JSON.stringify(homes),/private/);
     assert.deepEqual(Array.from(logic.settingsPanelRows(browser,'settingsSearch'),row=>row.action),
-        ['setSearch:0','setSearch:1','setSearch:2','setSearch:3','setSearch:4']);
+        ['settingsBack','setSearch:0','setSearch:1','setSearch:2','setSearch:3','setSearch:4']);
 });
 test('prefer open pages, deduplicate bookmarks and history, and preserve IDs', () => {
     const rows = logic.suggestions(' MARATHON ', [page], [page], 'Bing', [page]);
