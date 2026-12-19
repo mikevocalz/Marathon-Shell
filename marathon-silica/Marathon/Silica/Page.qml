@@ -5,6 +5,14 @@ import "ViewKeys.js" as ViewKeys
 S.Page {
     id: root
 
+    // The page width in Marathon scaled units (ContentStyle.scaledUnit) and
+    // its window size class: compact < 600, medium < 840, expanded < 1200,
+    // large from 1200. Lay out by class, never by raw pixels or device name.
+    readonly property real widthUnits: width / (2 * S.Theme.pixelRatio)
+    readonly property string sizeClass: widthUnits < 600 ? "compact" : widthUnits < 840 ? "medium" : widthUnits < 1200 ? "expanded" : "large"
+    readonly property bool mediumOrWider: sizeClass !== "compact"
+    readonly property bool expandedOrWider: sizeClass === "expanded" || sizeClass === "large"
+
     function _stack() {
         for (let p = root.parent; p; p = p.parent) {
             if (p.hasOwnProperty("navigateBack") && p.hasOwnProperty("depth"))
