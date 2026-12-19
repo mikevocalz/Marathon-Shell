@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fail when a test exists that no CTest registration runs.
 
-Reads the CMake files reachable from the root CMakeLists.txt through
-add_subdirectory(), ignoring conditions: a suite registered only when its
+Reads the CMake files reachable from the root CMakeLists.txt, and from the
+standalone projects CI builds separately, through add_subdirectory(), ignoring conditions: a suite registered only when its
 dependencies are found still counts. Reports
   * QtTest / QtQuickTest mains not built into an executable add_test() runs
   * tst_*.qml files under no directory a registered runner takes as -input,
@@ -23,6 +23,7 @@ import tomllib
 from pathlib import Path
 
 # golden/: generators' expected output, compared as text, not run.
+STANDALONE_PROJECTS = ["platforms/rabbit-r1/qnx"]
 PRUNE = {"third-party", "thirdparty", "vendor", "target", "node_modules", "golden"}
 QTEST_MAIN = re.compile(r"\b(QTEST_(GUILESS_|APPLESS_)?MAIN|QUICK_TEST_MAIN(_WITH_SETUP)?)\s*\(")
 RUST_TEST = re.compile(r"#\[(\w+::)?test\]")
@@ -171,7 +172,9 @@ def files(root):
         if (d / "CMakeCache.txt").exists():
             continue
         for p in sorted(d.iterdir()):
-            if p.is_dir():
+            # A directory symlink (the R1 tree links ../apps and ../shell)
+            # repeats files already walked at their real path.
+            if p.is_dir() and not p.is_symlink():
                 if not p.name.startswith(".") and p.name not in PRUNE:
                     stack.append(p)
             elif p.is_file():
@@ -204,6 +207,11 @@ def rust_module_tree(package):
 def check(root):
     model = Model()
     model.load(root, {"CMAKE_SOURCE_DIR": str(root), "PROJECT_SOURCE_DIR": str(root)})
+    # Separate CMake projects that CI configures on their own (ci.yml r1-host).
+    for project in STANDALONE_PROJECTS:
+        if (root / project / "CMakeLists.txt").is_file():
+            model.load(root / project, {"CMAKE_SOURCE_DIR": str(root / project),
+                                        "PROJECT_SOURCE_DIR": str(root / project)})
     problems = []
 
     tokens = [a for args, _ in model.tests for a in args]
