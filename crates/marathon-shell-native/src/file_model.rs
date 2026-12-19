@@ -64,6 +64,8 @@ pub mod qobject {
         #[qproperty(QString, search, READ, WRITE, NOTIFY)]
         #[qproperty(bool, recent, READ, WRITE, NOTIFY)]
         #[qproperty(i32, count, READ, NOTIFY)]
+        // Why the folder could not be listed: "denied", "missing", or "".
+        #[qproperty(QString, error, READ, NOTIFY)]
         type FileChooserModel = super::FileChooserModelRust;
 
         #[inherit]
@@ -121,6 +123,7 @@ pub struct FileChooserModelRust {
     search: QString,
     recent: bool,
     count: i32,
+    error: QString,
     entries: Vec<Entry>,
 }
 
@@ -129,6 +132,15 @@ fn strings(list: &QStringList) -> Vec<String> {
         .iter()
         .map(ToString::to_string)
         .collect()
+}
+
+/// The `error` property for a folder that could not be read.
+fn listing_error(kind: std::io::ErrorKind) -> &'static str {
+    match kind {
+        std::io::ErrorKind::PermissionDenied => "denied",
+        std::io::ErrorKind::NotFound => "missing",
+        _ => "",
+    }
 }
 
 fn hidden(path: &Path) -> bool {
@@ -381,11 +393,15 @@ impl FileChooserModel {
         let folder = PathBuf::from(self.folder.to_string());
         let search = self.search.to_string().to_lowercase();
         let show_hidden = self.show_hidden;
+        let mut error = "";
         let mut entries: Vec<Entry> = if self.recent {
             recent(&accepts)
         } else if folder.as_os_str().is_empty() {
             Vec::new()
         } else if !search.is_empty() {
+            if let Err(e) = std::fs::read_dir(&folder) {
+                error = listing_error(e.kind());
+            }
             walkdir::WalkDir::new(&folder)
                 .min_depth(1)
                 .into_iter()
@@ -404,7 +420,14 @@ impl FileChooserModel {
                 .take(MAX_SEARCH)
                 .collect()
         } else {
-            let mut list: Vec<Entry> = std::fs::read_dir(&folder)
+            let dir = match std::fs::read_dir(&folder) {
+                Ok(dir) => Some(dir),
+                Err(e) => {
+                    error = listing_error(e.kind());
+                    None
+                }
+            };
+            let mut list: Vec<Entry> = dir
                 .into_iter()
                 .flatten()
                 .filter_map(Result::ok)
@@ -422,11 +445,17 @@ impl FileChooserModel {
         entries.shrink_to_fit();
         let count = i32::try_from(entries.len()).unwrap_or(i32::MAX);
         let changed = count != self.count;
+        let error = QString::from(error);
+        let error_changed = error != self.error;
         self.as_mut().begin_reset_model();
         let mut rust = self.as_mut().rust_mut();
         rust.entries = entries;
         rust.count = count;
+        rust.error = error;
         self.as_mut().end_reset_model();
+        if error_changed {
+            self.as_mut().error_changed();
+        }
         if changed {
             self.count_changed();
         }

@@ -174,6 +174,16 @@ TestCase {
         verify(!findChild(picker, "filePickerListEmpty").enabled);
     }
 
+    function test_aFolderTheShellMayNotReadSaysItCannotBeOpened() {
+        picker.open(request({}));
+        tapEntry("Locked");
+        const denied = findChild(picker, "filePickerListDenied");
+        tryVerify(() => denied.enabled);
+        compare(denied.text, "This folder can't be opened.");
+        verify(!findChild(picker, "filePickerListEmpty").enabled);
+        verify(!findChild(picker, "filePickerListMissing").enabled);
+    }
+
     function test_choicesComeBack() {
         picker.open(request({
             "folder": "/home/u/Pictures",

@@ -30,9 +30,10 @@ Item {
         const filter = filters[filterIndex];
         return !!filter && filter.globs.length === 0 && filter.mimes.length > 0 && filter.mimes.every(m => m.startsWith("image/"));
     }
-    // The folder on show is gone (removed, or a place not created yet):
-    // its empty listing is not "No files here".
-    readonly property bool folderMissing: !files.recent && files.folder !== "" && !files.exists(files.folder)
+    // The folder on show is gone (removed, or a place not created yet), or
+    // the shell may not read it: its empty listing is not "No files here".
+    readonly property bool folderMissing: files.error === "missing"
+    readonly property bool folderDenied: files.error === "denied"
     readonly property bool canAccept: folderPick || (saving ? name.trim() !== "" : selection.length > 0)
     readonly property real gutter: Silica.Theme.paddingSmall
     // Marathon glass needs a GPU renderer; the software one draws no shaders.
@@ -645,7 +646,7 @@ Item {
 
             Silica.EmptyState {
                 objectName: "filePickerListEmpty"
-                enabled: files.count === 0 && !picker.folderMissing
+                enabled: files.count === 0 && !picker.folderMissing && !picker.folderDenied
                 text: searchField.text !== "" ? qsTr("Nothing found") : qsTr("No files here")
             }
 
@@ -653,6 +654,13 @@ Item {
                 objectName: "filePickerListMissing"
                 enabled: files.count === 0 && picker.folderMissing
                 text: qsTr("This folder isn't available.")
+                actionText: ""
+            }
+
+            Silica.ErrorState {
+                objectName: "filePickerListDenied"
+                enabled: files.count === 0 && picker.folderDenied
+                text: qsTr("This folder can't be opened.")
                 actionText: ""
             }
         }
@@ -675,7 +683,7 @@ Item {
 
             Silica.EmptyState {
                 objectName: "filePickerGridEmpty"
-                enabled: files.count === 0 && !picker.folderMissing
+                enabled: files.count === 0 && !picker.folderMissing && !picker.folderDenied
                 text: searchField.text !== "" ? qsTr("Nothing found") : qsTr("No pictures here")
             }
 
@@ -683,6 +691,13 @@ Item {
                 objectName: "filePickerGridMissing"
                 enabled: files.count === 0 && picker.folderMissing
                 text: qsTr("This folder isn't available.")
+                actionText: ""
+            }
+
+            Silica.ErrorState {
+                objectName: "filePickerGridDenied"
+                enabled: files.count === 0 && picker.folderDenied
+                text: qsTr("This folder can't be opened.")
                 actionText: ""
             }
         }
