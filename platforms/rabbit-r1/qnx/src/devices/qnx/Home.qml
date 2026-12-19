@@ -1902,6 +1902,9 @@ Window {
                         text: root.clockSet ? Qt.formatDate(root.now, "dddd, MMMM d") : qsTr("Quick settings")
                         color: R1Theme.colors.textPrimary
                         font.pixelSize: R1Theme.typography.sizeTitle3
+                        // Long dates shrink to body size before they elide.
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: R1Theme.typography.sizeBody
                         Accessible.role: Accessible.Heading
                     }
                     Row {
