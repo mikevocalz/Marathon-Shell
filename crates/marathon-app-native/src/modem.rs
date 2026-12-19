@@ -31,6 +31,8 @@ pub mod qobject {
         #[qproperty(bool, data_roaming_allowed, cxx_name = "dataRoamingAllowed", READ, NOTIFY = state_changed)]
         #[qproperty(QList_QVariant, supported_modes, cxx_name = "supportedModes", READ, NOTIFY = state_changed)]
         #[qproperty(u32, mode_mask, cxx_name = "allowedModes", READ, NOTIFY = state_changed)]
+        // The shell reaches ModemManager, with or without a modem.
+        #[qproperty(bool, service_available, cxx_name = "serviceAvailable", READ, NOTIFY = state_changed)]
         type Modem = super::ModemRust;
 
         #[qsignal]
@@ -75,10 +77,14 @@ pub struct ModemRust {
     data_roaming_allowed: bool,
     supported_modes: QList<QVariant>,
     mode_mask: u32,
+    service_available: bool,
 }
 
 impl cxx_qt::Initialize for Modem {
-    fn initialize(self: Pin<&mut Self>) {
+    fn initialize(mut self: Pin<&mut Self>) {
+        // True until the shell says otherwise, so the page does not open on
+        // an error.
+        self.as_mut().rust_mut().service_available = true;
         mirror(self.qt_thread(), MODEM, "network", |mut obj, update| {
             let Update::State(s) = update else { return };
             let mut m = obj.as_mut().rust_mut();
@@ -94,6 +100,7 @@ impl cxx_qt::Initialize for Modem {
             m.data_roaming_allowed = get(&s, "dataRoamingAllowed");
             m.supported_modes = get(&s, "supportedModes");
             m.mode_mask = get(&s, "allowedModes");
+            m.service_available = get(&s, "serviceAvailable");
             obj.state_changed();
         });
     }

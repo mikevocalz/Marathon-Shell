@@ -238,6 +238,7 @@ impl cxx_qt::Initialize for Modem {
         rust.actor = Some(tx);
         rust.call_state = QString::from("idle");
         let push = |obj: Pin<&mut Self>| ipc::signal("Modem", "StateChanged", (state(&obj),));
+        self.as_mut().on_available_changed(push).release();
         self.as_mut().on_modem_available_changed(push).release();
         self.as_mut().on_modem_enabled_changed(push).release();
         self.as_mut().on_sim_present_changed(push).release();
@@ -639,6 +640,7 @@ fn state(modem: &Modem) -> State {
         .map(OwnedValue::from);
     State::from([
         ("available".to_owned(), value(modem.modem_available)),
+        ("serviceAvailable".to_owned(), value(modem.available)),
         ("enabled".to_owned(), value(modem.modem_enabled)),
         ("simPresent".to_owned(), value(modem.sim_present)),
         ("registered".to_owned(), value(modem.registered)),

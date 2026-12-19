@@ -90,6 +90,7 @@ Page {
             }
             TextSwitch {
                 objectName: "wifiSwitch"
+                visible: Network.serviceAvailable
                 text: qsTr("Wi-Fi")
                 description: Network.wifiEnabled ? qsTr("Connect to wireless networks") : qsTr("Turn on to see networks")
                 automaticCheck: false
@@ -266,7 +267,7 @@ Page {
             InfoLabel {
                 objectName: "noAdapter"
                 topPadding: Theme.paddingLarge * 2
-                visible: !Network.wifiAvailable
+                visible: Network.serviceAvailable && !Network.wifiAvailable
                 text: qsTr("No Wi-Fi adapter found")
                 font.pixelSize: Theme.fontSizeLarge
             }
@@ -286,6 +287,15 @@ Page {
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryHighlightColor
             }
+        }
+
+        // The shell never reached NetworkManager; retrying here cannot start it.
+        ErrorState {
+            objectName: "wifiServiceError"
+            enabled: !Network.serviceAvailable
+            actionText: ""
+            text: qsTr("Wi-Fi settings aren't available")
+            hintText: qsTr("Settings can't reach the network service on this device")
         }
 
         VerticalScrollDecorator {}
