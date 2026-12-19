@@ -77,7 +77,7 @@ TestCase {
     }
 
     function test_openOnlyWebAddresses() {
-        for (const url of ["javascript:alert(1)", "file:///etc/passwd", "example.com"]) {
+        for (const url of ["javascript:alert(1)", "file:///etc/passwd", "example.com", "https://user:secret@example.com/", "https://example.com\\@other.test/", "https://example.com/\u202Eprivate"]) {
             const call = KeelActions.invoke("browser.open", {
                 url: url
             });
@@ -119,6 +119,20 @@ TestCase {
     function test_tabsListNotInPrivateBrowsing() {
         app.setPrivateMode(true);
         compare(KeelActions.invoke("tabs.list", {}).errorCode, "NotAvailable");
+    }
+
+    function test_libraryWithheldInPrivateBrowsing() {
+        app.setPrivateMode(true);
+        for (const name of ["bookmarks.find", "history.search"])
+            compare(KeelActions.invoke(name, {
+                query: "ferry"
+            }).errorCode, "NotAvailable");
+    }
+
+    function test_contextExcludesSensitiveDestinations() {
+        app.navigateTo("https://example.org/callback?code=secret");
+        compare(JSON.stringify(KeelActions.context()), "{}");
+        compare(KeelActions.invoke("tabs.list", {}).result.result.length, 0);
     }
 
     function test_bookmarksFind() {

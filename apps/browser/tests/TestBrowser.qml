@@ -14,6 +14,9 @@ BrowserApp {
     tabStore: QtObject {
         property var value: "[]"
     }
+    closedStore: QtObject {
+        property var value: "[]"
+    }
     engineStore: QtObject {
         property var value: "DuckDuckGo"
     }

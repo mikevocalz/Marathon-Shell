@@ -76,7 +76,7 @@ Page {
                         MenuItem {
                             required property var modelData
 
-                            text: modelData.name
+                            text: modelData.url === "about:blank" && root.browser.webLayer?.searchBridge ? qsTr("Shuri start page") : modelData.name
                             onClicked: root.browser.setHomepage(modelData.url)
                         }
                     }
