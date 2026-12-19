@@ -231,6 +231,7 @@ Item {
             enabled: !modelData.disabled
             activeFocusOnTab: enabled
             Accessible.role: Accessible.Button
+            Accessible.selected: !!modelData.selected || index === root.panelFocus
             Accessible.name: String(modelData.label || "") + (modelData.detail ? ", " + modelData.detail : "")
             Accessible.onPressAction: if (visible && enabled && root.panelActive)
                 root.browserAction("panelPick:" + index, root.revision)

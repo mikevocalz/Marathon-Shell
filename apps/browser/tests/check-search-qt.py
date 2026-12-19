@@ -426,6 +426,8 @@ assert interface.text(QAccessible.Text.Name) == "New tab"
 item.forceActiveFocus()
 app.processEvents()
 assert window.property("received").toVariant()["panelJson"].find('"selected":true') >= 0
+interface = QAccessible.queryAccessibleInterface(item)
+assert interface.state().selected, "focused NYC-Tron row did not expose selected state"
 QTest.keyClick(window, Qt.Key_Return)
 assert window.property("panelCommand") == "newTab"
 window.setProperty("panelCommand", "")
