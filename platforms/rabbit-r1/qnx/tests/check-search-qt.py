@@ -14,16 +14,22 @@ engine = QQmlEngine()
 def check_webengine_privacy_profiles():
     browser_dir = Path(__file__).resolve().parents[1] / "src/devices/qnx/browser"
     surface = (browser_dir / "WebEngineSurface.qml").read_text()
+    profiles = (browser_dir / "WebProfiles.qml").read_text()
     owner = (browser_dir / "Browser.qml").read_text()
     assert 'profile: privateMode ? privateProfile : normalProfile' in surface
-    assert 'storageName = "shuri-r1"' in surface
-    assert 'offTheRecord = false' in surface
-    assert 'persistentCookiesPolicy = WebEngineProfile.AllowPersistentCookies' in surface
-    assert 'offTheRecord = true' in surface
-    assert 'httpCacheType = WebEngineProfile.MemoryHttpCache' in surface
-    assert 'persistentCookiesPolicy = WebEngineProfile.NoPersistentCookies' in surface
+    assert 'storageName = "shuri-r1"' in profiles
+    assert 'offTheRecord = false' in profiles
+    assert 'persistentCookiesPolicy = WebEngineProfile.AllowPersistentCookies' in profiles
+    assert 'offTheRecord = true' in profiles
+    assert 'httpCacheType = WebEngineProfile.MemoryHttpCache' in profiles
+    assert 'persistentCookiesPolicy = WebEngineProfile.NoPersistentCookies' in profiles
+    assert profiles.count('deleteAllCookies()') == 2
+    assert profiles.count('clearHttpCache()') == 2
     assert 'page.setSource(Qt.resolvedUrl(board.webEngine ? "WebEngineSurface.qml"' in owner
     assert 'privateMode: tab.privateMode' in owner
+    assert 'normalProfile: profiles.item.normalProfile' in owner
+    assert 'privateProfile: profiles.item.privateProfile' in owner
+    assert 'profiles.item.clearSiteData()' in owner
 
 
 check_webengine_privacy_profiles()

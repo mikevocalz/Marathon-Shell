@@ -20,6 +20,9 @@ Rectangle {
             shortcuts: "Shortcuts",
             edit: editingIndex < 0 ? "New shortcut" : "Edit shortcut",
             clear: "Clear browsing history?",
+            privacy: "Privacy",
+            clearSite: "Clear cookies and site data?",
+            clearAll: "Clear all browsing data?",
             remove: "Remove shortcut?"
         })
     readonly property var rows: {
@@ -59,7 +62,7 @@ Rectangle {
             if (s.tabs.length < Session.maxTabs())
                 data.push(item("new", "New tab"));
         } else if (mode === "more") {
-            data.push(item("home", "Start page"), item("shortcuts", "Edit shortcuts"));
+            data.push(item("home", "Start page"), item("shortcuts", "Edit shortcuts"), item("privacy", "Privacy"));
             if (s.tabs.length < Session.maxTabs())
                 data.push(item("private", "New private tab"));
             if (owner.pageMode) {
@@ -86,8 +89,13 @@ Rectangle {
                 data.push(item("edit", s.shortcuts[i].title, i, Session.origin(s.shortcuts[i].url)));
             if (s.shortcuts.length < Session.maxShortcuts())
                 data.push(item("add", "Add shortcut"));
-        } else if (mode === "clear" || mode === "remove") {
-            data.push(item("cancel", "Cancel"), item("confirm", mode === "clear" ? "Clear history" : "Remove shortcut"));
+        } else if (mode === "privacy") {
+            data.push(item("clear", "Clear browsing history"));
+            if (owner.webEngineAvailable)
+                data.push(item("clearSite", "Clear cookies and site data"), item("clearAll", "Clear all browsing data"));
+        } else if (mode === "clear" || mode === "clearSite" || mode === "clearAll" || mode === "remove") {
+            const label = mode === "clear" ? "Clear history" : mode === "clearSite" ? "Clear cookies and site data" : mode === "clearAll" ? "Clear all browsing data" : "Remove shortcut";
+            data.push(item("cancel", "Cancel"), item("confirm", label));
         }
         return data;
     }
@@ -105,7 +113,7 @@ Rectangle {
             editor.focus = false;
             return;
         }
-        owner.openPanel(mode === "clear" ? "history" : mode === "remove" ? "edit" : edit ? "shortcuts" : "");
+        owner.openPanel(mode === "clear" ? "history" : mode === "clearSite" || mode === "clearAll" ? "privacy" : mode === "remove" ? "edit" : edit ? "shortcuts" : "");
     }
     function wheel(step) {
         if (!rows.length || editor)
@@ -147,8 +155,13 @@ Rectangle {
             owner.openPanel("");
             owner.shell.goHome();
         } else if (row.action === "confirm") {
-            owner.apply(mode === "clear" ? Session.clearHistory(s) : Session.removeShortcut(s, editingIndex));
-            owner.openPanel(mode === "clear" ? "history" : "shortcuts");
+            if (mode === "clear" || mode === "clearAll")
+                owner.apply(Session.clearHistory(s));
+            if (mode === "clearSite" || mode === "clearAll")
+                owner.clearSiteData();
+            if (mode === "remove")
+                owner.apply(Session.removeShortcut(s, editingIndex));
+            owner.openPanel(mode === "remove" ? "shortcuts" : mode === "clear" ? "history" : "privacy");
         } else {
             owner.overlay = "";
             owner.run(row.action);

@@ -8,6 +8,8 @@ WebEngineView {
     signal follow(string address)
     signal navigationStarted(string address)
     required property bool privateMode
+    required property var normalProfile
+    required property var privateProfile
     property string pendingAddress: ""
     // Qt's default URL display format decodes spaces. Leave existing escapes
     // intact so an already-encoded search or redirect is never encoded twice.
@@ -27,23 +29,6 @@ WebEngineView {
     // this view the active tab's mode before navigate() is called, and tab
     // switches destroy the view before another profile is selected.
     profile: privateMode ? privateProfile : normalProfile
-    WebEngineProfile {
-        id: normalProfile
-        Component.onCompleted: {
-            storageName = "shuri-r1";
-            offTheRecord = false;
-            httpCacheType = WebEngineProfile.DiskHttpCache;
-            persistentCookiesPolicy = WebEngineProfile.AllowPersistentCookies;
-        }
-    }
-    WebEngineProfile {
-        id: privateProfile
-        Component.onCompleted: {
-            offTheRecord = true;
-            httpCacheType = WebEngineProfile.MemoryHttpCache;
-            persistentCookiesPolicy = WebEngineProfile.NoPersistentCookies;
-        }
-    }
     settings.localContentCanAccessFileUrls: false
     settings.localContentCanAccessRemoteUrls: false
     settings.javascriptCanOpenWindows: false

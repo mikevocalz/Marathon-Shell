@@ -42,7 +42,7 @@ file(GLOB shuri_art CONFIGURE_DEPENDS RELATIVE "${root}"
     "${CMAKE_CURRENT_SOURCE_DIR}/browser/glyph/*.svg")
 list(APPEND files ${shuri_art})
 if(R1_WEBENGINE)
-    list(APPEND files devices/qnx/browser/WebEngineSurface.qml)
+    list(APPEND files devices/qnx/browser/WebEngineSurface.qml devices/qnx/browser/WebProfiles.qml)
 endif()
 foreach(app notes calculator clock calendar settings terminal gallery camera browser)
     list(APPEND files apps/${app}/assets/icon.svg)

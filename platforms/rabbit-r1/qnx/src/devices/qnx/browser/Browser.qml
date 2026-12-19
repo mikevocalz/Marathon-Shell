@@ -20,6 +20,7 @@ Rectangle {
     readonly property bool editing: address.activeFocus
     readonly property var editTarget: editing ? address : sheet.editor
     readonly property string engine: board.webEngine ? "WebEngine" : board.pageJs ? "QuickJS" : "Reader"
+    readonly property bool webEngineAvailable: board.webEngine
     readonly property var tab: Session.current(session)
     readonly property string location: tab.url
     readonly property var history: tab.history
@@ -278,12 +279,18 @@ Rectangle {
         message = "";
         setAddress(url);
         if (!page.active) {
+            if (board.webEngine && !profiles.item) {
+                rejected("Private browser storage is unavailable.");
+                return;
+            }
             // Apply the privacy mode as an initial property. WebEngine never
             // creates a view against the ordinary profile before a private
             // navigation, and switching tabs has already destroyed the old
             // document above.
             page.setSource(Qt.resolvedUrl(board.webEngine ? "WebEngineSurface.qml" : "ReaderSurface.qml"), board.webEngine ? {
-                privateMode: tab.privateMode
+                privateMode: tab.privateMode,
+                normalProfile: profiles.item.normalProfile,
+                privateProfile: profiles.item.privateProfile
             } : {});
             page.active = true;
         }
@@ -333,6 +340,15 @@ Rectangle {
                 notice("Remove a bookmark to make room.");
         } else
             notice(marked ? "Bookmark saved" : "Bookmark removed");
+    }
+    function clearSiteData() {
+        if (!board.webEngine || !profiles.item) {
+            notice("Site data is unavailable in reader mode.");
+            return false;
+        }
+        profiles.item.clearSiteData();
+        notice("Cookies and site data cleared.");
+        return true;
     }
     function openPanel(name) {
         address.focus = false;
@@ -435,6 +451,11 @@ Rectangle {
         session = shell.browserSession || Session.restore(shell.dataStore);
         activate();
         initialized = true;
+    }
+    Loader {
+        id: profiles
+        active: board.webEngine
+        source: active ? "WebProfiles.qml" : ""
     }
     Keys.onEscapePressed: back()
     Keys.onBackPressed: back()
