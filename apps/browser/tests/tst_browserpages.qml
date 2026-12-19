@@ -16,6 +16,15 @@ TestCase {
         id: appComponent
         TestBrowser {}
     }
+    Component {
+        id: shareStubComponent
+        QtObject {
+            property int calls: 0
+            function trigger() {
+                calls++;
+            }
+        }
+    }
 
     function makeApp(bookmarks, history) {
         const app = createTemporaryObject(appComponent, testCase);
@@ -379,15 +388,29 @@ TestCase {
         compare(app.pageStack.depth, 1);
     }
 
-    function test_copyLinkOnlyAppearsForPublicSafePages() {
+    function test_linkActionsOnlyAppearForPublicSafePages() {
         const app = makeApp();
         const page = app.pageStack.currentPage;
+        const share = createTemporaryObject(shareStubComponent, page);
+        page.shareAvailable = true;
+        page.shareAction = share;
         app.navigateTo("https://example.org/article?page=2");
         verify(page.menuRows.some(row => row.action === "copyLink"));
+        verify(page.menuRows.some(row => row.action === "shareLink"));
+        compare(page.shareResources.length, 1);
+        compare(page.shareResources[0].data, "https://example.org/article?page=2");
+        page.invokeMenuAction("shareLink");
+        compare(share.calls, 1);
         app.navigateTo("https://example.org/callback?code=secret");
         verify(!page.menuRows.some(row => row.action === "copyLink"));
+        verify(!page.menuRows.some(row => row.action === "shareLink"));
+        compare(page.shareResources.length, 0);
+        verify(!page.shareCurrentLink());
+        compare(share.calls, 1);
         app.setPrivateMode(true);
         verify(!page.menuRows.some(row => row.action === "copyLink"));
+        verify(!page.menuRows.some(row => row.action === "shareLink"));
+        compare(page.shareResources.length, 0);
     }
 
     function test_menuPanelActions() {

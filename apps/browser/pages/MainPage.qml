@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Sailfish.Silica 1.0
+import Sailfish.Share 1.0
 import Marathon.Silica 1.0
 import "../BrowserLogic.js" as Logic
 import "../components"
@@ -14,6 +15,12 @@ Page {
     readonly property bool localStart: !!webLoader.item?.searchBridge && tab?.url === "about:blank" && !tab.isLoading && !tab.loadError && !tab.isCrashed && width >= 360 && height >= 560
     readonly property bool loading: tab !== null && tab.isLoading === true
     readonly property bool bookmarked: tab !== null && Logic.isBookmarked(browser.bookmarks, tab.url)
+    readonly property var shareResources: browser.canCopyCurrentLink && tab ? [{
+        name: tab.title || Logic.displayHost(tab.url) || qsTr("Link"),
+        data: String(tab.url)
+    }] : []
+    property bool shareAvailable: KeelShareService.available()
+    property var shareAction: systemShare
     property bool toolbarShown: true
     property real _lastScrollY: 0
     readonly property bool toolbarOpen: toolbarShown || loading || !!tab?.loadError || !!tab?.isCrashed || browser.editingAddress || menuPanel.open || matches.panelOpen
@@ -57,10 +64,21 @@ Page {
             label: qsTr("Copy link")
         },
         {
+            action: "shareLink",
+            label: qsTr("Share link")
+        },
+        {
             action: "reload",
             label: loading ? qsTr("Stop loading") : qsTr("Reload")
         }
-    ].filter(row => row.action !== "copyLink" || browser.canCopyCurrentLink)
+    ].filter(row => row.action !== "copyLink" || browser.canCopyCurrentLink).filter(row => row.action !== "shareLink" || browser.canCopyCurrentLink && root.shareAvailable)
+
+    function shareCurrentLink() {
+        if (!browser.canCopyCurrentLink || !shareAvailable || !shareAction)
+            return false;
+        shareAction.trigger();
+        return true;
+    }
 
     function startEditing() {
         browser.editingAddress = true;
@@ -280,6 +298,9 @@ Page {
         case "copyLink":
             browser.copyCurrentLink();
             break;
+        case "shareLink":
+            shareCurrentLink();
+            break;
         case "reload":
             browser.reloadOrStop();
             break;
@@ -332,6 +353,14 @@ Page {
         function onScrolled(y) {
             root.followScroll(y);
         }
+    }
+
+    ShareAction {
+        id: systemShare
+
+        mimeType: "text/x-url"
+        title: qsTr("Share link")
+        resources: root.shareResources
     }
 
     Loader {
