@@ -74,6 +74,7 @@ TestCase {
         NotificationService.clicked = [];
         NotificationService.dismissed = [];
         NotificationService.dismissedAll = false;
+        NotificationService.available = true;
         NotificationService.triggered = [];
         NotificationService.replies = [];
         NotificationService.sourceNames = {};
@@ -524,6 +525,15 @@ TestCase {
         tryCompare(list, "count", 1);
         tryVerify(() => hub.sources[0].unread === 1);
         tryCompare(empty, "visible", false);
+    }
+
+    function test_unavailableServerIsNotAnEmptyHub() {
+        const empty = findChild(hub, "hubEmptyState");
+        NotificationService.available = false;
+        tryCompare(empty, "visible", true);
+        compare(empty.text, "Couldn't load notifications");
+        NotificationService.available = true;
+        compare(empty.text, "No notifications");
     }
 
     function test_sourceRemovalRetainsUnreadFilter() {

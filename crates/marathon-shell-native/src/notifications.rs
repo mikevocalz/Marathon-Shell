@@ -55,6 +55,10 @@ pub mod qobject {
         #[qproperty(i32, count, READ, NOTIFY)]
         #[qproperty(i32, unread_count, cxx_name = "unreadCount", READ, NOTIFY)]
         #[qproperty(bool, is_dnd_enabled, cxx_name = "isDndEnabled", READ, NOTIFY)]
+        /// Whether the shell holds org.freedesktop.Notifications: false once
+        /// taking the name fails, when apps' notifications cannot arrive.
+        /// True from the start, so the Hub shows no error while it connects.
+        #[qproperty(bool, available, READ, NOTIFY)]
         /// Every notification as a map, newest first.
         #[qproperty(QList_QVariant, notifications, READ, NOTIFY)]
         type Notifications = super::NotificationsRust;
@@ -289,6 +293,7 @@ pub struct NotificationsRust {
     count: i32,
     unread_count: i32,
     is_dnd_enabled: bool,
+    available: bool,
     notifications: QList<QVariant>,
     rows: Vec<Row>,
     store: Option<rusqlite::Connection>,
@@ -307,6 +312,7 @@ impl cxx_qt::Initialize for Notifications {
         let mut rust = self.as_mut().rust_mut();
         rust.store = store;
         rust.next_transient = TRANSIENT;
+        rust.available = true;
         self.as_mut().set_rows(rows);
         serve(self.qt_thread());
     }
@@ -1373,6 +1379,11 @@ fn serve(qt: Qt) {
         };
         if let Err(e) = served.await {
             log::warn("notifications", format_args!("cannot serve {NAME}: {e}"));
+            // Failing after the name was taken, the server still answers.
+            if SERVER_BUS.get().is_none() {
+                qt.queue(|mut n| set!(n, available, available_changed, false))
+                    .ok();
+            }
         }
     });
 }

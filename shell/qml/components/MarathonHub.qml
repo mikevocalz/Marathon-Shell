@@ -530,12 +530,14 @@ Rectangle {
                 }
             }
 
-            // Only when there is nothing at all: one quiet line.
+            // Only when there is nothing at all: one quiet line. Without the
+            // notification server apps' notifications can't arrive, so an
+            // empty list doesn't mean there are none.
             Silica.Label {
                 objectName: "hubEmptyState"
                 width: parent.width
                 visible: hub.agenda.length === 0 && list.count === 0
-                text: hub.unreadOnly ? qsTr("No unread notifications") : qsTr("No notifications")
+                text: !NotificationService.available ? qsTr("Couldn't load notifications") : hub.unreadOnly ? qsTr("No unread notifications") : qsTr("No notifications")
                 color: Silica.Theme.secondaryColor
                 font.pixelSize: Silica.Theme.fontSizeSmall
             }
