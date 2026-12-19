@@ -447,6 +447,11 @@ Rectangle {
         else
             visit(session.shortcuts[focusIndex - 6].url);
     }
+    function cycleTab(step) {
+        if (session.tabs.length < 2)
+            return;
+        tabAction("switch", (session.active + step + session.tabs.length) % session.tabs.length);
+    }
     Component.onCompleted: {
         session = shell.browserSession || Session.restore(shell.dataStore);
         activate();
@@ -459,6 +464,43 @@ Rectangle {
     }
     Keys.onEscapePressed: back()
     Keys.onBackPressed: back()
+    Shortcut {
+        sequence: "Ctrl+L"
+        enabled: browser.visible && !browser.input.inputMethodComposing
+        autoRepeat: false
+        onActivated: {
+            browser.input.forceActiveFocus();
+            browser.input.selectAll();
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+T"
+        enabled: browser.visible && !browser.editing && !browser.overlay && !browser.busy && !browser.input.inputMethodComposing
+        autoRepeat: false
+        onActivated: browser.tabAction("new")
+    }
+    Shortcut {
+        sequence: "Ctrl+W"
+        enabled: browser.visible && !browser.editing && !browser.overlay && !browser.busy && !browser.input.inputMethodComposing
+        autoRepeat: false
+        onActivated: browser.tabAction("close", browser.session.active)
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+T"
+        enabled: browser.visible && !browser.editing && !browser.overlay && !browser.busy && !browser.input.inputMethodComposing && !!browser.session.closed
+        autoRepeat: false
+        onActivated: browser.tabAction("undo")
+    }
+    Shortcut {
+        sequence: "Ctrl+Tab"
+        enabled: browser.visible && !browser.editing && !browser.overlay && !browser.busy && !browser.input.inputMethodComposing && browser.session.tabs.length > 1
+        onActivated: browser.cycleTab(1)
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+Tab"
+        enabled: browser.visible && !browser.editing && !browser.overlay && !browser.busy && !browser.input.inputMethodComposing && browser.session.tabs.length > 1
+        onActivated: browser.cycleTab(-1)
+    }
     StartPage {
         id: home
         enabled: !browser.overlay

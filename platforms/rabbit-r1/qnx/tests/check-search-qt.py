@@ -147,12 +147,17 @@ Window {
         browser.input.text = "replace"
         browser.input.selectAll()
     }
+    function tabCount() { return browser.session.tabs.length }
+    function activeTab() { return browser.session.active }
+    function editingAddress() { return browser.editing }
+    function selectedAddress() { return browser.input.selectedText }
     function openA11yMenu() {
         browser.openPanel("more")
         return !!action("sheetA11yClose") && !!action("sheetA11yRow_0")
     }
     function firstSheetRowSelected() { return JSON.parse(board.model.sheetJson).rows[0].selected }
     function overlayName() { return browser.overlay }
+    function closePanel() { browser.back() }
     function rotate() {
         const before = board.model.revision
         browser.anchors.fill = undefined
@@ -355,6 +360,26 @@ Window {
 for _ in range(4):
     app.processEvents()
 assert window.checkWideStart(), "start layout must stay centered and reject a queued tap after moving"
+window.setupKeys()
+app.processEvents()
+QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
+assert window.selectedAddress() == "replace", "Ctrl+L did not select the native address field"
+before = window.tabCount()
+QTest.keyClick(window, Qt.Key_T, Qt.ControlModifier)
+assert window.tabCount() == before, "Ctrl+T escaped the active address editor"
+QTest.keyClick(window, Qt.Key_Escape)
+assert not window.editingAddress()
+QTest.keyClick(window, Qt.Key_T, Qt.ControlModifier)
+assert window.tabCount() == before + 1 and window.activeTab() == before
+QTest.keyClick(window, Qt.Key_Tab, Qt.ControlModifier)
+assert window.activeTab() == 0
+QTest.keyClick(window, Qt.Key_Tab, Qt.ControlModifier | Qt.ShiftModifier)
+assert window.activeTab() == before
+QTest.keyClick(window, Qt.Key_W, Qt.ControlModifier)
+assert window.tabCount() == before
+window.closePanel()
+assert not window.overlayName()
+print("PASS R1 native Ctrl+L/T/W and tab cycling respect the address editor")
 window.setupKeys()
 app.processEvents()
 
