@@ -41,7 +41,7 @@ SCENES = {
     ],
     "notes": [
         ("notes-task-large-320x640", 320, 640, "Long task with the native huge text setting"),
-        ("notes-workspace-1024x768", 1024, 768, "Task collection and its original note in the wide workspace"),
+        ("notes-workspace-1024x768", 1024, 768, "Task collection and its original note: two panes from 600 units, else the pushed editor"),
     ],
     "pilot": [
         ("pilot-main-320x640", 320, 640, "Production MainPage with a source explanation and retained prompt"),
