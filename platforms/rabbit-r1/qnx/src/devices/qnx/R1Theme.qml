@@ -181,19 +181,58 @@ QtObject {
         readonly property int quick: 160
         readonly property int moderate: 240
         readonly property var roles: ({
-                microPress: { duration: 80, easing: Easing.OutQuad },
-                press: { duration: 80, easing: Easing.OutQuad },
-                tap: { duration: 120, easing: Easing.OutCubic },
-                hover: { duration: 150, easing: Easing.InOutQuad },
-                nav: { duration: 220, easing: Easing.Bezier },
-                hero: { duration: 320, easing: Easing.Bezier },
-                predictiveBack: { duration: 220, easing: Easing.Bezier },
-                modal: { duration: 240, easing: Easing.Bezier },
-                panel: { duration: 300, easing: Easing.Bezier },
-                sheet: { duration: 320, easing: Easing.Bezier },
-                entrance: { duration: 220, easing: Easing.Bezier },
-                pulse: { duration: 1200, easing: Easing.InOutSine },
-                breathe: { duration: 4000, easing: Easing.InOutSine }
+                microPress: {
+                    duration: 80,
+                    easing: Easing.OutQuad
+                },
+                press: {
+                    duration: 80,
+                    easing: Easing.OutQuad
+                },
+                tap: {
+                    duration: 120,
+                    easing: Easing.OutCubic
+                },
+                hover: {
+                    duration: 150,
+                    easing: Easing.InOutQuad
+                },
+                nav: {
+                    duration: 220,
+                    easing: Easing.Bezier
+                },
+                hero: {
+                    duration: 320,
+                    easing: Easing.Bezier
+                },
+                predictiveBack: {
+                    duration: 220,
+                    easing: Easing.Bezier
+                },
+                modal: {
+                    duration: 240,
+                    easing: Easing.Bezier
+                },
+                panel: {
+                    duration: 300,
+                    easing: Easing.Bezier
+                },
+                sheet: {
+                    duration: 320,
+                    easing: Easing.Bezier
+                },
+                entrance: {
+                    duration: 220,
+                    easing: Easing.Bezier
+                },
+                pulse: {
+                    duration: 1200,
+                    easing: Easing.InOutSine
+                },
+                breathe: {
+                    duration: 4000,
+                    easing: Easing.InOutSine
+                }
             })
         function durationFor(role) {
             return reduceMotion ? micro : (roles[role] || roles.tap).duration;

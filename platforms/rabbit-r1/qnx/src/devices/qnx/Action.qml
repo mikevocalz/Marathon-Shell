@@ -8,21 +8,23 @@ Rectangle {
     // is `primary`, which callers bind to the same condition.
     property bool checkable: false
     property bool checked: false
-    signal clicked()
+    signal clicked
     implicitHeight: R1Theme.constants.touchTargetMinimum
     implicitWidth: Math.max(R1Theme.constants.touchTargetMinimum, caption.implicitWidth + 2 * R1Theme.spacing.md)
     radius: R1Theme.radius.xl
     color: tap.pressed ? R1Theme.colors.marathonTealBright : primary ? R1Theme.colors.accent : R1Theme.elevation.getSurface(4)
     // The edge keeps the button's bounds at 3:1 or better on every R1
-    // surface; focus widens it to the accent ring the Home grid uses.
-    border.color: activeFocus ? R1Theme.colors.accent : primary || tap.pressed ? "transparent" : R1Theme.colors.onContent(0.4)
+    // surface. Focus widens it to the accent ring the Home grid uses, or to
+    // the on-accent colour where the button itself is filled with accent.
+    border.color: activeFocus ? (primary || tap.pressed ? R1Theme.colors.textOnAccent : R1Theme.colors.accent) : primary || tap.pressed ? "transparent" : R1Theme.colors.onContent(0.4)
     border.width: activeFocus ? R1Theme.u(2) : 1
     activeFocusOnTab: visible && enabled
     Accessible.role: Accessible.Button
     Accessible.name: label
     Accessible.checkable: checkable
     Accessible.checked: checked
-    Accessible.onPressAction: if (enabled && visible) clicked()
+    Accessible.onPressAction: if (enabled && visible)
+        clicked()
     Keys.onSpacePressed: clicked()
     Keys.onReturnPressed: clicked()
     Text {

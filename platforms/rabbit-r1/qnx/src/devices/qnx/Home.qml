@@ -449,8 +449,7 @@ Window {
     property int cable: 0
     property int delayIndex: 0
     property bool clockSet: new Date().getFullYear() >= 2026
-    property double offset: captureEpochMs > 0 ? captureEpochMs - Date.now()
-                          : clockSet ? 0 : new Date(2026, 11, 17, 8, 9).getTime() - Date.now()
+    property double offset: captureEpochMs > 0 ? captureEpochMs - Date.now() : clockSet ? 0 : new Date(2026, 11, 17, 8, 9).getTime() - Date.now()
     property date now: new Date(Date.now() + offset)
     property date day: new Date(now.getTime())
     function adjust(unit, amount) {
@@ -1077,7 +1076,18 @@ Window {
                                 width: (body.width - 3 * keypad.spacing) / 4
                                 height: (body.height - keypad.y - 4 * keypad.spacing) / 5
                                 label: modelData
-                                Accessible.name: ({ "C": qsTr("Clear"), "⌫": qsTr("Backspace"), "%": qsTr("Percent"), "÷": qsTr("Divide"), "×": qsTr("Multiply"), "−": qsTr("Minus"), "+": qsTr("Plus"), "+/−": qsTr("Change sign"), ".": qsTr("Decimal point"), "=": qsTr("Equals") })[modelData] || modelData
+                                Accessible.name: ({
+                                        "C": qsTr("Clear"),
+                                        "⌫": qsTr("Backspace"),
+                                        "%": qsTr("Percent"),
+                                        "÷": qsTr("Divide"),
+                                        "×": qsTr("Multiply"),
+                                        "−": qsTr("Minus"),
+                                        "+": qsTr("Plus"),
+                                        "+/−": qsTr("Change sign"),
+                                        ".": qsTr("Decimal point"),
+                                        "=": qsTr("Equals")
+                                    })[modelData] || modelData
                                 primary: label === "="
                                 onClicked: calc.press(label)
                             }
@@ -1321,7 +1331,7 @@ Window {
                                 Image {
                                     required property var modelData
                                     width: (galleryList.width - thumbs.spacing) / 2
-                                    height: Math.round(width * 199 / 210)
+                                    height: Math.min(Math.round(width * 199 / 210), Math.floor((galleryView.height - thumbs.y - thumbs.spacing) / 2))
                                     fillMode: Image.PreserveAspectFit
                                     cache: false
                                     source: modelData.path
@@ -1442,8 +1452,8 @@ Window {
                         }
                         Action {
                             width: parent.width
-                            label: qsTr("Wheel") + "    " + (root.reverse ? qsTr("Reversed") : qsTr("Normal"))
-                            Accessible.name: qsTr("Reverse wheel")
+                            label: qsTr("Reverse wheel")
+                            primary: root.reverse
                             checkable: true
                             checked: root.reverse
                             onClicked: {
@@ -1736,8 +1746,8 @@ Window {
                         }
                         Action {
                             width: parent.width
-                            label: qsTr("Docked mode") + "    " + (root.dockedMode ? qsTr("On") : qsTr("Off"))
-                            Accessible.name: qsTr("Docked mode")
+                            label: qsTr("Docked mode")
+                            primary: root.dockedMode
                             checkable: true
                             checked: root.dockedMode
                             onClicked: {
@@ -2141,7 +2151,8 @@ Window {
     Rectangle {
         visible: root.alertShown
         anchors.fill: parent
-        color: R1Theme.colors.inkGlass
+        // A ringing alarm hides the page behind it, as the 0.93 night did.
+        color: R1Theme.colors.keyboardBackground
         z: 95
         MouseArea {
             anchors.fill: parent
@@ -2515,7 +2526,7 @@ Window {
                 board.drag(root, 240, 560, 245, 370);
                 if (root.locked)
                     throw Error("unlock swipe");
-                if (!statusBar.visible || statusBar.lockGlyph.visible || !statusBar.clockLabel.visible || statusBar.clockLabel.text !== (root.clockSet ? root.timeText : "Set clock") || !board.checkFrame(root))
+                if (!statusBar.visible || statusBar.lockGlyph.visible || !statusBar.clockLabel.visible || statusBar.clockLabel.text !== (root.clockSet ? root.timeText : qsTr("Set clock")) || !board.checkFrame(root))
                     throw Error("Home status bar");
                 board.drag(root, 80, 148, 312, 148);
                 if (root.page || root.openApps.length)
@@ -2681,7 +2692,7 @@ Window {
                 board.typeNote(root);
                 if (!editor.text.endsWith("QNX"))
                     throw Error("keyboard input");
-                if (!root.typingTurn || canvas.width !== root.height - 2 * root.margin || canvas.height !== root.width - 2 * root.margin || canvas.rotation !== -90)
+                if (!root.typingTurn || canvas.width !== 604 || canvas.height !== 444 || canvas.rotation !== -90)
                     throw Error("typing orientation");
                 const pos = editor.cursorPosition;
                 root.dial(-1);
