@@ -1,6 +1,10 @@
 # Marathon Browser on QNX
 
-The React Native toolbar uses the framework's Marathon Metro target, its QNX view overrides, Hermes, Fabric and the NYC-Tron dark theme. Zustand owns the toolbar model. Each browser instance receives its own runtime. The five actions cross a restricted JSI binding. The address field, keyboard, MMKV bookmarks, history, native network requests and document viewport use the Marathon shell.
+The React Native browser controls use the framework's Marathon Metro target, its QNX view overrides, Hermes, Fabric and the system-selected NYC-Tron theme. Zustand owns the control model. Each browser instance receives its own runtime. Dock, address-shortcut, recovery, match and bounded sheet actions cross a restricted, revision-checked JSI binding. NYC-Tron's QNX `Sheet` plus `List` render list-style panels; the address field, shortcut editor, keyboard, MMKV bookmarks, history, native network requests and document viewport remain owned by the Marathon shell.
+
+Physical keyboards use the native owner for Ctrl+L, Ctrl+T, Ctrl+W, Ctrl+Shift+T and forward or reverse Ctrl+Tab cycling. Tab-changing shortcuts pause while the address editor, an IME composition, a modal sheet or navigation is active; Ctrl+L retains the native selection and input method.
+
+On WebEngine kits, ordinary tabs use a named persistent profile and private tabs use a separate off-the-record profile with memory-only cache and no persistent cookies. A tab switch destroys the foreground view before the next tab's profile is assigned, so public and private cookie jars never share a renderer view. The reader remains disposable and does not persist page storage.
 
 ## Build
 

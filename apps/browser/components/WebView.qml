@@ -8,6 +8,7 @@ WebEngineView {
 
     property bool updatingTabUrl: false
     property bool active: true
+    property real recoveryHeight: 0
     property bool crashed: false
     property bool forceDiscarded: false
 
@@ -46,21 +47,27 @@ WebEngineView {
         color: Theme.overlayBackgroundColor
         z: 10000
 
-        Column {
-            anchors.centerIn: parent
-            width: parent.width - 2 * Theme.horizontalPageMargin
-            spacing: Theme.paddingLarge
+        RecoveryViewport {
+            bottomInset: webView.recoveryHeight
+            message: details
+            Column {
+                id: details
+                anchors.centerIn: parent
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                spacing: Theme.paddingLarge
 
-            InfoLabel {
-                text: qsTr("This page stopped working")
-            }
+                InfoLabel {
+                    text: qsTr("This page stopped working")
+                }
 
-            Button {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("Reload")
-                onClicked: {
-                    webView.crashed = false;
-                    webView.reload();
+                Button {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: !webView.recoveryHeight
+                    text: qsTr("Reload")
+                    onClicked: {
+                        webView.crashed = false;
+                        webView.reload();
+                    }
                 }
             }
         }

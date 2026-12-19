@@ -46,6 +46,11 @@ endif()
 # QML suites that need Keel's Silica: set KEEL_QML to a Keel build's qml dir,
 # or install keel-silica.
 add_subdirectory(native-ui)
+# Exercise the R1 keyboard and Shuri controls in the root desktop test run too.
+if(QMLTESTRUNNER AND NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME R1Controls COMMAND "${QMLTESTRUNNER}" -input "${CMAKE_SOURCE_DIR}/platforms/rabbit-r1/qnx/tests/input")
+    set_tests_properties(R1Controls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+endif()
 add_subdirectory(../tools/native-ui-consistency native-ui-consistency)
 set(KEEL_QML "$ENV{KEEL_QML}" CACHE PATH "Keel build qml directory for the Silica QML tests")
 find_path(_SILICA_QMLDIR Sailfish/Silica/qmldir PATHS ${KEEL_QML} /usr/lib/qt6/qml /usr/lib64/qt6/qml NO_DEFAULT_PATH)

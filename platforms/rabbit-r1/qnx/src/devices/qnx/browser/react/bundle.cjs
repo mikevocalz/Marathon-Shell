@@ -5,8 +5,6 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const [framework, tron, output] = process.argv.slice(2).map(p => path.resolve(p));
 const sdk = createRequire(path.join(framework, 'package.json'));
-const metro = sdk('metro');
-const {getMarathonMetroConfig, MARATHON_PLATFORM} = sdk('./packages/metro-config-marathon');
 const modules = path.join(framework, 'node_modules');
 const store = path.join(modules,'.pnpm');
 const pinned = name => {
@@ -17,6 +15,26 @@ const pinned = name => {
 process.env.R1_RN_BABEL_PRESET = path.join(pinned('@react-native+babel-preset@0.88.1_'),'@react-native/babel-preset');
 const compiler = path.join(pinned('hermes-compiler@260318099.0.5'),'hermes-compiler/hermesc',
     process.platform==='darwin'?'osx-bin':'linux64-bin','hermesc');
+// Release the Metro graph before starting the native Hermes compiler.
+if (process.argv[5] !== '--metro') {
+  execFileSync(process.execPath,[...process.execArgv,__filename,framework,tron,output,'--metro'],{stdio:'inherit'});
+  const js=path.join(output,'MarathonBrowser.js');
+  const hbc=path.join(output,'MarathonBrowser.hbc');
+  const temp = fs.mkdtempSync(path.join(output,'.hermes-'));
+  try {
+    const pending=path.join(temp,'MarathonBrowser.hbc');
+    execFileSync(compiler,['-O','-emit-binary','-out',pending,js],{stdio:'inherit'});
+    const bytes=fs.statSync(pending).size;
+    if (bytes===0 || bytes>2097152) throw new Error('Marathon bundle outside native size limit');
+    fs.renameSync(pending,hbc);
+  } finally {
+    fs.rmSync(temp,{recursive:true,force:true});
+  }
+  console.log('PASS Marathon platform, QNX component overrides and Hermes bytecode',fs.statSync(hbc).size);
+}
+else {
+const metro = sdk('metro');
+const {getMarathonMetroConfig, MARATHON_PLATFORM} = sdk('./packages/metro-config-marathon');
 const core = path.join(tron, 'packages/core/dist');
 const ui = path.join(tron, 'packages/ui/dist');
 const uniwind = fs.realpathSync(path.join(tron, 'packages/ui/node_modules/uniwind'));
@@ -24,7 +42,7 @@ const registry = JSON.parse(fs.readFileSync(path.join(tron,'registry/components.
 const subpaths = new Map();
 for (const [pkg, names] of [
   ['core', ['theme','presets/tron']],
-  ['ui', ['components/IconButton','components/theme/TronThemeProvider']],
+  ['ui', ['components/Button','components/IconButton','components/List','components/overlays/Sheet','components/theme/TronThemeProvider']],
 ]) {
   const dir = path.join(tron,'packages',pkg);
   const manifest = JSON.parse(fs.readFileSync(path.join(dir,'package.json'),'utf8'));
@@ -32,13 +50,16 @@ for (const [pkg, names] of [
     const key = manifest.name + '/' + subpath;
     if (pkg==='ui' && !registry.items.some(item=>item.preferred && item.importPath===key))
       throw new Error('Unregistered NYC-Tron component '+key);
-    const target = manifest.exports['./'+subpath]?.['react-native'];
+    const entry = manifest.exports['./'+subpath];
+    if (subpath==='components/overlays/Sheet' && !entry?.qnx)
+      throw new Error('Use the NYC-Tron UI build with the QNX Sheet export for Marathon.');
+    const target = entry?.qnx || entry?.['react-native'];
     if (!target) throw new Error('Missing React Native export '+key);
     subpaths.set(key,path.join(dir,target));
   }
 }
 const config = getMarathonMetroConfig(__dirname, {
-  watchFolders:[__dirname,framework,core,ui,uniwind], maxWorkers:2,
+  watchFolders:[__dirname,framework,core,ui,uniwind], maxWorkers:1,
   resolver:{useWatchman:false,nodeModulesPaths:[path.join(framework,'apps/rn-playground/node_modules'),modules],disableHierarchicalLookup:false},
 });
 const resolve = config.resolver.resolveRequest;
@@ -68,7 +89,6 @@ config.resolver.resolveRequest = (ctx, name, platform) => {
 async function main() {
   fs.mkdirSync(output,{recursive:true});
   const js=path.join(output,'MarathonBrowser.js');
-  const hbc=path.join(output,'MarathonBrowser.hbc');
   if (MARATHON_PLATFORM!=='marathon') throw new Error('Missing Marathon platform');
   await metro.runBuild(config,{entry:'index.js',out:js,platform:MARATHON_PLATFORM,
     minify:true,dev:false,sourceMap:false});
@@ -84,16 +104,6 @@ async function main() {
     ['uniwind',path.join(uniwind,'LICENSE')],
     ['base64-js',path.join(pinned('base64-js@1.5.1'),'base64-js/LICENSE')],
   ]) fs.copyFileSync(source,path.join(notices,name+'.txt'));
-  const temp = fs.mkdtempSync(path.join(output,'.hermes-'));
-  try {
-    const pending=path.join(temp,'MarathonBrowser.hbc');
-    execFileSync(compiler,['-O','-emit-binary','-out',pending,js],{stdio:'inherit'});
-    const bytes=fs.statSync(pending).size;
-    if (bytes===0 || bytes>2097152) throw new Error('Marathon bundle outside native size limit');
-    fs.renameSync(pending,hbc);
-  } finally {
-    fs.rmSync(temp,{recursive:true,force:true});
-  }
-  console.log('PASS Marathon platform, QNX component overrides and Hermes bytecode',fs.statSync(hbc).size);
-}
+ }
 main().catch(error=>{console.error(error);process.exitCode=1});
+}

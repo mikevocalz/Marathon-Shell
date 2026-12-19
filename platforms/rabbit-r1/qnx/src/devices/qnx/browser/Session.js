@@ -39,11 +39,7 @@ function resolve(text) {
 // A URL may be navigable yet unsafe to put in the public MMKV journal.
 // Query strings, fragments, sign-in callbacks and path credentials stay in RAM.
 function safe(url) {
-    const base = origin(url)
-    if (!base || /[?#]/.test(url)) return false
-    let path
-    try { path = decodeURIComponent(url.slice(base.length)) } catch (_) { return false }
-    return !/(?:^|[\/;])(?:oauth2?|callback|reset-password|magic-link|token|access_token|session|jsessionid)(?:[\/=;]|$)/i.test(path)
+    return !!origin(url) && !/[?#]/.test(url) && Logic.canPreview(url)
 }
 
 function label(text, fallback, max) {
@@ -112,6 +108,7 @@ function restore(store) {
 
 function current(s) { return s.tabs[s.active] }
 function valid(rows, index) { return Number.isInteger(index) && index >= 0 && index < rows.length }
+function hasPrivateTabs(s) { return s.tabs.some(tab => tab.privateMode) }
 
 function replaceTab(s, tab) {
     const tabs = s.tabs.slice()
@@ -281,4 +278,29 @@ function persist(s, store) {
         browser.history.push(item)
     }
     return patch
+}
+
+// Only the action type is sent to the controls.
+function submitKind(query) {
+    const input = String(query || "").trim()
+    return !input ? 0 : Logic.isWebUrl(input) || Logic.looksLikeAddress(input) ? 2 : 1
+}
+
+// Keep search local. Never suggest a private page or a sensitive URL.
+function localResults(s, query) {
+    const text = String(query || "").trim()
+    // Keep address keys available while the user is still entering a prefix.
+    if (current(s).privateMode || !text || /^(?:https?:\/\/)?(?:www\.)?$/i.test(text)) return []
+    const tabs = []
+    for (let i = 0; i < s.tabs.length; i++) {
+        const t = s.tabs[i]
+        if (i !== s.active && !t.privateMode && safe(t.url))
+            tabs.push({tabId:t.id, title:t.title, url:t.url})
+    }
+    return Logic.localResults(query, tabs, s.bookmarks, s.history, 8)
+}
+
+function resolveMatch(s, match) {
+    if (current(s).privateMode || !safe(match.value)) return -1
+    return s.tabs.findIndex(t => t.id === match.tabId && !t.privateMode && t.url === match.value)
 }

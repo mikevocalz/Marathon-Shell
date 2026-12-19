@@ -2,6 +2,7 @@
 
 const historyLimit = 100;
 const suggestionLimit = 8;
+const closedTabLimit = 8;
 
 const searchEngines = [
     { name: "Google", url: "https://www.google.com/search?q=" },
@@ -67,6 +68,38 @@ function resolveInput(text, searchEngineUrl) {
     return { url: url };
 }
 
+// Shell routes are not address-bar input. They may only carry an explicit
+// HTTP(S) URL; never turn malformed or non-web routes into search queries.
+function externalHttpUrl(value) {
+    if (typeof value !== "string")
+        return "";
+    const url = value.trim();
+    if (!url || url.length > 4096 || !/^https?:\/\/[^/?#\s]+(?:[/?#][^\s]*)?$/i.test(url))
+        return "";
+    const authority = url.match(/^https?:\/\/([^/?#]+)/i);
+    if (!authority || authority[1].includes("@") || /[\\\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(url))
+        return "";
+    return url;
+}
+
+// Cold launches place the route and JSON parameters in context properties;
+// warm launches deliver the same values through Navigation. Accept both the
+// URI-as-route form used by scheme handlers and the {url} parameter form.
+function routedHttpUrl(route, params) {
+    const direct = externalHttpUrl(route);
+    if (direct)
+        return direct;
+    let values = params;
+    if (typeof values === "string") {
+        try {
+            values = JSON.parse(values);
+        } catch (_) {
+            return "";
+        }
+    }
+    return values && typeof values === "object" ? externalHttpUrl(values.url) : "";
+}
+
 // A bare host: has a dot, or is localhost, or carries a port; no spaces.
 function looksLikeAddress(text) {
     return /^(localhost|[^\s\/:?#]+\.[^\s\/:?#]+|[^\s\/:?#]+:\d+)(:\d+)?([\/?#]\S*)?$/i.test(String(text || ""));
@@ -82,43 +115,242 @@ function homepageFromInput(text) {
 
 const recentLimit = 6;
 
+// A record can remain in the user's library without appearing in previews.
+// Exclude credentials, sign-in links and control characters, including escapes.
+function canPreview(url) {
+    if (typeof url !== "string" || !/^https?:\/\/[^/?#]+/i.test(url))
+        return false;
+    // Inspect the original authority before decoding an escaped separator.
+    // Never navigate to the decoded copy. It is only used to screen previews.
+    let candidate = url;
+    for (let depth = 0; depth <= 3; ++depth) {
+        if (/[\\\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(candidate) || /^https?:\/\/[^/?#]*@/i.test(candidate))
+            return false;
+        if (/[/?#;&](?:oauth2?|callback|reset-password|magic-link|token|access_token|id_token|refresh_token|session|jsessionid|password|code|api[_-]?key|authorization|x-amz-signature|x-goog-signature)(?:[=/;?&#]|$)/i.test(candidate))
+            return false;
+        if (!candidate.includes("%") || (depth && !/%[0-9a-f]{2}/i.test(candidate)))
+            return true;
+        if (depth === 3)
+            return false;
+        try {
+            candidate = decodeURIComponent(candidate);
+        } catch (_) {
+            return false;
+        }
+    }
+    return false;
+}
+
+// A single public destination can be reopened during this session. Never
+// retain credentials, callbacks, searches, fragments or private destinations.
+function reopenableUrl(tab, privateMode) {
+    return !privateMode && tab && !tab.isCrashed && !tab.loadError && !tab.isLoading &&
+        canPreview(tab.url) && !/[?#]/.test(tab.url) ? tab.url : "";
+}
+
+function closedTabs(value) {
+    const source = Array.isArray(value) ? value : parseList(value);
+    const rows = [];
+    for (const entry of source) {
+        if (!entry || !canPreview(entry.url) || /[?#]/.test(entry.url) || rows.some(row => row.url === entry.url))
+            continue;
+        const title = String(entry.title || "").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, 96);
+        rows.push({ url: entry.url, title: title, timestamp: Number(entry.timestamp) || 0 });
+        if (rows.length === closedTabLimit)
+            break;
+    }
+    return rows;
+}
+
+function rememberClosed(closed, tab, now) {
+    const rows = closedTabs(closed);
+    const url = reopenableUrl(tab, false);
+    if (!url)
+        return rows;
+    const title = String(tab.title || "").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, 96);
+    return [{ url: url, title: title, timestamp: Number(now) || 0 }].concat(rows.filter(row => row.url !== url)).slice(0, closedTabLimit);
+}
+
+function removeClosed(closed, index) {
+    const rows = closedTabs(closed);
+    return index >= 0 && index < rows.length ? rows.filter((_, rowIndex) => rowIndex !== index) : rows;
+}
+
+function forgetClosedUrl(closed, url) {
+    return closedTabs(closed).filter(row => row.url !== url);
+}
+
+// Leave room for paging, undo and bulk actions in the 32-row native bridge.
+// Resolve presses by stable tab ID, never by the current position in the list.
+function tabPanelRows(browser, offset) {
+    const rows = [];
+    const count = browser.tabs.count;
+    const start = Math.max(0, Math.min(offset, Math.floor((count - 1) / 26) * 26));
+    if (start > 0)
+        rows.push({ action: "offset:" + (start - 26), label: qsTr("Previous tabs") });
+    for (let i = start; i < Math.min(start + 26, count); ++i) {
+        const tab = browser.tabs.get(i);
+        const url = reopenableUrl(tab, browser.isPrivateMode);
+        const host = url ? url.match(/^https?:\/\/[^/?#]+/i)[0] : "";
+        const title = host ? String(tab.title || "").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim() : "";
+        const label = browser.isPrivateMode ? qsTr("Private tab %1").arg(i + 1)
+            : tab.url === "about:blank" ? qsTr("Start page") : title || host || qsTr("Tab %1").arg(i + 1);
+        rows.push({ action: "switch:" + tab.tabId, tabId: tab.tabId, label: label,
+            detail: title ? host : "", selected: i === browser.currentTabIndex,
+            removeLabel: qsTr("Close tab %1").arg(label.slice(0, 96)) });
+    }
+    if (start + 26 < count)
+        rows.push({ action: "offset:" + (start + 26), label: qsTr("Next tabs") });
+    const closed = browser.isPrivateMode ? [] : closedTabs(browser.recentlyClosed || (browser.closedUrl ? [{ url: browser.closedUrl }] : []));
+    const closedRoom = Math.max(0, 30 - rows.length);
+    for (let i = 0; i < Math.min(closedRoom, closed.length); ++i) {
+        const origin = closed[i].url.match(/^https?:\/\/[^/?#]+/i)[0];
+        rows.push({
+            action: "reopen:" + i,
+            label: qsTr("Reopen %1").arg(closed[i].title || displayHost(closed[i].url)),
+            detail: origin,
+            disabled: count >= browser.maxTabs
+        });
+    }
+    rows.push({ action: "newTab", label: qsTr("New tab"), disabled: count >= browser.maxTabs });
+    rows.push({ action: "confirmAll", label: qsTr("Close all tabs") });
+    return rows;
+}
+
+// The React Native panel receives presentation text only. Navigation and
+// deletion remain with the Qt owner, where a revision guards each row index.
+function libraryPanelRows(browser, mode, offset) {
+    const source = mode === "bookmarks" ? browser.bookmarks : browser.history;
+    const pageSize = 27;
+    const start = Math.max(0, Math.min(offset, Math.floor(Math.max(0, source.length - 1) / pageSize) * pageSize));
+    const rows = [];
+    if (start > 0)
+        rows.push({ action: "libraryOffset:" + (start - pageSize), label: qsTr("Previous") });
+    for (let i = start; i < Math.min(start + pageSize, source.length); ++i) {
+        const entry = source[i] || {};
+        const safe = canPreview(entry.url);
+        const origin = safe ? String(entry.url).match(/^https?:\/\/[^/?#]+/i)[0] : "";
+        const title = safe ? String(entry.title || "").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim() : "";
+        const label = title || origin || (mode === "bookmarks" ? qsTr("Saved page") : qsTr("Visited page"));
+        rows.push({
+            action: (safe ? (mode === "bookmarks" ? "openBookmark:" : "openHistory:") : (mode === "bookmarks" ? "unavailableBookmark:" : "unavailableHistory:")) + i,
+            label: label.slice(0, 96),
+            detail: origin,
+            removeLabel: (mode === "bookmarks" ? qsTr("Remove bookmark %1") : qsTr("Remove from history %1")).arg(label.slice(0, 96))
+        });
+    }
+    if (start + pageSize < source.length)
+        rows.push({ action: "libraryOffset:" + (start + pageSize), label: qsTr("Next") });
+    if (!source.length)
+        rows.push({ action: "empty", label: mode === "bookmarks" ? qsTr("No bookmarks yet") : qsTr("No browsing history yet"), disabled: true });
+    if (mode === "history" && source.length)
+        rows.push({ action: "clearHistoryPrompt", label: qsTr("Clear browsing history") });
+    return rows;
+}
+
+// Keep production browser preferences inside the NYC-Tron sheet. The model
+// carries bounded labels and stable option indexes; Qt retains every write.
+function settingsPanelRows(browser, mode) {
+    if (mode === "settings") {
+        const home = homepages.find(row => row.url === browser.homepageUrl);
+        return [
+            { action: "settingsHome", label: qsTr("Home page"), detail: home ? home.name : displayHost(browser.homepageUrl) },
+            { action: "settingsSearch", label: qsTr("Search on"), detail: browser.searchEngineName },
+            { action: "settingsPrivate", label: qsTr("Private browsing"), detail: browser.isPrivateMode ? qsTr("On") : qsTr("Off"), selected: browser.isPrivateMode },
+            { action: "settingsClear", label: qsTr("Clear browsing data") }
+        ];
+    }
+    if (mode === "settingsHome") {
+        const rows = [{ action: "settingsBack", label: qsTr("Back to settings") }].concat(homepages.map((row, index) => ({
+            action: "setHome:" + index,
+            label: row.url === "about:blank" && browser.webLayer?.searchBridge ? qsTr("Shuri start page") : row.name,
+            selected: row.url === browser.homepageUrl
+        })));
+        const current = browser.currentTab && canPreview(browser.currentTab.url)
+            ? String(browser.currentTab.url).match(/^https?:\/\/[^/?#]+/i)[0] : "";
+        if (current)
+            rows.push({ action: "setHomeCurrent", label: qsTr("Use current site"), detail: current, selected: current === browser.homepageUrl });
+        return rows;
+    }
+    if (mode === "settingsSearch")
+        return [{ action: "settingsBack", label: qsTr("Back to settings") }].concat(searchEngines.map((row, index) => ({ action: "setSearch:" + index, label: row.name, selected: row.name === browser.searchEngineName })));
+    if (mode === "settingsClear")
+        return [
+            { action: "settingsBack", label: qsTr("Cancel") },
+            { action: "clearHistorySettings", label: qsTr("Clear browsing history") },
+            { action: "clearSitesSettings", label: qsTr("Clear cookies and cache") },
+            { action: "clearAllSettings", label: qsTr("Clear history, cookies and cache") }
+        ];
+    if (mode === "settingsClearHistoryConfirm" || mode === "settingsClearSitesConfirm" || mode === "settingsClearAllConfirm") {
+        const history = mode === "settingsClearHistoryConfirm";
+        const sites = mode === "settingsClearSitesConfirm";
+        return [
+            { action: "settingsClearCancel", label: qsTr("Cancel") },
+            {
+                action: history ? "confirmClearHistorySettings" : sites ? "confirmClearSitesSettings" : "confirmClearAllSettings",
+                label: history ? qsTr("Clear browsing history") : sites ? qsTr("Clear cookies and cache") : qsTr("Clear all browsing data"),
+                detail: qsTr("This cannot be undone")
+            }
+        ];
+    }
+    return [];
+}
+
+function systemPages(entries, privateMode) {
+    return privateMode ? [] : entries.filter(entry => canPreview(entry.url));
+}
+
 // An untouched address field offers the bookmarks, then the latest visits.
 function startingPoints(bookmarks, history) {
-    const out = bookmarks.slice(0, suggestionLimit).map(b => ({ kind: "bookmark", title: b.title || b.url, subtitle: b.url, value: b.url }));
-    const marked = bookmarks.map(b => b.url);
-    const recent = history.filter(h => h.url && marked.indexOf(h.url) === -1).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    const out = bookmarks.filter(b => b && canPreview(b.url)).slice(0, suggestionLimit).map(b => ({ kind: "bookmark", title: b.title || b.url, subtitle: b.url, value: b.url }));
+    const marked = bookmarks.filter(Boolean).map(b => b.url);
+    const recent = history.filter(h => h && canPreview(h.url) && marked.indexOf(h.url) === -1).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
     return out.concat(recent.slice(0, recentLimit).map(h => ({ kind: "history", title: h.title || h.url, subtitle: h.url, value: h.url })));
 }
 
-function suggestions(query, bookmarks, history, engineName) {
+// Only pass rows from the active browsing context. Retain IDs, never model indexes.
+function localResults(query, tabs, bookmarks, history, limit) {
+    const lower = String(query || "").trim().toLowerCase();
+    const out = [];
+    if (!lower || limit <= 0)
+        return out;
+    const seen = new Set();
+    function collect(kind, rows) {
+        for (const entry of rows) {
+            if (out.length >= limit)
+                return;
+            const url = entry && entry.url;
+            if (!canPreview(url) || seen.has(url))
+                continue;
+            const title = typeof entry.title === "string" ? entry.title : "";
+            if (!url.toLowerCase().includes(lower) && !title.toLowerCase().includes(lower))
+                continue;
+            seen.add(url);
+            const row = { kind: kind, title: title || url, subtitle: url, value: url };
+            if (kind === "tab")
+                row.tabId = entry.tabId;
+            out.push(row);
+        }
+    }
+    collect("tab", tabs);
+    collect("bookmark", bookmarks);
+    collect("history", history);
+    return out;
+}
+
+function suggestions(query, bookmarks, history, engineName, tabs) {
     const q = String(query || "").trim();
     if (!q)
         return startingPoints(bookmarks, history);
-    const lower = q.toLowerCase();
     const out = [];
     if (looksLikeAddress(q) || /^https?:\/\//i.test(q)) {
         const url = isWebUrl(q) ? q : "https://" + q;
         out.push({ kind: "go", title: qsTr("Go to %1").arg(url), subtitle: "", value: url });
     }
     out.push({ kind: "search", title: qsTr("Search %1 for \"%2\"").arg(engineName).arg(q), subtitle: "", value: q });
-    const seen = {};
-    const add = (kind, list) => {
-        for (const entry of list) {
-            if (out.length >= suggestionLimit)
-                return;
-            const url = entry.url || "";
-            const title = entry.title || "";
-            if (!url || seen[url])
-                continue;
-            if (url.toLowerCase().indexOf(lower) === -1 && title.toLowerCase().indexOf(lower) === -1)
-                continue;
-            seen[url] = true;
-            out.push({ kind: kind, title: title || url, subtitle: url, value: url });
-        }
-    };
-    add("bookmark", bookmarks);
-    add("history", history);
-    return out;
+    // Reserve room for the explicit address and search actions.
+    const local = localResults(q, tabs || [], bookmarks, history, suggestionLimit - out.length);
+    return local.filter(row => row.kind === "tab").concat(out, local.filter(row => row.kind !== "tab"));
 }
 
 function matches(list, query) {
@@ -143,6 +375,8 @@ function removeBookmark(bookmarks, url) {
 }
 
 function addHistory(history, url, title, now) {
+    if (url === "about:blank")
+        return history;
     const old = history.find(h => h.url === url);
     if (old) {
         return history.map(h => h.url !== url ? h : Object.assign({}, h, {
@@ -179,15 +413,16 @@ function dateGroup(timestamp, now) {
 }
 
 function tabRow(id, url, title, fresh) {
+    const loading = fresh && url !== "about:blank";
     return {
         tabId: id,
         url: url,
         title: title || "New tab",
         // WebEngineView takes seconds to spawn on the L5; show progress from t=0.
-        isLoading: fresh,
+        isLoading: loading,
         canGoBack: false,
         canGoForward: false,
-        loadProgress: fresh ? 5 : 0,
+        loadProgress: loading ? 5 : 0,
         isCrashed: false,
         isNewTab: fresh,
         crashCount: 0,
@@ -216,4 +451,54 @@ function indexOfName(list, name) {
 
 function indexOfUrl(list, url) {
     return list.findIndex(e => e.url === url);
+}
+
+// Keep raw page data on the Marathon owner side of the Tron surface.
+function matchController(browser, query, original = query) {
+    const ownerId = browser.currentTab && browser.currentTab.tabId;
+    let position = 0;
+    function collect() {
+        if (browser.isPrivateMode || !browser.currentTab || browser.currentTab.tabId !== ownerId)
+            return [];
+        if (!query.trim())
+            return startingPoints(browser.bookmarks, browser.history).slice(0, suggestionLimit);
+        const tabs = [];
+        for (let i = 0; i < browser.tabs.count; ++i) {
+            const tab = browser.tabs.get(i);
+            if (tab.tabId !== ownerId)
+                tabs.push(tab);
+        }
+        return localResults(query, tabs, browser.bookmarks, browser.history, 8);
+    }
+    const rows = collect();
+    function snapshot() {
+        const row = rows[position - 1];
+        return { matchCount: rows.length, matchPosition: position, switchTab: !!row && row.kind === "tab" };
+    }
+    // The host destroys the controller on edit, blur or profile change.
+    function dispatch(action, step = 1) {
+        if (action === "cancelMatch")
+            position = 0;
+        else if (action === "previewMatch" && rows.length)
+            position = step < 0 ? (position <= 1 ? rows.length : position - 1) : position % rows.length + 1;
+        const row = rows[position - 1];
+        if (!row)
+            return original;
+        if (!collect().some(r => r.kind === row.kind && r.tabId === row.tabId && r.value === row.value)) {
+            position = 0;
+            rows.length = 0;
+            return original;
+        }
+        if (action === "acceptMatch") {
+            rows.length = 0;
+            position = 0;
+            if (row.kind === "tab")
+                browser.switchToTab(row.tabId);
+            else
+                browser.navigateTo(row.value);
+            return null;
+        }
+        return row.value;
+    }
+    return {snapshot: snapshot, dispatch: dispatch};
 }
