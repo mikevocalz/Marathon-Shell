@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 import runpy
-import stat
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -39,7 +39,8 @@ class RabbitPreview(unittest.TestCase):
             def start():
                 return subprocess.run([str(session)], env=env, text=True, capture_output=True)
             self.assertNotEqual(start().returncode, 0)
-            os.mknod(tmp + "/wayland-2", stat.S_IFSOCK | 0o600)
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as display:
+                display.bind(tmp + "/wayland-2")
             result = start()
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(),

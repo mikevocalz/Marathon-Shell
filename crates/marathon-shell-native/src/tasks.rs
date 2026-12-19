@@ -240,6 +240,17 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "spawnRequested"]
         fn spawn_requested(self: Pin<&mut Tasks>, command: &QString, env: &QMap_QString_QVariant);
+        /// A marathon-app-runner, started as `program` and `arguments` with no
+        /// shell; `command` only names it.
+        #[qsignal]
+        #[cxx_name = "spawnRunnerRequested"]
+        fn spawn_runner_requested(
+            self: Pin<&mut Tasks>,
+            command: &QString,
+            program: &QString,
+            arguments: &QStringList,
+            env: &QMap_QString_QVariant,
+        );
         #[qsignal]
         #[cxx_name = "closeWindowRequested"]
         fn close_window_requested(self: Pin<&mut Tasks>, surface_id: i32);
@@ -270,6 +281,8 @@ pub mod qobject {
         fn app_launched(self: Pin<&mut Tasks>, command: &QString, pid: i64);
         #[cxx_name = "appClosed"]
         fn app_closed(self: Pin<&mut Tasks>, pid: i64);
+        #[cxx_name = "appStartFailed"]
+        fn app_start_failed(self: Pin<&mut Tasks>, command: &QString);
         /// A new toplevel; true if it is shown. `recent_input`: the user
         /// touched the screen just now.
         #[cxx_name = "windowMapped"]
@@ -428,6 +441,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "systemMenuUnhandled"]
         fn system_menu_unhandled(self: Pin<&mut Tasks>);
+        /// The app in front answered a trackpad step: 1 moved its
+        /// selection, 0 it has none, -1 the selection is at its edge.
+        #[qsignal]
+        #[cxx_name = "trackpadStepAnswered"]
+        fn trackpad_step_answered(self: Pin<&mut Tasks>, dx: i32, dy: i32, result: i32);
         #[qsignal]
         #[cxx_name = "allAppsStopped"]
         fn all_apps_stopped(self: Pin<&mut Tasks>);

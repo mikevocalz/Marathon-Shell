@@ -16,6 +16,7 @@ Item {
     // not a property, so it is read again on locking, waking and swiping.
     property bool sessionOpen: false
     property bool isTransitioningToActiveFrames: false
+    readonly property bool _locked: state === "locked" || state === "pinEntry"
     // The app last minimised. While the switcher shows it, Deckard pauses an
     // Android app rather than stopping it: it keeps its window for the card
     // and opens again without a restart.
@@ -62,7 +63,14 @@ Item {
     property var pendingNotification: null
     property IncomingCallOverlay incomingCallOverlay: null
     property var shellWindow: Window.window
-    readonly property real maxQuickSettingsHeight: shell.height - Constants.statusBarHeight - Constants.safeAreaBottom
+    // A tall shade opens only as far as its content.
+    readonly property real quickSettingsSpace: shell.height - Constants.statusBarHeight - Constants.safeAreaBottom
+    // The shade frosts the whole screen: no edge part-way down it.
+    readonly property real maxQuickSettingsHeight: quickSettingsSpace
+    // How far the shade covers: the status bar's band gives way to it as the dim comes in.
+    readonly property real quickSettingsCover: Math.min(1, quickSettings.drawnHeight / Math.max(1, quickSettingsThreshold))
+    // Over the shade, which reaches under it.
+    readonly property int statusBarZ: quickSettings.visible ? Constants.zIndexQuickSettings + 1 : Constants.zIndexStatusBarApp
     readonly property real quickSettingsThreshold: maxQuickSettingsHeight * Constants.quickSettingsDismissThreshold
     property var pendingLaunch: null
     property bool volumeUpPressed: false
@@ -281,6 +289,50 @@ Item {
         UIStore.openApp(id, entry && entry.name ? entry.name : id, entry && entry.icon ? entry.icon : "");
     }
 
+    // Settings > Keyboard > Key remapping: a key's app or action.
+    function runKeyRemap(target) {
+        if (target.startsWith("app:")) {
+            const id = target.slice(4);
+            const entry = AppModel.findById(id);
+            HapticManager.medium();
+            UIStore.openApp(id, entry && entry.name ? entry.name : id, entry && entry.icon ? entry.icon : "");
+            return;
+        }
+        switch (target.slice(7)) {
+        case "back":
+            handleBackKey();
+            break;
+        case "home":
+            handleHomeKeyPress();
+            break;
+        case "switcher":
+            handleSwitcherKey();
+            break;
+        case "search":
+        case "quicksettings":
+        case "lock":
+            handleShortcut(target.slice(7));
+            break;
+        case "screenshot":
+            handleScreenshotKey();
+            break;
+        case "flashlight":
+            SystemControlStore.toggleFlashlight();
+            HapticManager.light();
+            break;
+        case "silent":
+            SystemControlStore.toggleSilent();
+            HapticManager.light();
+            break;
+        case "brightness-up":
+            SystemControlStore.setBrightnessFromUser(SystemControlStore.brightness + 10);
+            break;
+        case "brightness-down":
+            SystemControlStore.setBrightnessFromUser(SystemControlStore.brightness - 10);
+            break;
+        }
+    }
+
     function handleShortcut(name) {
         if (SessionStore.isLocked)
             return;
@@ -458,6 +510,8 @@ Item {
             compositor.systemScreenshotTriggered.connect(handleScreenshotKey);
             compositor.systemShortcut.connect(handleShortcut);
             compositor.speedKeyRequested.connect(openSpeedKey);
+            compositor.keyRemapTriggered.connect(runKeyRemap);
+            compositor.keyCaptured.connect(SettingsManagerCpp.keyCaptured);
             // Also reset the idle-screen-off timer when the compositor
             // sees ANY input — without this the timer only resets on
             // events that bubble up to the shell's own cursorTracker
@@ -545,18 +599,42 @@ Item {
     // draws with the fast waveform, so the controller never drives a pixel
     // for a change it cannot show (eink.frag).
     layer.enabled: MColors.eink
+    // The switch to fast is not a frame of its own: two levels come with
+    // the next frame drawn anyway, so a tap's answer is the controller's
+    // first burst rather than waiting behind a redraw of the same picture.
     layer.effect: ShaderEffect {
-        readonly property real binary: Display.refreshMode === "fast" ? 1 : 0
+        id: einkOutput
+
+        property real binary: 0
 
         fragmentShader: "qrc:/marathon/shaders/eink.frag.qsb"
+
+        Connections {
+            function onRefreshModeChanged() {
+                if (Display.refreshMode !== "fast")
+                    einkOutput.binary = 0;
+            }
+
+            target: Display
+        }
+        Connections {
+            function onAfterAnimating() {
+                einkOutput.binary = Display.refreshMode === "fast" ? 1 : 0;
+            }
+
+            target: einkOutput.Window.window
+        }
     }
 
-    // Most of the screen changes on a state change: it counts toward the
-    // panel's next ghost clear.
+    // Most of the screen changes on a state change: the panel clears its
+    // ghosts once it rests. Not for the PIN pad, which is typed on at once;
+    // unlocking clears.
     onStateChanged: {
-        if (MColors.eink)
+        if (MColors.eink && state !== "pinEntry")
             Display.contentReplaced();
     }
+    on_LockedChanged: if (MColors.eink && !_locked)
+        Display.unlocked()
     // The PIN pad came up (a swipe, a banner tapped): the lock screen is in use.
     onShowPinScreenChanged: if (showPinScreen)
         lockScreen.engaged()
@@ -926,7 +1004,7 @@ Item {
 
             PropertyChanges {
                 statusBar.visible: true
-                statusBar.z: Constants.zIndexStatusBarApp
+                statusBar.z: shell.statusBarZ
             }
 
             PropertyChanges {
@@ -1220,6 +1298,12 @@ Item {
     Connections {
         target: Display
         ignoreUnknownSignals: true
+        // A wake while the screen is already on (D-Bus, a call, an alarm)
+        // is activity too: the idle timer would blank it moments later.
+        function onScreenStateChanged(on) {
+            if (on)
+                idleScreenTimer.postpone();
+        }
         function onScreenOnChanged() {
             if (Display.screenOn) {
                 dimState.restore();
@@ -1269,6 +1353,19 @@ Item {
         function onSystemMenuUnhandled() {
             if (!SessionStore.isLocked)
                 shell.handleHomeKey();
+        }
+
+        // A step that moved the app's selection ticks; one left past its
+        // edge goes on to Frames, as on the home grid.
+        function onTrackpadStepAnswered(dx, dy, result) {
+            if (result > 0) {
+                HapticManager.light();
+            } else if (result < 0 && dx < 0 && UIStore.appWindowOpen && !SessionStore.isLocked) {
+                shell.handleHomeKey();
+                pageView.trackpadStep(0, 0);
+                pageView.holdTrackpad();
+                HapticManager.light();
+            }
         }
         target: Tasks
     }
@@ -1731,7 +1828,8 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        z: Constants.zIndexStatusBarApp
+        z: shell.statusBarZ
+        underlay: shell.quickSettingsCover
     }
 
     // Who is using the microphone, camera or location: the privacy dot's tap.
@@ -2426,9 +2524,10 @@ Item {
         y: Constants.statusBarHeight
         height: drawnHeight
         maxHeight: shell.maxQuickSettingsHeight
+        availableHeight: shell.quickSettingsSpace
+        surfaceTop: Constants.statusBarHeight
         visible: drawnHeight > 0
         z: Constants.zIndexQuickSettings
-        clip: true
         // Over the lock screen it frosts the lock screen, not the home behind it.
         backdrops: SessionStore.isLocked ? [lockScreen] : UIStore.appWindowOpen ? [appWindowContainer] : [wallpaperImage, mainContent]
         onClosed: {
@@ -2551,10 +2650,13 @@ Item {
             UIStore.closeQuickSettings();
         }
 
+        // As Keel dialogs dim the app; e-paper could only dither it.
         Rectangle {
+            objectName: "quickSettingsDim"
             anchors.fill: parent
+            visible: !MColors.eink
             color: "#000000"
-            opacity: 0.3 * Math.min(1, quickSettings.drawnHeight / Math.max(1, shell.quickSettingsThreshold))
+            opacity: 0.6 * shell.quickSettingsCover
         }
     }
 
@@ -2818,6 +2920,15 @@ Item {
         onResultSelected: result => {
             UnifiedSearchService.executeSearchResult(result);
             UIStore.closeSearch();
+        }
+
+        // Search sits above the lock screen: close it on locking.
+        Connections {
+            target: SessionStore
+            function onIsLockedChanged() {
+                if (SessionStore.isLocked)
+                    UIStore.closeSearch();
+            }
         }
     }
 
@@ -3965,7 +4076,7 @@ Item {
         }
     }
 
-    // The boot splash, carried on from Plymouth's last frame (q25-splash-
+    // The boot splash, carried on from Plymouth's last frame (marathon-splash-
     // greetd.conf stops its bar at half): the same images at the theme's
     // positions and Plymouth's scale, so the hand-over is invisible. The bar
     // fills once what it covers is ready, then the splash fades out.
@@ -4047,6 +4158,24 @@ Item {
         when: shell.compositor !== null
         property: "speedKeyModifier"
         value: DeviceProfile.speedKey || "super"
+    }
+    Binding {
+        target: shell.compositor
+        when: shell.compositor !== null
+        property: "keyRemaps"
+        value: SettingsManagerCpp.keyRemaps || {}
+    }
+    Binding {
+        target: shell.compositor
+        when: shell.compositor !== null
+        property: "keyRemapsActive"
+        value: !SessionStore.isLocked
+    }
+    Binding {
+        target: shell.compositor
+        when: shell.compositor !== null
+        property: "keyCapture"
+        value: SettingsManagerCpp.keyCapture && !SessionStore.isLocked
     }
 
     WheelNavigation {

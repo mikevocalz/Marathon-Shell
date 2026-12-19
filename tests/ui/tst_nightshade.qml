@@ -38,6 +38,7 @@ TestCase {
     function init() {
         Display.nightshade = false;
         Display.sleepScreen = false;
+        Display.sleepScreenRedraws = 0;
         Display.screenOn = true;
         Display.offReasons = [];
         Power.isPluggedIn = true;
@@ -197,6 +198,72 @@ TestCase {
         nightshade.step = 3;
         compare(f.x, Math.round((nightshade.width - f.width) / 2));
         compare(f.y, Math.round((nightshade.height - f.height) / 2));
+    }
+
+    // Minutes from now, at `minute` past the hour.
+    function at(ahead, minute) {
+        const t = new Date(Date.now() + ahead * 60000);
+        t.setMinutes(minute, 0, 0);
+        return t;
+    }
+
+    // With the screen off, the minute's turn puts the sleep screen on the
+    // panel, and what else changed rides along; with it on, the panel draws
+    // it anyway.
+    function test_theSleepScreenRedrawsOnTheMinute() {
+        Display.sleepScreen = true;
+        face();
+        SystemStatusStore.currentTime = new Date();
+        compare(Display.sleepScreenRedraws, 0);
+        Display.screenOn = false;
+        Power.batteryLevel = 81;
+        Power.isCharging = false;
+        NotificationService.unreadCount = 4;
+        WeatherClient.forecast = ({});
+        compare(Display.sleepScreenRedraws, 0);
+        SystemStatusStore.currentTime = at(1, 1);
+        compare(Display.sleepScreenRedraws, 1);
+        Power.batteryLevel = 82;
+    }
+
+    // An hour untouched, only every fifth minute.
+    function test_anHourAsleepItRedrawsEveryFiveMinutes() {
+        Display.sleepScreen = true;
+        face();
+        Display.screenOn = false;
+        SystemStatusStore.currentTime = at(30, 7);
+        compare(Display.sleepScreenRedraws, 1);
+        SystemStatusStore.currentTime = at(180, 7);
+        compare(Display.sleepScreenRedraws, 1);
+        SystemStatusStore.currentTime = at(180, 10);
+        compare(Display.sleepScreenRedraws, 2);
+        SystemStatusStore.currentTime = at(180, 13);
+        compare(Display.sleepScreenRedraws, 2);
+        SystemStatusStore.currentTime = at(180, 15);
+        compare(Display.sleepScreenRedraws, 3);
+
+        Display.turnScreenOn("power key");
+        Display.sleepScreen = true;
+        Display.screenOn = false;
+        SystemStatusStore.currentTime = at(30, 7);
+        compare(Display.sleepScreenRedraws, 4, "a wake starts the hour again");
+        SystemStatusStore.currentTime = new Date();
+    }
+
+    // Larger on e-paper, where the panel is read at arm's length.
+    function test_theSleepScreenIsLarger() {
+        nightshade.idle("idle timer");
+        let f = face();
+        const clock = findChild(f, "nightshadeClock").font.pixelSize;
+        const battery = findChild(f, "nightshadeBattery").children[1].font.pixelSize;
+        Display.nightshade = false;
+        Display.sleepScreen = true;
+        f = face();
+        verify(findChild(f, "nightshadeClock").font.pixelSize > clock);
+        compare(findChild(f, "nightshadeBattery").children[1].font.pixelSize, nightshade.textSize);
+        verify(findChild(f, "nightshadeBattery").children[1].font.pixelSize > battery);
+        compare(findChild(f, "nightshadeDate").font.pixelSize, nightshade.textSize);
+        verify(nightshade.textSize > Silica.Theme.fontSizeExtraLarge);
     }
 
     function test_theBedsideClockHasNoDate() {
