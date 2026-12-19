@@ -61,18 +61,22 @@ Item {
         readonly property bool accent: label === "Done" || (label === "Shift" && panel.shifted)
         height: panel.keyHeight
         Accessible.role: Accessible.Button
-        Accessible.name: label === "⌫" ? "Backspace" : label === "↵" ? "Return" : label
+        Accessible.name: label === "⌫" ? qsTr("Backspace") : label === "↵" ? qsTr("Return") : label === "Space" ? qsTr("Space") : label === "Shift" ? qsTr("Shift") : label === "Done" ? qsTr("Done") : label
         Accessible.onPressAction: if (enabled && visible) panel.press(label)
         Rectangle {
-            anchors.fill: parent; anchors.margins: 2
-            radius: 10
-            color: pointer.pressed ? "#8ef0de" : control.accent ? "#60f7df" : control.special ? "#203644" : "#304958"
+            anchors.fill: parent; anchors.margins: R1Theme.u(2)
+            radius: R1Theme.radius.xl
+            color: pointer.pressed ? R1Theme.colors.marathonTealBright : control.accent ? R1Theme.colors.accent : R1Theme.elevation.getSurface(control.special ? 3 : 5)
             Text {
                 anchors.centerIn: parent
+                width: Math.min(implicitWidth, parent.width - R1Theme.spacing.xs)
+                horizontalAlignment: Text.AlignHCenter
                 text: control.label
-                color: pointer.pressed || control.accent ? "#042d30" : "#f6fbfe"
-                font.pixelSize: control.label.length > 1 ? 19 : 25
+                color: pointer.pressed || control.accent ? R1Theme.colors.textOnAccent : R1Theme.colors.textPrimary
+                font.pixelSize: control.label.length > 1 ? R1Theme.typography.sizeBody : R1Theme.typography.sizeTitle3
                 font.weight: Font.Medium
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: R1Theme.typography.sizeFootnote
             }
         }
         MouseArea {

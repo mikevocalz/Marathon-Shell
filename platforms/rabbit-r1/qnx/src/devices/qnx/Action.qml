@@ -4,25 +4,40 @@ Rectangle {
     id: button
     property string label
     property bool primary: false
+    // A toggle reports its state to assistive technology. Its visible state
+    // is `primary`, which callers bind to the same condition.
+    property bool checkable: false
+    property bool checked: false
     signal clicked()
-    implicitHeight: 40
-    implicitWidth: Math.max(68, caption.implicitWidth + 28)
-    radius: 12
-    color: tap.pressed ? "#89dacf" : primary ? "#52e8c5" : "#233849"
-    border.color: activeFocus ? "white" : "transparent"
+    implicitHeight: R1Theme.constants.touchTargetMinimum
+    implicitWidth: Math.max(R1Theme.constants.touchTargetMinimum, caption.implicitWidth + 2 * R1Theme.spacing.md)
+    radius: R1Theme.radius.xl
+    color: tap.pressed ? R1Theme.colors.marathonTealBright : primary ? R1Theme.colors.accent : R1Theme.elevation.getSurface(4)
+    // The edge keeps the button's bounds at 3:1 or better on every R1
+    // surface; focus widens it to the accent ring the Home grid uses.
+    border.color: activeFocus ? R1Theme.colors.accent : primary || tap.pressed ? "transparent" : R1Theme.colors.onContent(0.4)
+    border.width: activeFocus ? R1Theme.u(2) : 1
     activeFocusOnTab: visible && enabled
     Accessible.role: Accessible.Button
     Accessible.name: label
+    Accessible.checkable: checkable
+    Accessible.checked: checked
     Accessible.onPressAction: if (enabled && visible) clicked()
     Keys.onSpacePressed: clicked()
     Keys.onReturnPressed: clicked()
     Text {
         id: caption
         anchors.centerIn: parent
+        width: Math.min(implicitWidth, button.width - 2 * R1Theme.spacing.sm)
+        horizontalAlignment: Text.AlignHCenter
         text: button.label
-        color: button.primary || tap.pressed ? "#06252b" : "#f2fbff"
-        font.pixelSize: 16
+        color: button.primary || tap.pressed ? R1Theme.colors.textOnAccent : R1Theme.colors.textPrimary
+        font.pixelSize: R1Theme.typography.sizeHeadline
         font.weight: Font.DemiBold
+        // A long label shrinks toward the footnote size before it clips.
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: R1Theme.typography.sizeFootnote
+        elide: Text.ElideRight
     }
     property bool useTapHandler: true
     TapHandler {
