@@ -516,6 +516,10 @@ Window {
         visible: !root.alertShown &&
                  ((root.powerState & 15) !== 0 || root.locked || root.quickOpen || (!root.browserOpen && !root.typingTurn))
         iconFamily: statusFont.name
+        leftColor: "white"
+        centerColor: "white"
+        rightColor: "white"
+        padding: 6
         timeString: root.clockSet ? root.timeText : "Set clock"
         isOnLockScreen: root.locked
         isLocked: root.locked
