@@ -2383,6 +2383,15 @@ Item {
             UnifiedSearchService.executeSearchResult(result);
             UIStore.closeSearch();
         }
+
+        // Search sits above the lock screen: close it on locking.
+        Connections {
+            target: SessionStore
+            function onIsLockedChanged() {
+                if (SessionStore.isLocked)
+                    UIStore.closeSearch();
+            }
+        }
     }
 
     ScreenshotPreview {
