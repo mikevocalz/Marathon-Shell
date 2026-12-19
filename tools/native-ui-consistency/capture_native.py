@@ -348,7 +348,10 @@ def capture_r1(screen, output, manifest):
         manifest["runs"].append(run)
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
                    QT_SCALE_FACTOR="1", MARATHON_CAPTURE_DIR=str(output),
-                   MARATHON_CAPTURE_PREFIX=prefix, LC_ALL="C.UTF-8", TZ="UTC", **extra)
+                   MARATHON_CAPTURE_PREFIX=prefix, LC_ALL="C.UTF-8", TZ="UTC",
+                   # 2026-12-17 08:09:00 UTC: every state renders the same clock,
+                   # so only a theme or text-size change can make frames differ.
+                   MARATHON_CAPTURE_EPOCH_MS="1797494940000", **extra)
         try:
             with log.open("w", encoding="utf-8") as stream:
                 result = subprocess.run([screen, "--self-test", "--capture"], cwd=output, env=env,
