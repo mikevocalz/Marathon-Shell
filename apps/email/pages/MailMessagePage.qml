@@ -30,6 +30,10 @@ Page {
     // Remote images load for this message only, once asked.
     property bool showImages: false
     readonly property bool canShowImages: bodyHtml !== "" && !showImages
+    // Body text stops at about 75 characters a line (40 x fontSizeMedium)
+    // and is centred, so a wide window does not run 160-character lines.
+    readonly property real readingWidth: Math.min(width - 2 * Theme.horizontalPageMargin, 40 * Theme.fontSizeMedium)
+    readonly property real readingX: (width - readingWidth) / 2
 
     function loadMessage() {
         loadState = "loading";
@@ -344,8 +348,8 @@ Page {
             Label {
                 textFormat: Text.PlainText
                 objectName: "plainBody"
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * Theme.horizontalPageMargin
+                x: page.readingX
+                width: page.readingWidth
                 visible: page.loadState === "ready" && page.bodyHtml === ""
                 text: page.bodyPlain !== "" ? page.bodyPlain : qsTr("This message has no text.")
                 wrapMode: Text.Wrap
@@ -357,8 +361,8 @@ Page {
         Loader {
             objectName: "htmlBody"
             y: column.height
-            x: Theme.horizontalPageMargin
-            width: parent.width - 2 * Theme.horizontalPageMargin
+            x: page.readingX
+            width: page.readingWidth
             height: Math.max(0, page.height - column.height)
             active: page.bodyHtml !== ""
             source: "MailHtmlBody.qml"

@@ -22,6 +22,11 @@ Page {
     property bool timedOut: false
     readonly property bool loading: waiting && !timedOut
     readonly property bool syncFailed: app.hasAccount && (syncState === "error" || (waiting && timedOut))
+    // From the expanded size class an opened message reads beside the list
+    // (the Notes workspace pattern); below it the message is pushed.
+    readonly property bool splitView: expandedOrWider
+    readonly property real listWidth: splitView ? Math.min(width * 0.4, Theme.itemSizeLarge * 7) : width
+    readonly property MailMessagePage detailPage: detailStack.currentPage as MailMessagePage
 
     function refilter() {
         for (let i = 0; i < messages.items.count; ++i) {
@@ -38,6 +43,41 @@ Page {
             });
     }
 
+    // Shows a message in the detail pane, replacing the one open there.
+    function showInDetail(id, accountId) {
+        const properties = {
+            app: app,
+            messageId: id,
+            accountId: accountId
+        };
+        if (detailStack.depth > 0)
+            return detailStack.replace(Qt.resolvedUrl("MailMessagePage.qml"), properties, PageStackAction.Immediate);
+        return detailStack.push(Qt.resolvedUrl("MailMessagePage.qml"), properties, PageStackAction.Immediate);
+    }
+
+    function closeDetail() {
+        detailStack.clear();
+    }
+
+    // A resize across the expanded breakpoint keeps the open message: it
+    // moves between the detail pane and a pushed page.
+    function moveOpenMessage() {
+        if (splitView) {
+            const top = pageStack.currentPage as MailMessagePage;
+            if (!top || pageStack.previousPage(top) !== page)
+                return;
+            const id = top.messageId;
+            const accountId = top.accountId;
+            pageStack.pop(page, PageStackAction.Immediate);
+            showInDetail(id, accountId);
+        } else if (detailPage) {
+            const id = detailPage.messageId;
+            const accountId = detailPage.accountId;
+            closeDetail();
+            app.openMessage(id, accountId);
+        }
+    }
+
     function remorseMove(kind) {
         remorse.execute(kind === "archive" ? qsTr("Archived") : qsTr("Deleted"), function () {
             page.app.commitPendingMove();
@@ -46,6 +86,7 @@ Page {
 
     objectName: "inboxPage"
     onSyncStateChanged: timedOut = false
+    onSplitViewChanged: Qt.callLater(moveOpenMessage)
     onStatusChanged: attachAccounts()
     onQueryChanged: refilter()
     onSearchingChanged: if (!searching)
@@ -76,7 +117,7 @@ Page {
         id: header
 
         Column {
-            width: page.width
+            width: page.listWidth
 
             PageHeader {
                 title: page.app.hasAccount ? page.mail.currentFolderName || qsTr("Inbox") : qsTr("Mail")
@@ -101,7 +142,7 @@ Page {
     Column {
         id: searchBar
 
-        width: parent.width
+        width: page.listWidth
         visible: page.searching
 
         Loader {
@@ -132,6 +173,7 @@ Page {
             readonly property string messageId: model.reference ? "message:" + model.reference : String(model.messageId)
             readonly property bool unread: model.unread === true
             readonly property bool attachment: model.hasAttachment == true
+            readonly property bool selected: page.detailPage !== null && page.detailPage.messageId === messageId
 
             hidden: messageId === page.app.pendingMoveId
             contentHeight: Math.max(Theme.itemSizeExtraLarge, messageLabels.height + 2 * Theme.paddingMedium)
@@ -159,6 +201,12 @@ Page {
                 }
             }
 
+            Rectangle {
+                objectName: "selectedMarker"
+                anchors.fill: parent
+                visible: item.selected && !item.highlighted
+                color: Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
+            }
             Rectangle {
                 objectName: "unreadMarker"
                 visible: item.unread
@@ -258,10 +306,10 @@ Page {
         anchors {
             top: page.searching ? searchBar.bottom : parent.top
             left: parent.left
-            right: parent.right
             bottom: parent.bottom
         }
-        clip: page.searching
+        width: page.listWidth
+        clip: page.searching || page.splitView
         model: messages
         header: page.searching ? null : header
 
@@ -324,5 +372,53 @@ Page {
         }
 
         VerticalScrollDecorator {}
+    }
+
+    Rectangle {
+        anchors {
+            top: parent.top
+            bottom: parent.bottom
+            left: view.right
+        }
+        width: Theme.pixelRatio
+        color: Theme.rgba(Theme.primaryColor, Theme.opacityFaint)
+        visible: page.splitView
+    }
+
+    Item {
+        id: detailPane
+
+        objectName: "detailPane"
+        anchors {
+            top: parent.top
+            bottom: parent.bottom
+            right: parent.right
+        }
+        width: page.width - page.listWidth - Theme.pixelRatio
+        visible: page.splitView
+        clip: true
+
+        PageStack {
+            id: detailStack
+
+            objectName: "detailStack"
+            anchors.fill: parent
+        }
+
+        SilicaFlickable {
+            id: detailEmpty
+
+            anchors.fill: parent
+            visible: detailStack.depth === 0
+
+            EmptyState {
+                objectName: "detailPlaceholder"
+                flickable: detailEmpty
+                x: detailEmpty.originX
+                enabled: page.splitView && detailStack.depth === 0 && page.count > 0
+                text: qsTr("Choose a message")
+                hintText: qsTr("It opens here, beside the list")
+            }
+        }
     }
 }

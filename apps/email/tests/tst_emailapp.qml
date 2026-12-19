@@ -404,6 +404,60 @@ TestCase {
         compare(app.unreadCount, 0);
     }
 
+    function resizeApp(app, width) {
+        testCase.width = width;
+        testCase.Window.window.width = width;
+        app.width = width;
+        tryCompare(inbox(app), "width", width);
+        verify(waitForRendering(inbox(app)));
+    }
+
+    // From the expanded size class (840 units) a tapped message opens beside
+    // the list instead of replacing it; the row stays marked.
+    function test_expandedInboxShowsMessageBesideList() {
+        withMessages();
+        const app = makeApp();
+        resizeApp(app, 900 * 2 * Theme.pixelRatio);
+        const page = inbox(app);
+        verify(page.splitView);
+        mouseClick(delegateAt(view(app), 1));
+        tryVerify(() => page.detailPage !== null && page.detailPage.messageId === "2");
+        compare(app.pageStack.depth, 1);
+        const list = view(app);
+        const pane = findChild(page, "detailPane");
+        verify(list.mapToItem(page, list.width, 0).x <= pane.mapToItem(page, 0, 0).x);
+        verify(findChild(delegateAt(list, 1), "selectedMarker").visible);
+        resizeApp(app, 540);
+    }
+
+    // Narrowing below 840 units moves the open message to a pushed page.
+    function test_narrowingKeepsTheOpenMessage() {
+        withMessages();
+        const app = makeApp();
+        resizeApp(app, 900 * 2 * Theme.pixelRatio);
+        app.openMessage("2");
+        tryVerify(() => inbox(app).detailPage !== null);
+        resizeApp(app, 540);
+        const msg = pushed(app, 2);
+        compare(msg.messageId, "2");
+        compare(inbox(app).detailPage, null);
+    }
+
+    // A wide message page keeps the body to a reading measure, centred.
+    function test_messageBodyKeepsReadingWidth() {
+        withMessages();
+        const app = makeApp();
+        resizeApp(app, 700 * 2 * Theme.pixelRatio);
+        verify(!inbox(app).splitView);
+        app.openMessage("2");
+        const msg = pushed(app, 2);
+        tryCompare(msg, "loadState", "ready");
+        const body = findChild(msg, "plainBody");
+        verify(body.width <= 40 * Theme.fontSizeMedium + 0.5, "body width " + body.width);
+        fuzzyCompare(body.x, (msg.width - body.width) / 2, 1);
+        resizeApp(app, 540);
+    }
+
     function test_contextMarkUnread() {
         withMessages();
         const app = makeApp();
