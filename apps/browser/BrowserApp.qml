@@ -12,6 +12,11 @@ import "cover"
 ApplicationWindow {
     id: app
 
+    // A cold shell launch supplies these context properties. Tests and
+    // embedded hosts can override them explicitly.
+    property string route: typeof MARATHON_APP_ROUTE !== "undefined" ? MARATHON_APP_ROUTE : ""
+    property var routeParams: typeof MARATHON_APP_ROUTE_PARAMS !== "undefined" ? MARATHON_APP_ROUTE_PARAMS : ""
+
     property var bookmarkStore: ConfigurationValue {
         key: "/apps/browser/bookmarks"
         defaultValue: "[]"
@@ -215,6 +220,15 @@ ApplicationWindow {
         updatingTabUrl = false;
     }
 
+    function openExternalRoute(route, params) {
+        const url = Logic.routedHttpUrl(route, params);
+        if (!url)
+            return false;
+        navigateTo(url);
+        activate();
+        return true;
+    }
+
     function goBack() {
         if (webLayer)
             webLayer.goBack();
@@ -332,6 +346,7 @@ ApplicationWindow {
         restoreTabs();
         if (tabs.count === 0)
             createNewTab(undefined, false);
+        openExternalRoute(route, routeParams);
     }
     Component.onDestruction: saveTabs()
 
@@ -346,8 +361,8 @@ ApplicationWindow {
     Connections {
         target: Navigation
         function onDeepLinkRequested(appId, route, params) {
-            if (appId === "browser" && params && params.url)
-                app.navigateTo(params.url);
+            if (appId === "browser")
+                app.openExternalRoute(route, params);
         }
     }
 

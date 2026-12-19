@@ -77,7 +77,7 @@ TestCase {
     }
 
     function test_openOnlyWebAddresses() {
-        for (const url of ["javascript:alert(1)", "file:///etc/passwd", "example.com"]) {
+        for (const url of ["javascript:alert(1)", "file:///etc/passwd", "example.com", "https://user:secret@example.com/", "https://example.com\\@other.test/", "https://example.com/\u202Eprivate"]) {
             const call = KeelActions.invoke("browser.open", {
                 url: url
             });
