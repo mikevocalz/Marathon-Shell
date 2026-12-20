@@ -74,7 +74,9 @@ ApplicationWindow {
     readonly property var history: Logic.parseList(historyStore.value)
     readonly property var recentlyClosed: Logic.closedTabs(closedStore.value)
     readonly property var archivedTabs: Logic.archivedTabs(archiveStore.value)
-    readonly property bool canArchiveCurrentTab: Logic.archivableTab(currentTab, isPrivateMode)
+    function canArchiveCurrentTab() {
+        return Logic.archivableTab(currentTab, isPrivateMode);
+    }
     readonly property string searchEngineName: engineStore.value
     readonly property string searchEngineUrl: engineUrlStore.value
     readonly property string homepageUrl: homepageStore.value
@@ -176,7 +178,7 @@ ApplicationWindow {
     }
 
     function archiveCurrentTab() {
-        if (!canArchiveCurrentTab)
+        if (!canArchiveCurrentTab())
             return false;
         archiveStore.value = JSON.stringify(Logic.rememberArchived(archivedTabs, currentTab, Date.now()));
         closeTab(currentTab.tabId, false);

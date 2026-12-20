@@ -69,7 +69,7 @@ Page {
         {
             action: "archive",
             label: qsTr("Archive tab"),
-            disabled: !browser.canArchiveCurrentTab
+            disabled: !browser.canArchiveCurrentTab()
         },
         {
             action: "copyLink",

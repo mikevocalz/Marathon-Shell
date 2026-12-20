@@ -236,7 +236,7 @@ TestCase {
         app.navigateTo(url);
         app.tabs.setProperty(app.currentTabIndex, "title", "Reading");
         app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
-        verify(app.canArchiveCurrentTab);
+        verify(app.canArchiveCurrentTab());
         verify(app.archiveCurrentTab());
         compare(app.closedUrl, "");
         compare(app.archivedTabs.length, 1);
