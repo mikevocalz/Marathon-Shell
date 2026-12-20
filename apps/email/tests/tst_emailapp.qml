@@ -469,7 +469,10 @@ TestCase {
         const body = findChild(msg, "plainBody");
         verify(body.width <= 40 * Theme.fontSizeMedium + 0.5, "body width " + body.width);
         fuzzyCompare(body.x, (msg.width - body.width) / 2, 1);
-        resizeApp(app, 540);
+        // The inbox is under the message page and keeps its old width, so
+        // only the window is put back.
+        testCase.width = 540;
+        testCase.Window.window.width = 540;
     }
 
     function test_contextMarkUnread() {

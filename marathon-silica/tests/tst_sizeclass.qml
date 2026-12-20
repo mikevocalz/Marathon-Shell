@@ -12,10 +12,15 @@ TestCase {
     width: 540
     height: 960
 
+    // A page takes its width from the window it is shown in.
     Component {
-        id: page
+        id: window
 
-        Page {}
+        ApplicationWindow {
+            initialPage: Component {
+                Page {}
+            }
+        }
     }
 
     // Breakpoints are scaled units (2 * pixelRatio px), so one rule holds on
@@ -55,9 +60,13 @@ TestCase {
         ];
     }
     function test_classFollowsScaledUnits(data) {
-        const p = createTemporaryObject(page, testCase, {
-            width: data.units * 2 * Theme.pixelRatio
+        const w = createTemporaryObject(window, testCase, {
+            width: data.units * 2 * Theme.pixelRatio,
+            height: 960
         });
+        tryVerify(() => w.pageStack.currentPage !== null && !w.pageStack.busy);
+        const p = w.pageStack.currentPage;
+        tryCompare(p, "width", data.units * 2 * Theme.pixelRatio);
         fuzzyCompare(p.widthUnits, data.units, 0.001);
         compare(p.sizeClass, data.cls);
         compare(p.mediumOrWider, data.cls !== "compact");
