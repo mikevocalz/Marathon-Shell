@@ -18,6 +18,12 @@ PR 32 now carries the same browser mount, approved mountain and clock assets, lo
 
 The pre-push checks also passed 11 browser logic tests and the offscreen Qt owner scenarios for search, recovery, start, panels, screen-reader actions, stale dispatch, private transitions, tablet keyboard navigation and inactive-page guards. The QML files matched Qt 6.10 formatting. [CI run 50482444678](https://github.com/mikevocalz/Marathon-Shell/actions/runs/50482444678), format, native UI consistency and APK research checks passed on the R1 integration and confirmation revision.
 
+## Linux R1 shell host evidence
+
+[R1 host job 156076073583](https://github.com/mikevocalz/Marathon-Shell/actions/runs/50581678897/job/156076073583) built and linked the Linux R1 shell host on Qt 6.12.1, passed 7/7 shell tests and produced nine 480 × 640 frames for each requested appearance fixture. The manifest records that day, night and large-text frames are byte-identical because the R1 shell has no appearance or text-size path, and that reduced motion is unavailable. Its self-test visits lock, home, quick settings and tiles; it does not enter Shuri.
+
+This closes a Linux shell link and deterministic capture check only. It is not a QNX build, does not load Keel or the React Native browser surface, and is not display, touch or wheel evidence from an R1.
+
 ## Gates still open
 
 The hosted integration check establishes dependency resolution, mounted component behavior, Metro selection and Hermes bytecode. It does not compile `rnqnx_react_host`, link the Qt browser plugin, boot QNX, or exercise the Rabbit display, wheel, touch, keyboard, rotation, screen reader, private profile and system share target. A QNX SDP build and physical R1 evidence remain mandatory before the native mount, R1 matrix columns or S18 can be marked verified.
