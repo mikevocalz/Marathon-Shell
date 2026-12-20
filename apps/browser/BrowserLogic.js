@@ -389,7 +389,7 @@ function localResults(query, tabs, bookmarks, history, limit, archive) {
     return out;
 }
 
-function suggestions(query, bookmarks, history, engineName, tabs) {
+function suggestions(query, bookmarks, history, engineName, tabs, archive) {
     const q = String(query || "").trim();
     if (!q)
         return startingPoints(bookmarks, history);
@@ -400,8 +400,38 @@ function suggestions(query, bookmarks, history, engineName, tabs) {
     }
     out.push({ kind: "search", title: qsTr("Search %1 for \"%2\"").arg(engineName).arg(q), subtitle: "", value: q });
     // Reserve room for the explicit address and search actions.
-    const local = localResults(q, tabs || [], bookmarks, history, suggestionLimit - out.length);
+    const local = localResults(q, tabs || [], bookmarks, history, suggestionLimit - out.length, archive);
     return local.filter(row => row.kind === "tab").concat(out, local.filter(row => row.kind !== "tab"));
+}
+
+// The non-Fabric address editor uses the same local sources as the Tron owner.
+function addressRows(browser, query) {
+    if (browser.isPrivateMode)
+        return suggestions(query, [], [], browser.searchEngineName);
+    const tabs = [];
+    for (let i = 0; i < browser.tabs.count; ++i) {
+        const tab = browser.tabs.get(i);
+        if (browser.currentTab && tab.tabId !== browser.currentTab.tabId)
+            tabs.push(tab);
+    }
+    return suggestions(query, browser.bookmarks, browser.history, browser.searchEngineName, tabs, browser.archivedTabs);
+}
+
+function selectLocalRow(browser, row) {
+    if (!row || browser.isPrivateMode || !canPreview(row.value))
+        return false;
+    if (row.kind === "tab") {
+        const index = browser.indexOfTab(row.tabId);
+        if (index < 0 || browser.tabs.get(index).url !== row.value)
+            return false;
+        browser.switchToTab(row.tabId);
+        return true;
+    }
+    if (row.kind === "archive") {
+        const index = browser.archivedTabs.findIndex(entry => entry.url === row.value);
+        return index >= 0 && browser.restoreArchived(index);
+    }
+    return false;
 }
 
 function matches(list, query) {

@@ -531,7 +531,7 @@ Page {
         visible: root.browser.editingAddress && count > 0
         verticalLayoutDirection: ListView.BottomToTop
         clip: true
-        model: root.browser.editingAddress && !matches.bridge ? Logic.suggestions(addressField.text === (root.tab ? root.tab.url : "") ? "" : addressField.text, root.browser.isPrivateMode ? [] : root.browser.bookmarks, root.browser.isPrivateMode ? [] : root.browser.history, root.browser.searchEngineName) : []
+        model: root.browser.editingAddress && !matches.bridge ? Logic.addressRows(root.browser, addressField.text === (root.tab ? root.tab.url : "") ? "" : addressField.text) : []
 
         delegate: ListItem {
             id: suggestion
@@ -539,8 +539,16 @@ Page {
             required property var modelData
 
             contentHeight: Theme.itemSizeMedium
-            Accessible.name: modelData.title
-            onClicked: root.open(modelData.value)
+            readonly property string actionTitle: modelData.kind === "tab" ? qsTr("Switch to %1").arg(modelData.title) : modelData.kind === "archive" ? qsTr("Restore %1").arg(modelData.title) : modelData.title
+            Accessible.name: actionTitle
+            onClicked: {
+                if (modelData.kind === "tab" || modelData.kind === "archive") {
+                    if (Logic.selectLocalRow(root.browser, modelData))
+                        root.stopEditing();
+                } else {
+                    root.open(modelData.value);
+                }
+            }
 
             Icon {
                 id: kindIcon
@@ -572,7 +580,7 @@ Page {
 
                 Label {
                     width: parent.width
-                    text: suggestion.modelData.title
+                    text: suggestion.actionTitle
                     truncationMode: TruncationMode.Fade
                     color: suggestion.highlighted ? Theme.highlightColor : Theme.primaryColor
                 }
