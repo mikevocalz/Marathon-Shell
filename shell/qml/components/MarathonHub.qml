@@ -66,15 +66,23 @@ Rectangle {
         taskCapture.open = false;
     }
 
+    // The events saved on this device could not be read: an agenda without
+    // them is not an empty day.
+    property bool localAgendaFailed: false
+    readonly property bool accountAgendaFailed: CalendarEventsClient.state === "unavailable"
+
     function refreshAgenda() {
         let events = SettingsManagerCpp.get("calendar/events", []);
+        let failed = false;
         if (typeof events === "string") {
             try {
                 events = JSON.parse(events);
             } catch (e) {
                 events = [];
+                failed = true;
             }
         }
+        hub.localAgendaFailed = failed;
         hub.agenda = Agenda.forDay(events.concat(CalendarEventsClient.events), new Date());
     }
 
@@ -467,6 +475,16 @@ Rectangle {
                 }
             }
 
+            Silica.Label {
+                objectName: "hubAgendaError"
+                width: parent.width
+                visible: hub.localAgendaFailed || hub.accountAgendaFailed
+                text: hub.localAgendaFailed ? qsTr("Couldn't read the events saved on this device.") : qsTr("Couldn't refresh account calendars. Showing the events already loaded.")
+                color: Silica.Theme.secondaryHighlightColor
+                font.pixelSize: Silica.Theme.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+
             // BB10's account list as chips: one per app, with what is
             // unread. Unread triage is useful even with a single source.
             Flickable {
@@ -517,7 +535,7 @@ Rectangle {
                 objectName: "hubEmptyState"
                 width: parent.width
                 visible: hub.agenda.length === 0 && list.count === 0
-                text: hub.unreadOnly ? qsTr("No unread notifications") : qsTr("Nothing new")
+                text: hub.unreadOnly ? qsTr("No unread notifications") : qsTr("No notifications")
                 color: Silica.Theme.secondaryColor
                 font.pixelSize: Silica.Theme.fontSizeSmall
             }

@@ -9,6 +9,12 @@ Page {
 
     property var phone
 
+    // The call actions stay one group. On a tablet or desktop window the
+    // column is capped at Keel's large button width (444 at pixelRatio 1)
+    // times 1.5 and centred, instead of spreading Message and Decline to the
+    // window edges. Theme.dp keeps the cap independent of the screen width.
+    readonly property real actionColumnWidth: Math.min(width - 2 * Theme.horizontalPageMargin, Theme.dp(666))
+
     backNavigation: false
 
     SilicaFlickable {
@@ -39,15 +45,38 @@ Page {
                 color: Theme.highlightColor
             }
             Label {
+                id: callerLabel
+
+                // Width of the widest word at fontSizeHuge. The name shrinks
+                // until that word fits, down to fontSizeExtraLarge, so lines
+                // break between words ("Internationa / l" on a 412 px
+                // clamshell otherwise). Only a word too wide even at the
+                // smallest size may break inside itself.
+                readonly property real widestWord: {
+                    let widest = 0;
+                    for (const word of text.split(/\s+/))
+                        widest = Math.max(widest, callerMetrics.advanceWidth(word));
+                    return widest;
+                }
+                readonly property bool wordsFit: widestWord * font.pixelSize / Theme.fontSizeHuge <= width
+
                 textFormat: Text.PlainText
                 objectName: "callerLabel"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: root.phone.callName || Phone.format(root.phone.callNumber) || qsTr("Unknown number")
-                font.pixelSize: Theme.fontSizeHuge
-                font.weight: Font.ExtraLight
-                wrapMode: Text.Wrap
+                font.pixelSize: widestWord > width ? Math.max(Theme.fontSizeExtraLarge, Math.floor(Theme.fontSizeHuge * width / widestWord)) : Theme.fontSizeHuge
+                font.weight: Font.Light
+                wrapMode: wordsFit ? Text.WordWrap : Text.WrapAtWordBoundaryOrAnywhere
                 Accessible.role: Accessible.Heading
+
+                FontMetrics {
+                    id: callerMetrics
+
+                    font.family: callerLabel.font.family
+                    font.weight: callerLabel.font.weight
+                    font.pixelSize: Theme.fontSizeHuge
+                }
             }
             Label {
                 textFormat: Text.PlainText
@@ -66,7 +95,8 @@ Page {
     Grid {
         id: actions
 
-        width: parent.width - 2 * Theme.horizontalPageMargin
+        objectName: "callActions"
+        width: root.actionColumnWidth
         anchors {
             horizontalCenter: parent.horizontalCenter
             bottom: answerButton.top
@@ -118,7 +148,10 @@ Page {
             bottom: parent.bottom
             bottomMargin: 2 * Theme.paddingLarge
         }
-        preferredWidth: Math.min(Theme.buttonWidthLarge, parent.width - 2 * Theme.horizontalPageMargin)
+        preferredWidth: Math.min(Theme.buttonWidthLarge, root.actionColumnWidth)
+        // The one action that matters is drawn at itemSizeMedium (50 units),
+        // not Keel's 35-unit default.
+        implicitHeight: Theme.itemSizeMedium
         icon.source: "image://theme/icon-m-answer"
         text: qsTr("Answer")
         Accessible.name: qsTr("Answer call from %1").arg(root.phone.callName || root.phone.callNumber)

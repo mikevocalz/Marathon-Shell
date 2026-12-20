@@ -16,6 +16,8 @@ Page {
     objectName: "triagePage"
 
     property var items: []
+    // Pilot did not answer: no list, as opposed to an empty one.
+    property bool failed: false
     readonly property var bucketOrder: ["act_now", "today", "later", "ignore"]
 
     ListModel {
@@ -23,7 +25,9 @@ Page {
     }
 
     function reload() {
-        items = JSON.parse(Pilot.triage());
+        var answer = JSON.parse(Pilot.triage() || "[]");
+        failed = !Array.isArray(answer);
+        items = failed ? [] : answer;
         var rows = items.slice(0);
         rows.sort(function (a, b) {
             var d = page.rank(a.bucket) - page.rank(b.bucket);
@@ -72,6 +76,7 @@ Page {
                 onClicked: pageStack.push(Qt.resolvedUrl("SettingsPage.qml"))
             }
             MenuItem {
+                objectName: "triageRefresh"
                 text: qsTr("Refresh")
                 onClicked: page.reload()
             }
@@ -119,8 +124,16 @@ Page {
             }
         }
 
-        ViewPlaceholder {
-            enabled: sorted.count === 0
+        ErrorState {
+            objectName: "triageError"
+            enabled: sorted.count === 0 && page.failed
+            text: qsTr("Couldn't load Pilot events. Pull down to try again.")
+            onRetry: page.reload()
+        }
+
+        EmptyState {
+            objectName: "triageEmpty"
+            enabled: sorted.count === 0 && !page.failed
             text: qsTr("No events")
             hintText: qsTr("Pull down to open Settings and turn on notification sorting")
         }

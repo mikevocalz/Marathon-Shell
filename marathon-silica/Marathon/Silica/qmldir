@@ -8,6 +8,10 @@ ComboBox 1.0 ComboBox.qml
 ContextMenu 1.0 ContextMenu.qml
 DatePickerDialog 1.0 DatePickerDialog.qml
 Dialog 1.0 Dialog.qml
+EmptyState 1.0 EmptyState.qml
+ErrorState 1.0 ErrorState.qml
+LoadingState 1.0 LoadingState.qml
+PermissionState 1.0 PermissionState.qml
 DialogHeader 1.0 DialogHeader.qml
 DetailItem 1.0 DetailItem.qml
 FocusFrame 1.0 FocusFrame.qml

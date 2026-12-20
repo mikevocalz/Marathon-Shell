@@ -66,6 +66,7 @@ TestCase {
         SettingsManagerCpp.timeFormat = "12h";
         SettingsManagerCpp.store = {};
         CalendarEventsClient.events = [];
+        CalendarEventsClient.state = "ready";
         hub.refreshAgenda();
         Keel.Ambience.applyForwarded("/desktop/sailfish/silica/font_size_multiplier=1");
         NotificationService.clear();
@@ -145,6 +146,29 @@ TestCase {
         compare(SettingsManagerCpp.get("calendar/events", []).length, 1);
         CalendarEventsClient.events = [];
         tryCompare(hub, "agenda", [local]);
+    }
+
+    function test_unreadableSavedEventsShowAnErrorNotAnEmptyDay() {
+        const error = findChild(hub, "hubAgendaError");
+        verify(!error.visible);
+        SettingsManagerCpp.set("calendar/events", "{not json");
+        hub.refreshAgenda();
+        tryCompare(error, "visible", true);
+        compare(error.text, "Couldn't read the events saved on this device.");
+        compare(hub.agenda.length, 0);
+
+        SettingsManagerCpp.set("calendar/events", "[]");
+        hub.refreshAgenda();
+        tryCompare(error, "visible", false);
+    }
+
+    function test_unavailableAccountCalendarsShowAnError() {
+        const error = findChild(hub, "hubAgendaError");
+        CalendarEventsClient.state = "unavailable";
+        tryCompare(error, "visible", true);
+        compare(error.text, "Couldn't refresh account calendars. Showing the events already loaded.");
+        CalendarEventsClient.state = "ready";
+        tryCompare(error, "visible", false);
     }
 
     function test_dayLabels() {
@@ -478,7 +502,7 @@ TestCase {
     function test_unreadFilterTracksReadChangesAndEmptyState() {
         const list = findChild(hub, "hubList");
         const empty = findChild(hub, "hubEmptyState");
-        compare(empty.text, "Nothing new");
+        compare(empty.text, "No notifications");
         addNotification(1, "mail");
         addNotification(2, "messages");
         hub.filterApp = "mail";

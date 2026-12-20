@@ -212,7 +212,9 @@ TestCase {
         const people = findChild(app.pageStack.currentPage, "people");
         if (data.revoke) {
             tryCompare(people, "count", 0);
-            compare(findChild(people, "peoplePlaceholder").text, "Contacts access is off");
+            verify(findChild(people, "peoplePermission").enabled);
+            verify(!findChild(people, "peoplePlaceholder").enabled);
+            compare(findChild(people, "peoplePermission").text, "Contacts access is off");
             compare(Contacts.contacts.length, 3);
         } else {
             tryCompare(people, "count", 2);

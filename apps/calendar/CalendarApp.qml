@@ -17,8 +17,20 @@ ApplicationWindow {
     readonly property var events: Calendar.events || []
     readonly property string syncedState: Calendar.syncedState
 
+    // Account events are loading or missing, so an empty list is not the whole answer.
+    readonly property bool accountsPending: syncedState === "loading" || syncedState === "denied" || syncedState === "unavailable"
+    // Shown above events whenever account calendars are missing from them.
+    readonly property string accountNotice: syncedState === "denied" ? qsTr("Calendar can't see your account events. Allow Calendar access in Settings › Apps.") : syncedState === "unavailable" ? qsTr("Account calendars couldn't refresh. Showing the events already loaded.") : ""
+
     function refreshSynced() {
         Calendar.refreshSynced();
+    }
+
+    // A refusal the person has seen is not asked again, so access is changed in Settings.
+    function openAccessSettings() {
+        Navigation.launchAppWithRoute("settings", "appmanager/" + appId, JSON.stringify({
+            appId: appId
+        }));
     }
 
     function eventsOn(date) {

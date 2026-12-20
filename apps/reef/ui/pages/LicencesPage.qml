@@ -116,10 +116,17 @@ Page {
 
         // Below the header and any failure it shows, however tall a large
         // text size makes them (it sits a third of the way down otherwise).
-        ViewPlaceholder {
+        LoadingState {
+            objectName: "licencesLoading"
+            running: Reef.busy && list.count === 0
+            text: qsTr("Loading licences")
+        }
+
+        EmptyState {
             id: placeholder
+            objectName: "licencesEmpty"
             verticalOffset: Math.max(0, (list.headerItem ? list.headerItem.height : 0) + Theme.paddingLarge - (list.height / 3 - placeholder.height / 2))
-            enabled: list.count === 0
+            enabled: list.count === 0 && !Reef.busy
             text: qsTr("No licences")
             hintText: qsTr("Apps you buy on reefstore.app come with a licence. Pull down to add one.")
         }

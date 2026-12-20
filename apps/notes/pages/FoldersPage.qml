@@ -20,9 +20,19 @@ Page {
         }
         model: Store.folders(page.store.notes)
 
-        ViewPlaceholder {
+        ErrorState {
+            objectName: "foldersRecovery"
             x: view.originX
-            enabled: page.store.notes.length === 0
+            enabled: page.store.notes.length === 0 && page.store.storageProtected
+            text: qsTr("Notes need recovery")
+            hintText: qsTr("Open Recovery to copy the original data")
+            actionText: ""
+        }
+
+        EmptyState {
+            objectName: "foldersPlaceholder"
+            x: view.originX
+            enabled: page.store.notes.length === 0 && !page.store.storageProtected
             text: qsTr("No folders")
             hintText: qsTr("Add a #tag to a note to file it here")
         }

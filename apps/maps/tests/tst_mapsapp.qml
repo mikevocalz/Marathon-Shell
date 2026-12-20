@@ -516,6 +516,29 @@ TestCase {
         verify(app.awaitingStartPoint);
     }
 
+    // A failed reroute says so instead of listing the old mode's turns.
+    function test_failedRouteShowsErrorState() {
+        const app = makeApp();
+        Location.moveTo(10, 1);
+        app.selectPlace(place);
+        app.requestDirections();
+        routed(app);
+        findChild(findChild(current(app), "modes").menu, "walkMode").clicked();
+        app.router.routing = false;
+        app.router.routeFailed("timed out");
+        const error = findChild(current(app), "routeError");
+        verify(error.enabled);
+        compare(error.text, "Couldn't find a route");
+        compare(findChild(current(app), "maneuverView").count, 0);
+        error.retry();
+        compare(app.router.requests.length, 3);
+        verify(!error.enabled);
+        app.router.routing = false;
+        app.router.routeReady(geojson, maneuvers, 80, 222, null);
+        verify(!error.enabled);
+        compare(findChild(current(app), "maneuverView").count, 3);
+    }
+
     function test_previewHasOnePrimaryAction() {
         const app = makeApp();
         routed(app);

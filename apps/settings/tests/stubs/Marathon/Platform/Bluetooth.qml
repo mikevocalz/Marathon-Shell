@@ -2,6 +2,7 @@ pragma Singleton
 import QtQml
 
 QtObject {
+    property bool available: true
     property bool enabled: false
     property bool scanning: false
     property var devices: []
@@ -9,6 +10,7 @@ QtObject {
     property var calls: []
 
     function reset() {
+        available = true;
         enabled = false;
         scanning = false;
         devices = [];

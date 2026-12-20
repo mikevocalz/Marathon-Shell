@@ -22,6 +22,8 @@ ApplicationWindow {
     property string routeParams: typeof MARATHON_APP_ROUTE_PARAMS !== "undefined" ? MARATHON_APP_ROUTE_PARAMS : ""
     // The file "/image" asked for, until the library lists it.
     property string pendingUrl: ""
+    // Without the storage grant the library answers with nothing, which is not "no photos".
+    property bool storageAllowed: true
 
     function refresh() {
         photos = MediaLibrary.getAllPhotos();
@@ -63,6 +65,13 @@ ApplicationWindow {
         MediaLibrary.deleteMedia(id);
     }
 
+    // A refusal the person has seen is not asked again, so access is changed in Settings.
+    function openAccessSettings() {
+        Navigation.launchAppWithRoute("settings", "appmanager/" + appId, JSON.stringify({
+            appId: appId
+        }));
+    }
+
     appId: "gallery"
     cover: Component {
         GalleryCover {
@@ -76,6 +85,7 @@ ApplicationWindow {
         }
     }
     Component.onCompleted: {
+        storageAllowed = Permissions.hasPermission(appId, "storage");
         MediaLibrary.scanLibraryAsync();
         openRoute(route, routeParams);
         Qt.callLater(refresh);
@@ -97,6 +107,19 @@ ApplicationWindow {
             // Pictures' subfolders are not watched: a new screenshot needs a scan.
             if (root.pendingUrl !== "")
                 MediaLibrary.scanLibraryAsync();
+        }
+    }
+
+    Connections {
+        target: Permissions
+
+        function onPermissionGranted(appId, permission) {
+            if (appId === root.appId && permission === "storage")
+                root.storageAllowed = true;
+        }
+        function onPermissionDenied(appId, permission) {
+            if (appId === root.appId && permission === "storage")
+                root.storageAllowed = false;
         }
     }
 

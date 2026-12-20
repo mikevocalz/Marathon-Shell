@@ -87,8 +87,8 @@ Page {
                 objectName: "calendarLoadNotice"
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
-                visible: page.app.syncedState === "unavailable" || page.app.syncedState === "denied"
-                text: page.app.syncedState === "denied" ? qsTr("Calendar permission is needed to show account events.") : qsTr("Account calendars couldn’t refresh. Showing the events already loaded.")
+                visible: text !== ""
+                text: page.app.accountNotice
                 wrapMode: Text.Wrap
                 color: Theme.secondaryColor
                 font.pixelSize: Theme.fontSizeSmall
@@ -144,11 +144,18 @@ Page {
                         }
                     }
 
+                    LoadingState {
+                        objectName: "dayLoading"
+                        visible: running
+                        running: page.dayEvents.length === 0 && page.app.syncedState === "loading"
+                        text: qsTr("Loading events")
+                    }
+
                     Label {
                         objectName: "noEvents"
                         x: Theme.horizontalPageMargin
                         width: parent.width - 2 * Theme.horizontalPageMargin
-                        visible: page.dayEvents.length === 0
+                        visible: page.dayEvents.length === 0 && page.app.syncedState !== "loading"
                         text: qsTr("No events")
                         horizontalAlignment: Text.AlignHCenter
                         color: Theme.secondaryHighlightColor

@@ -46,9 +46,34 @@ Page {
             }
         }
 
-        ViewPlaceholder {
+        readonly property bool noMatches: page.results.length === 0 && page.query.trim() !== ""
+
+        LoadingState {
+            objectName: "searchLoading"
+            running: view.noMatches && page.app.syncedState === "loading"
+            text: qsTr("Loading events")
+        }
+
+        PermissionState {
+            objectName: "searchPermission"
+            enabled: view.noMatches && page.app.syncedState === "denied"
+            text: qsTr("Calendar can't see your account events")
+            hintText: qsTr("Allow Calendar access in Settings › Apps.")
+            actionText: qsTr("Open Settings")
+            onRequestAccess: page.app.openAccessSettings()
+        }
+
+        ErrorState {
+            objectName: "searchError"
+            enabled: view.noMatches && page.app.syncedState === "unavailable"
+            text: qsTr("Couldn't refresh account calendars")
+            hintText: qsTr("Only the events already loaded were searched.")
+            onRetry: page.app.refreshSynced()
+        }
+
+        EmptyState {
             objectName: "placeholder"
-            enabled: page.results.length === 0
+            enabled: page.results.length === 0 && !(view.noMatches && page.app.accountsPending)
             text: page.query.trim() === "" ? qsTr("Search your events") : qsTr("No matching events")
             hintText: page.query.trim() === "" ? qsTr("Type part of an event's title") : qsTr("Try a different word")
         }

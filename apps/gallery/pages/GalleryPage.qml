@@ -125,9 +125,18 @@ Page {
             text: qsTr("Looking for photos")
         }
 
-        ViewPlaceholder {
+        PermissionState {
+            objectName: "storagePermission"
+            enabled: list.count === 0 && !root.store.scanning && !root.store.storageAllowed
+            text: qsTr("Gallery can't see your photos")
+            hintText: qsTr("Allow Storage access in Settings › Apps.")
+            actionText: qsTr("Open Settings")
+            onRequestAccess: root.store.openAccessSettings()
+        }
+
+        EmptyState {
             objectName: "placeholder"
-            enabled: list.count === 0 && !root.store.scanning
+            enabled: list.count === 0 && !root.store.scanning && root.store.storageAllowed
             text: qsTr("No photos yet")
             hintText: qsTr("Take photos with Camera, or copy images into your Pictures folder")
         }

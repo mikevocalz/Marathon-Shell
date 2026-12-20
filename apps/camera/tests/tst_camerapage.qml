@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
+import Marathon.Platform 1.0
 import MarathonApp.Camera 1.0
 
 TestCase {
@@ -35,6 +36,7 @@ TestCase {
     }
 
     function init() {
+        Permissions.reset();
         Settings.global.captureMode = "image";
         Settings.global.portraitCaptureButtonLocation = 3;
         Settings.global.landscapeCaptureButtonLocation = 5;
@@ -122,6 +124,46 @@ TestCase {
         tryVerify(() => placeholder.visible && placeholder.opacity > 0);
         verify(placeholder.width > 0 && placeholder.height > 0);
         compare(placeholder.text, "No camera available");
+    }
+
+    // Access turned off closes the camera and says how to turn it back on.
+    function test_deniedCameraShowsPermissionState() {
+        const app = makeApp(windows()[1]);
+        Permissions.permissionDenied("camera", "camera");
+        const denied = findChild(app, "cameraDenied");
+        verify(denied.enabled);
+        verify(!findChild(app, "cameraError").enabled);
+        verify(!findChild(app, "cameraUnavailable").enabled);
+        tryVerify(() => !app.camera.controller.active);
+        compare(denied.text, "Camera can't use the camera");
+        denied.requestAccess();
+        compare(Permissions.requests, ["camera"]);
+    }
+
+    // A camera that fails is not a missing camera.
+    // A failure that outlasts the automatic reload shows the error state.
+    function test_cameraFailureShowsErrorState() {
+        const app = makeApp(windows()[1]);
+        app.camera.controller.failStart = true;
+        app.camera.controller.errorOccurred("device lost");
+        const error = findChild(app, "cameraError");
+        verify(!error.enabled, "not before the reload has had its chance");
+        tryVerify(() => error.enabled, 8000);
+        verify(!findChild(app, "cameraUnavailable").enabled);
+        verify(!findChild(app, "cameraDenied").enabled);
+        compare(error.text, "The camera stopped working");
+    }
+
+    // A failure the reload recovers from never shows the error state.
+    function test_transientCameraFailureDoesNotFlash() {
+        const app = makeApp(windows()[1]);
+        tryVerify(() => app.camera.controller.active);
+        app.camera.controller.errorOccurred("device busy");
+        const error = findChild(app, "cameraError");
+        tryVerify(() => !app.cameraErrorActive && app.camera.controller.active, 8000);
+        verify(!error.enabled);
+        wait(3500);
+        verify(!error.enabled);
     }
 
     function test_videoSwitchRecords_data() {

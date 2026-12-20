@@ -66,6 +66,8 @@ ApplicationWindow {
         pendingMoveId = id;
         pendingMoveKind = kind;
         const inbox = showInbox();
+        if (inbox.detailPage && inbox.detailPage.actionId === id)
+            inbox.closeDetail();
         inbox.remorseMove(kind);
     }
 
@@ -154,6 +156,9 @@ ApplicationWindow {
         const composePage = pageStack.currentPage as MailComposePage;
         if (composePage && composePage.edited)
             composePage.persistDraft();
+        const inbox = pageStack.currentPage as InboxPage;
+        if (inbox && inbox.splitView)
+            return inbox.showInDetail(id, accountId || mail.currentAccountId);
         return pageStack.push(Qt.resolvedUrl("pages/MailMessagePage.qml"), {
             app: app,
             messageId: id,

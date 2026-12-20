@@ -32,6 +32,7 @@ TestCase {
     }
 
     function makeApp(state) {
+        Permissions.reset();
         Sms.reset(sample(), {
             a: [
                 {
@@ -660,6 +661,27 @@ TestCase {
         compare(picker.matches.map(c => c.name), ["Bob Smith"]);
         tryVerify(() => !findChild(picker, "contact-+15551234567"));
         verify(!picker.isNumber);
+    }
+
+    // Contacts access off is not "No contacts", and the number field still works.
+    function test_newMessageWithoutContactsAccess() {
+        const app = makeApp();
+        Permissions.permissionDenied("messages", "contacts");
+        Contacts.contacts = [];
+        app.newMessage();
+        const picker = waitForPage(app, "matches");
+        const denied = findChild(picker, "contactsDenied");
+        verify(denied.enabled);
+        verify(!findChild(picker, "contactsEmpty").enabled);
+        compare(denied.text, "Messages can't see your contacts");
+        denied.requestAccess();
+        compare(Permissions.requests, ["contacts"]);
+        findChild(picker, "recipientField").text = "555 123 4567";
+        verify(!denied.enabled);
+        Permissions.permissionGranted("messages", "contacts");
+        findChild(picker, "recipientField").text = "";
+        verify(!denied.enabled);
+        verify(findChild(picker, "contactsEmpty").enabled);
     }
 
     function test_deleteWithRemorse() {

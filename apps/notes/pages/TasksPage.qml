@@ -42,9 +42,19 @@ Page {
             }
         }
 
-        ViewPlaceholder {
+        ErrorState {
+            objectName: "tasksRecovery"
             x: view.originX
-            enabled: view.count === 0
+            enabled: view.count === 0 && page.store.storageProtected
+            text: qsTr("Notes need recovery")
+            hintText: qsTr("Open Recovery to copy the original data")
+            actionText: ""
+        }
+
+        EmptyState {
+            objectName: "tasksPlaceholder"
+            x: view.originX
+            enabled: view.count === 0 && !page.store.storageProtected
             text: qsTr("No tasks")
             hintText: qsTr("Pull down to create a task, or write a line like \"- [ ] buy milk\" in a note")
         }

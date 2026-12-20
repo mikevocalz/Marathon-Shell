@@ -33,6 +33,8 @@ QtObject {
     property size photoResolution: Qt.size(-1, -1)
     property bool isRecording: false
     property var photos: []
+    // Tests: every start fails, as a lost device does.
+    property bool failStart: false
 
     signal errorOccurred(string message)
     signal photoExposed
@@ -43,6 +45,10 @@ QtObject {
         discovered = true;
     }
     function start() {
+        if (failStart) {
+            errorOccurred("device lost");
+            return;
+        }
         active = discovered;
     }
     function stop() {

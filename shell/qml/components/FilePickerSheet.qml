@@ -30,6 +30,9 @@ Item {
         const filter = filters[filterIndex];
         return !!filter && filter.globs.length === 0 && filter.mimes.length > 0 && filter.mimes.every(m => m.startsWith("image/"));
     }
+    // The folder on show is gone (removed, or a place not created yet):
+    // its empty listing is not "No files here".
+    readonly property bool folderMissing: !files.recent && files.folder !== "" && !files.exists(files.folder)
     readonly property bool canAccept: folderPick || (saving ? name.trim() !== "" : selection.length > 0)
     readonly property real gutter: Silica.Theme.paddingSmall
     // Marathon glass needs a GPU renderer; the software one draws no shaders.
@@ -640,9 +643,17 @@ Item {
             model: files
             delegate: rowDelegate
 
-            Silica.ViewPlaceholder {
-                enabled: files.count === 0
+            Silica.EmptyState {
+                objectName: "filePickerListEmpty"
+                enabled: files.count === 0 && !picker.folderMissing
                 text: searchField.text !== "" ? qsTr("Nothing found") : qsTr("No files here")
+            }
+
+            Silica.ErrorState {
+                objectName: "filePickerListMissing"
+                enabled: files.count === 0 && picker.folderMissing
+                text: qsTr("This folder isn't available.")
+                actionText: ""
             }
         }
     }
@@ -662,9 +673,17 @@ Item {
             cellHeight: cellWidth
             delegate: tileDelegate
 
-            Silica.ViewPlaceholder {
-                enabled: files.count === 0
+            Silica.EmptyState {
+                objectName: "filePickerGridEmpty"
+                enabled: files.count === 0 && !picker.folderMissing
                 text: searchField.text !== "" ? qsTr("Nothing found") : qsTr("No pictures here")
+            }
+
+            Silica.ErrorState {
+                objectName: "filePickerGridMissing"
+                enabled: files.count === 0 && picker.folderMissing
+                text: qsTr("This folder isn't available.")
+                actionText: ""
             }
         }
     }

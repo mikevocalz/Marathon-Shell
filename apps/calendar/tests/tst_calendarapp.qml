@@ -125,9 +125,92 @@ TestCase {
         app.refreshSynced();
         compare(Calendar.refreshCount, 1);
         Calendar.syncedState = "denied";
-        verify(child(page, "calendarLoadNotice").text.indexOf("permission") >= 0);
+        compare(child(page, "calendarLoadNotice").text, "Calendar can't see your account events. Allow Calendar access in Settings › Apps.");
         Calendar.syncedState = "ready";
         verify(!child(page, "calendarLoadNotice").visible);
+    }
+
+    function test_monthDayShowsLoadingInsteadOfNoEvents() {
+        const app = makeApp([]);
+        const page = app.pageStack.currentPage;
+        Calendar.syncedState = "loading";
+        verify(child(page, "dayLoading").running);
+        verify(!child(page, "noEvents").visible);
+        Calendar.syncedState = "ready";
+        verify(!child(page, "dayLoading").running);
+        verify(child(page, "noEvents").visible);
+    }
+
+    function test_agendaSplitsAccountStatesFromNoEvents() {
+        const app = makeApp([]);
+        Navigation.reset();
+        const page = app.pageStack.push(Qt.resolvedUrl("../pages/AgendaPage.qml"), {
+            app: app
+        }, PageStackAction.Immediate);
+        const empty = child(page, "placeholder");
+        const loading = child(page, "agendaLoading");
+        const permission = child(page, "agendaPermission");
+        const error = child(page, "agendaError");
+        Calendar.syncedState = "loading";
+        verify(loading.running);
+        verify(!empty.enabled && !permission.enabled && !error.enabled);
+        Calendar.syncedState = "denied";
+        verify(permission.enabled);
+        verify(!empty.enabled && !loading.running && !error.enabled);
+        compare(permission.text, "Calendar can't see your account events");
+        permission.requestAccess();
+        compare(Navigation.launches.length, 1);
+        compare(Navigation.launches[0].appId, "settings");
+        compare(Navigation.launches[0].route, "appmanager/calendar");
+        Calendar.syncedState = "unavailable";
+        verify(error.enabled);
+        verify(!empty.enabled && !permission.enabled);
+        compare(error.text, "Couldn't refresh account calendars");
+        error.retry();
+        compare(Calendar.refreshCount, 1);
+        Calendar.syncedState = "ready";
+        verify(empty.enabled);
+        verify(!error.enabled && !permission.enabled && !loading.running);
+    }
+
+    function test_agendaKeepsLocalEventsWithAccountNotice() {
+        const app = makeApp([ev(1)]);
+        const page = app.pageStack.push(Qt.resolvedUrl("../pages/AgendaPage.qml"), {
+            app: app
+        }, PageStackAction.Immediate);
+        const notice = child(page, "calendarLoadNotice");
+        verify(!notice.visible);
+        Calendar.syncedState = "denied";
+        verify(notice.visible);
+        verify(!child(page, "agendaPermission").enabled);
+    }
+
+    function test_searchSplitsAccountStatesFromNoMatches() {
+        const app = makeApp([ev(1, {
+                title: "Dentist"
+            })]);
+        const page = app.pageStack.push(Qt.resolvedUrl("../pages/SearchPage.qml"), {
+            app: app
+        }, PageStackAction.Immediate);
+        const empty = child(page, "placeholder");
+        page.query = "zzz";
+        Calendar.syncedState = "denied";
+        verify(child(page, "searchPermission").enabled);
+        verify(!empty.enabled);
+        Calendar.syncedState = "unavailable";
+        verify(child(page, "searchError").enabled);
+        verify(!empty.enabled);
+        Calendar.syncedState = "loading";
+        verify(child(page, "searchLoading").running);
+        verify(!empty.enabled);
+        page.query = "";
+        verify(empty.enabled);
+        compare(empty.text, "Search your events");
+        page.query = "zzz";
+        Calendar.syncedState = "ready";
+        verify(empty.enabled);
+        verify(!child(page, "searchError").enabled);
+        compare(empty.text, "No matching events");
     }
 
     function test_monthListsTheDaysEvents() {

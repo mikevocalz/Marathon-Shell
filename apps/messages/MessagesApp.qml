@@ -24,6 +24,8 @@ ApplicationWindow {
     property var pinnedIds: []
     property var archivedIds: []
     property var drafts: ({})
+    // Contacts access is off, so the contact list is empty for that reason.
+    property bool contactsDenied: false
 
     function save() {
         draftTimer.stop();
@@ -177,6 +179,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        contactsDenied = !Permissions.hasPermission(appId, "contacts");
         const state = Logic.parseState(store.value);
         pinnedIds = state.pinned;
         archivedIds = state.archived;
@@ -217,6 +220,19 @@ ApplicationWindow {
                 root.activate();
                 root.openRoute(route, JSON.stringify(params || {}));
             }
+        }
+    }
+
+    Connections {
+        target: Permissions
+
+        function onPermissionGranted(appId, permission) {
+            if (appId === root.appId && permission === "contacts")
+                root.contactsDenied = false;
+        }
+        function onPermissionDenied(appId, permission) {
+            if (appId === root.appId && permission === "contacts")
+                root.contactsDenied = true;
         }
     }
 

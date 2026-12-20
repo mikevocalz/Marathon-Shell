@@ -63,6 +63,8 @@ ApplicationWindow {
     property string routingMode: "idle"
     property var currentRoute: null
     property var routeStart: null
+    // The last route request failed; cleared by the next request or route.
+    property bool routeFailed: false
     property string currentMode: "auto"
     property int currentManeuverIndex: 0
     // Metres to the next maneuver from the last fix, or -1 before one.
@@ -107,7 +109,10 @@ ApplicationWindow {
 
     property var router: Routing {
         onRouteReady: (geojson, maneuvers, durationSec, distanceM, summary) => root._routeReady(geojson, maneuvers, durationSec, distanceM, summary)
-        onRouteFailed: error => Notices.show(Logic.routeFailure(error, root.currentMode))
+        onRouteFailed: error => {
+            root.routeFailed = true;
+            Notices.show(Logic.routeFailure(error, root.currentMode));
+        }
     }
     property var voice: Voice {}
 
@@ -228,6 +233,7 @@ ApplicationWindow {
             lat: lat,
             lon: lon
         };
+        routeFailed = false;
         router.requestRoute(lat, lon, selectedPlace.lat, selectedPlace.lon, currentMode);
     }
 
@@ -265,7 +271,13 @@ ApplicationWindow {
             pageStack.pop(pageStack.find(p => p.objectName === "mapPage"));
     }
 
+    function retryRoute() {
+        if (routeStart && selectedPlace)
+            routeFrom(routeStart.lat, routeStart.lon);
+    }
+
     function _routeReady(geojson, maneuvers, durationSec, distanceM, summary) {
+        routeFailed = false;
         currentRoute = {
             geojson: geojson,
             maneuvers: maneuvers,
@@ -320,6 +332,7 @@ ApplicationWindow {
         resumable = null;
         routingMode = "idle";
         currentRoute = null;
+        routeFailed = false;
         _coords = [];
         currentManeuverIndex = 0;
         nextDistance = -1;

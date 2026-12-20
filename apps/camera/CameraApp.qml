@@ -18,6 +18,14 @@ ApplicationWindow {
     readonly property Camera camera: cameraPage ? cameraPage.captureView.camera : null
     // Cameras are only enumerated once the camera first starts.
     readonly property bool noCamera: !!camera && camera.controller.discovered && camera.controller.cameraCount === 0
+    // Camera access is off: the camera stays closed until it is allowed.
+    property bool cameraDenied: false
+    // The camera failed on its own, not while taking a photo or a video, and
+    // stayed failed. CaptureView reloads the camera once after an error; the
+    // error is shown only if it outlasts that reload, so a transient failure
+    // that recovers does not flash "The camera stopped working".
+    readonly property bool cameraErrorActive: !!camera && camera.errorCode === Camera.CameraError && !noCamera && !cameraDenied
+    property bool cameraFailed: false
     readonly property string mode: Settings.global.captureMode === "video" ? "video" : "photo"
     readonly property bool recording: !!camera && camera.videoRecorder.recording
     // Camera start-up blocks the GUI thread, so it waits until the page is on screen.
@@ -105,6 +113,37 @@ ApplicationWindow {
         }
     }
 
+    onCameraErrorActiveChanged: {
+        cameraFailed = false;
+        if (cameraErrorActive)
+            cameraFailureGrace.restart();
+        else
+            cameraFailureGrace.stop();
+    }
+
+    Timer {
+        id: cameraFailureGrace
+
+        // CaptureView waits 1 s after unloading, then starts the camera again.
+        interval: 3000
+        onTriggered: app.cameraFailed = app.cameraErrorActive
+    }
+
+    Component.onCompleted: cameraDenied = !Platform.Permissions.hasPermission(appId, "camera")
+
+    Connections {
+        target: Platform.Permissions
+
+        function onPermissionGranted(appId, permission) {
+            if (appId === app.appId && permission === "camera")
+                app.cameraDenied = false;
+        }
+        function onPermissionDenied(appId, permission) {
+            if (appId === app.appId && permission === "camera")
+                app.cameraDenied = true;
+        }
+    }
+
     Connections {
         target: app.Window.window
         enabled: !app.firstFrameShown
@@ -161,7 +200,7 @@ ApplicationWindow {
 
             viewfinder: videoOutput
             galleryView: Qt.resolvedUrl("gallery/MainGalleryView.qml")
-            captureView.cameraAllowed: app.firstFrameShown
+            captureView.cameraAllowed: app.firstFrameShown && !app.cameraDenied
 
             Component.onCompleted: app.cameraPage = page
 
@@ -169,11 +208,27 @@ ApplicationWindow {
                 anchors.fill: parent
                 contentHeight: height
                 interactive: false
-                visible: app.noCamera && page.captureModeActive
+                visible: (app.cameraDenied || app.cameraFailed || app.noCamera) && page.captureModeActive
 
-                ViewPlaceholder {
+                PermissionState {
+                    objectName: "cameraDenied"
+                    enabled: app.cameraDenied && page.captureModeActive
+                    text: qsTr("Camera can't use the camera")
+                    hintText: qsTr("Allow Camera access in Settings › Apps.")
+                    palette.colorScheme: Theme.LightOnDark
+                    onRequestAccess: Platform.Permissions.requestPermission(app.appId, "camera")
+                }
+                ErrorState {
+                    objectName: "cameraError"
+                    enabled: app.cameraFailed && page.captureModeActive
+                    text: qsTr("The camera stopped working")
+                    hintText: qsTr("Close Camera and open it again.")
+                    actionText: ""
+                    palette.colorScheme: Theme.LightOnDark
+                }
+                EmptyState {
                     objectName: "cameraUnavailable"
-                    enabled: app.noCamera && page.captureModeActive
+                    enabled: app.noCamera && !app.cameraDenied && page.captureModeActive
                     text: qsTr("No camera available")
                     hintText: qsTr("Camera couldn't find a supported device")
                     palette.colorScheme: Theme.LightOnDark

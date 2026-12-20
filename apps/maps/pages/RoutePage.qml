@@ -10,6 +10,8 @@ Page {
     property var app
     readonly property bool active: app.routingMode === "active"
     readonly property var route: app.currentRoute
+    // The last request failed: the route below is for another mode or start.
+    readonly property bool failed: app.routeFailed && !app.router.routing
 
     objectName: "routePage"
     // Ending the route leaves nothing to show.
@@ -21,7 +23,7 @@ Page {
 
         objectName: "maneuverView"
         anchors.fill: parent
-        model: root.app.maneuvers
+        model: root.failed ? [] : root.app.maneuvers
 
         header: Column {
             width: view.width
@@ -46,15 +48,17 @@ Page {
             }
             DetailItem {
                 objectName: "durationItem"
+                visible: !root.failed
                 label: root.active ? qsTr("Time left") : qsTr("Time")
                 value: root.route ? Logic.formatDuration(root.active ? root.app.remainingRoute.time : root.route.duration) : ""
             }
             DetailItem {
+                visible: !root.failed
                 label: root.active ? qsTr("Distance left") : qsTr("Distance")
                 value: root.route ? Logic.formatDistance(root.active ? root.app.remainingRoute.distance : root.route.distance) : ""
             }
             DetailItem {
-                visible: value !== ""
+                visible: !root.failed && value !== ""
                 label: qsTr("Via")
                 value: Logic.via(root.app.maneuvers)
             }
@@ -97,7 +101,7 @@ Page {
                 objectName: "startButton"
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: !root.active
-                enabled: !root.app.router.routing
+                enabled: !root.app.router.routing && !root.failed
                 text: qsTr("Start navigation")
                 onClicked: root.app.startNavigation()
             }
@@ -116,6 +120,14 @@ Page {
                 text: qsTr("Show on map")
                 onClicked: pageStack.pop(pageStack.find(p => p.objectName === "mapPage"))
             }
+        }
+
+        ErrorState {
+            objectName: "routeError"
+            enabled: root.failed
+            text: qsTr("Couldn't find a route")
+            hintText: qsTr("Check your connection, or try a different start or destination.")
+            onRetry: root.app.retryRoute()
         }
 
         delegate: ListItem {

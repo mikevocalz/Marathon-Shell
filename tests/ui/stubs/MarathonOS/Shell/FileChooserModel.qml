@@ -63,6 +63,11 @@ ListModel {
             {
                 "name": "Pictures",
                 "path": "/home/u/Pictures"
+            },
+            // A place whose folder was never created.
+            {
+                "name": "Music",
+                "path": "/home/u/Music"
             }
         ];
     }

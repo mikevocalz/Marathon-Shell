@@ -130,6 +130,21 @@ TestCase {
         compare(app.contacts.length, 3);
     }
 
+    // Access off is its own state, and its button asks for access.
+    function test_deniedContactsShowPermissionState() {
+        Permissions.granted = false;
+        const app = makeApp();
+        app.pageStack.currentPage.tabs.moveTo(2);
+        let list = null;
+        tryVerify(() => (list = findChild(app.pageStack.currentPage, "people")) !== null);
+        const permission = findChild(list, "peoplePermission");
+        verify(permission.enabled);
+        verify(!findChild(list, "peoplePlaceholder").enabled);
+        Permissions.requests = [];
+        permission.requestAccess();
+        compare(Permissions.requests, ["contacts"]);
+    }
+
     function test_contactPageShowsDetailsAndCalls() {
         const app = makeApp();
         const list = openPeople(app);

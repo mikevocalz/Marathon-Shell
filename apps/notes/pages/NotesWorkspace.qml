@@ -10,7 +10,9 @@ Page {
     property var store
     property string initialSection: ""
 
-    readonly property bool isWide: width >= Theme.itemSizeLarge * 9
+    // List and editor side by side from the medium size class (600 units).
+    // The old 990 px rule split a 540-unit phone into two cramped panes.
+    readonly property bool isWide: mediumOrWider
     readonly property NoteEditorPage currentEditor: _editor
     readonly property Page collectionPage: collectionStack.currentPage as Page
     readonly property int currentSection: collectionPage instanceof TasksPage ? 1 : collectionPage instanceof FoldersPage || (collectionPage instanceof NotesPage && (collectionPage as NotesPage).inFolder) ? 2 : 0
@@ -264,7 +266,7 @@ Page {
         height: visible ? contentHeight : 0
         visible: root.store.storageProtected || root.store.storageError !== "" || root.store.pendingShares.length > 0
         label: qsTr("Recovery")
-        value: root.store.storageProtected ? qsTr("Original data kept") : root.store.pendingShares.length > 0 ? qsTr("Shared text waiting") : qsTr("Action failed")
+        value: root.store.storageProtected ? qsTr("Original data kept") : root.store.pendingShares.length > 0 ? qsTr("Shared text waiting") : qsTr("Last change wasn't saved")
         onClicked: root.showRecovery()
     }
 
