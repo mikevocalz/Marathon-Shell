@@ -312,6 +312,62 @@ TestCase {
         verify(seen[seen.length / 2] > 30 && seen[seen.length / 2] < 70, "continuous: " + seen);
     }
 
+    // A slider the user has moved still follows a change made elsewhere: a
+    // hardware key, Settings, automatic brightness.
+    function test_sliderFollowsTheStoreAfterUse_data() {
+        return [
+            {
+                tag: "drag",
+                use: "drag"
+            },
+            {
+                tag: "tap",
+                use: "tap"
+            },
+            {
+                tag: "key",
+                use: "key"
+            }
+        ];
+    }
+
+    function test_sliderFollowsTheStoreAfterUse(data) {
+        fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        waitForRendering(qs);
+        const slider = findChild(qs, "volumeSlider");
+        const track = findChild(slider, "sliderTrack");
+        SystemControlStore.volume = 20;
+        const p = track.mapToItem(qs, grooveX(track, 0.2), track.height / 2);
+        const q = track.mapToItem(qs, grooveX(track, 0.7), track.height / 2);
+        if (data.use === "drag") {
+            mousePress(qs, p.x, p.y);
+            wait(20);
+            for (let i = 1; i <= 10; ++i) {
+                mouseMove(qs, p.x + (q.x - p.x) * i / 10, p.y);
+                wait(20);
+            }
+            mouseRelease(qs, q.x, q.y);
+        } else if (data.use === "tap") {
+            mouseClick(qs, q.x, q.y);
+        } else {
+            qs.Window.window.requestActivate();
+            tryVerify(() => qs.Window.window.active);
+            track.forceActiveFocus();
+            for (let i = 0; i < 10; ++i)
+                keyClick(Qt.Key_Right);
+        }
+        wait(50);
+        verify(SystemControlStore.volume > 25, "set by the " + data.use + ": " + SystemControlStore.volume);
+        compare(track.value, SystemControlStore.volume);
+        SystemControlStore.volume = 10;
+        compare(slider.value, 10);
+        compare(track.value, 10);
+        compare(findChild(slider, "sliderValue").text, "10");
+        SystemControlStore.volume = 90;
+        compare(track.value, 90);
+    }
+
     // Live statuses rebuild the tiles every few seconds; the page stays put.
     function test_tilePageSurvivesStatusUpdates() {
         const pager = findChild(qs, "tilePager");
@@ -541,6 +597,68 @@ TestCase {
         MPRIS2Controller.trackTitle = "Headlines";
         compare(bar.label, "Headlines");
         compare(bar.sublabel, "CJME News/Talk 980");
+    }
+
+    SignalSpy {
+        id: tilesSpy
+        signalName: "tilesChanged"
+    }
+    SignalSpy {
+        id: batterySpy
+        signalName: "batteryTextChanged"
+    }
+    SignalSpy {
+        id: trackSpy
+        signalName: "labelChanged"
+    }
+    SignalSpy {
+        id: positionSpy
+        signalName: "positionChanged"
+    }
+
+    // Shut, the shade follows nothing; it shows the state as it is the
+    // moment it opens.
+    function test_closedShadeHoldsStill() {
+        resetPlayer(true);
+        SystemControlStore.isBluetoothOn = true;
+        UIStore.closeQuickSettings();
+        tryCompare(qs, "drawnHeight", 0);
+        tilesSpy.target = qs;
+        batterySpy.target = qs;
+        trackSpy.target = nowPlaying();
+        positionSpy.target = nowPlaying();
+        [tilesSpy, batterySpy, trackSpy, positionSpy].forEach(spy => spy.clear());
+        for (let i = 1; i <= 10; i++) {
+            BluetoothManagerCpp.pairedDevices = [
+                {
+                    name: "Buds " + i,
+                    connected: true
+                }
+            ];
+            SystemControlStore.isLocationOn = i % 2 === 1;
+            Power.estimatedBatteryTime = 60 * i;
+            MPRIS2Controller.trackTitle = "Track " + i;
+            MPRIS2Controller.position = i * 1e6;
+        }
+        compare(tilesSpy.count, 0, "tiles rebuilt while shut");
+        compare(batterySpy.count, 0, "battery re-read while shut");
+        compare(trackSpy.count, 0, "track re-read while shut");
+        compare(positionSpy.count, 0, "position re-read while shut");
+
+        UIStore.openQuickSettings();
+        tryVerify(() => qs.drawnHeight > 0);
+        compare(tilesSpy.count, 1);
+        compare(findChild(qs, "card_bluetooth").label, "Buds 10");
+        compare(qs.tileById("location").on, false);
+        compare(findChild(qs, "batteryCard").label, "82% · 10 h left");
+        compare(nowPlaying().label, "Track 10");
+        compare(nowPlaying().position, 10);
+
+        BluetoothManagerCpp.pairedDevices = [];
+        SystemControlStore.isBluetoothOn = false;
+        Power.estimatedBatteryTime = -1;
+        MPRIS2Controller.position = 0;
+        [tilesSpy, batterySpy, trackSpy, positionSpy].forEach(spy => spy.target = null);
     }
 
     // Whoever dragged the shade and let go without deciding, it rests shut
