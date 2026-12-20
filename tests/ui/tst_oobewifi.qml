@@ -37,6 +37,7 @@ TestCase {
         Network.wifiConnected = false;
         Network.wifiSsid = "";
         Network.wifiAvailable = true;
+        Network.networkServiceAvailable = true;
         beat.scanFailed = false;
     }
 
@@ -132,6 +133,17 @@ TestCase {
         tryCompare(title, "visible", true);
         compare(title.text, "Couldn't scan for Wi-Fi");
         verify(!findChild(b, "oobeScanAgain").visible);
+    }
+
+    function test_missingNetworkServiceSaysScanningCannotWork() {
+        SystemStatusStore.isWifiOn = true;
+        Network.networkServiceAvailable = false;
+        const b = createTemporaryObject(beatComponent, beat.parent);
+        b.firstScanDone = true;
+        const title = findChild(b, "oobeScanTitle");
+        tryCompare(title, "visible", true);
+        compare(title.text, "Couldn't scan for Wi-Fi");
+        verify(b.scanBroken);
     }
 
     function test_emptyScanSaysNoNetworksFound() {

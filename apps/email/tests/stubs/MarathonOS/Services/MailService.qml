@@ -19,6 +19,7 @@ QtObject {
     property var accountList: []
     property string syncState: "idle"
     property string lastError: ""
+    property string lastErrorReason: ""
     property bool fail: false
     property var bodies: ({})
     property var calls: []
@@ -66,6 +67,8 @@ QtObject {
         oauthProviders = [];
         accountList = [];
         syncState = "idle";
+        lastError = "";
+        lastErrorReason = "";
         fail = false;
         bodies = {};
         calls = [];

@@ -65,9 +65,24 @@ TabItem {
             }
         }
 
-        ViewPlaceholder {
+        LoadingState {
+            objectName: "alarmsLoading"
+            running: list.count === 0 && !root.app.alarmsLoaded
+            text: qsTr("Loading alarms")
+        }
+
+        ErrorState {
+            objectName: "alarmsError"
+            enabled: list.count === 0 && root.app.alarmsLoaded && root.app.alarmsFailed
+            text: qsTr("Couldn't load alarms")
+            hintText: qsTr("Reopen Clock to try again.")
+            actionText: ""
+            verticalOffset: Math.max(0, (list.headerItem ? list.headerItem.height : 0) + Theme.paddingLarge - (list.height / 3 - height / 2))
+        }
+
+        EmptyState {
             objectName: "alarmsPlaceholder"
-            enabled: list.count === 0
+            enabled: list.count === 0 && root.app.alarmsLoaded && !root.app.alarmsFailed
             text: qsTr("No alarms")
             hintText: qsTr("Pull down to add one")
             verticalOffset: Math.max(0, (list.headerItem ? list.headerItem.height : 0) + Theme.paddingLarge - (list.height / 3 - height / 2))

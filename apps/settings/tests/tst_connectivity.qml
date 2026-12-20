@@ -181,6 +181,21 @@ TestCase {
         verify(!child(s.page, "availableHeader").visible);
     }
 
+    function test_wifiServiceMissing() {
+        Network.serviceAvailable = false;
+        Network.wifiAvailable = false;
+        const s = open("wifi");
+        const error = child(s.page, "wifiServiceError");
+        verify(error.enabled);
+        compare(error.text, "Wi-Fi settings aren't available");
+        verify(!error.actionButton.visible);
+        verify(!child(s.page, "noAdapter").visible);
+        verify(!child(s.page, "wifiSwitch").visible);
+        Network.serviceAvailable = true;
+        verify(!error.enabled);
+        verify(child(s.page, "noAdapter").visible);
+    }
+
     function test_wifiListsNetworksAndCurrent() {
         Network.availableNetworks = [
             {
@@ -461,5 +476,18 @@ TestCase {
         verify(!child(s.page, "dataSwitch").visible);
         Modem.available = false;
         compare(placeholder.text, "No modem found");
+        verify(!child(s.page, "cellularServiceError").enabled);
+    }
+
+    function test_cellularServiceMissing() {
+        Modem.serviceAvailable = false;
+        Modem.available = false;
+        const s = open("cellular");
+        const error = child(s.page, "cellularServiceError");
+        verify(error.enabled);
+        compare(error.text, "Mobile network settings aren't available");
+        verify(!error.actionButton.visible);
+        verify(!child(s.page, "placeholder").enabled);
+        verify(!child(s.page, "dataSwitch").visible);
     }
 }

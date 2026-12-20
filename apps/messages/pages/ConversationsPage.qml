@@ -69,6 +69,12 @@ Page {
 
         PullDownMenu {
             MenuItem {
+                objectName: "retryItem"
+                visible: root.app.conversationsFailed
+                text: qsTr("Try again")
+                onClicked: Sms.refresh()
+            }
+            MenuItem {
                 visible: !root.archive
                 text: qsTr("Archived")
                 onClicked: root.app.pageStack.push(Qt.resolvedUrl("ConversationsPage.qml"), {
@@ -88,8 +94,23 @@ Page {
             }
         }
 
-        ViewPlaceholder {
-            enabled: view.count === 0
+        LoadingState {
+            objectName: "conversationsLoading"
+            running: view.count === 0 && !root.app.conversationsLoaded
+            text: qsTr("Loading messages")
+        }
+
+        ErrorState {
+            objectName: "conversationsError"
+            enabled: view.count === 0 && root.app.conversationsLoaded && root.app.conversationsFailed
+            text: qsTr("Couldn't load your messages")
+            hintText: qsTr("They're still on the phone. Pull down to try again.")
+            onRetry: Sms.refresh()
+        }
+
+        EmptyState {
+            objectName: "conversationsPlaceholder"
+            enabled: view.count === 0 && root.app.conversationsLoaded && !root.app.conversationsFailed
             text: root.query !== "" ? qsTr("No matches") : root.archive ? qsTr("Archive is empty") : qsTr("No messages")
             hintText: root.query !== "" ? qsTr("Try another name, number or phrase") : root.archive ? qsTr("Archived conversations appear here") : qsTr("Pull down to write a new message")
         }

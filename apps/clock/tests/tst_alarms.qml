@@ -104,6 +104,18 @@ TestCase {
         verify(findChild(t.list, "alarmsPlaceholder").enabled);
     }
 
+    function test_failedReadIsNotEmpty() {
+        const t = makeTab([]);
+        t.app.alarmsFailed = true;
+        const error = findChild(t.list, "alarmsError");
+        verify(error.enabled);
+        verify(!findChild(t.list, "alarmsPlaceholder").enabled);
+        compare(error.text, "Couldn't load alarms");
+        t.app.alarmsLoaded = false;
+        verify(!error.enabled);
+        verify(findChild(t.list, "alarmsLoading").running);
+    }
+
     function test_headerShowsTheTime() {
         const t = makeTab([]);
         let clock = null;

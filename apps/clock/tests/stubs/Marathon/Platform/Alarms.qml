@@ -3,6 +3,8 @@ import QtQml
 
 QtObject {
     property var alarms: []
+    property bool loaded: true
+    property bool failed: false
     property bool fail: false
     property var triggered: []
     property var hidden: []
@@ -10,6 +12,8 @@ QtObject {
 
     function reset() {
         alarms = [];
+        loaded = true;
+        failed = false;
         fail = false;
         triggered = [];
         hidden = [];

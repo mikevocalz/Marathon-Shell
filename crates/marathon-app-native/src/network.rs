@@ -62,6 +62,9 @@ pub mod qobject {
             READ,
             NOTIFY
         )]
+        // The shell reaches NetworkManager. True until the shell says
+        // otherwise, so the page does not open on an error.
+        #[qproperty(bool, service_available, cxx_name = "serviceAvailable", READ, NOTIFY)]
         type Network = super::NetworkRust;
 
         #[qsignal]
@@ -140,10 +143,12 @@ pub struct NetworkRust {
     hotspot_active: bool,
     airplane_mode_enabled: bool,
     available_networks: QList<QVariant>,
+    service_available: bool,
 }
 
 impl cxx_qt::Initialize for Network {
-    fn initialize(self: Pin<&mut Self>) {
+    fn initialize(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().service_available = true;
         let qt = self.qt_thread();
         relay(
             qt.clone(),
@@ -228,6 +233,12 @@ impl cxx_qt::Initialize for Network {
                 available_networks,
                 available_networks_changed,
                 get(&s, "availableNetworks")
+            );
+            set!(
+                obj,
+                service_available,
+                service_available_changed,
+                get(&s, "serviceAvailable")
             );
         });
     }

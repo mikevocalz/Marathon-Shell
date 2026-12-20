@@ -125,9 +125,18 @@ Page {
 
         ViewPlaceholder {
             objectName: "placeholder"
-            enabled: !page.ready
+            enabled: Modem.serviceAvailable && !page.ready
             text: !Modem.available ? qsTr("No modem found") : qsTr("No SIM card")
             hintText: !Modem.available ? qsTr("This device has no mobile modem, or it is switched off") : qsTr("Insert a SIM card to use the mobile network")
+        }
+
+        // ModemManager is not running; retrying here cannot start it.
+        ErrorState {
+            objectName: "cellularServiceError"
+            enabled: !Modem.serviceAvailable
+            actionText: ""
+            text: qsTr("Mobile network settings aren't available")
+            hintText: qsTr("Settings can't reach the modem service on this device")
         }
 
         VerticalScrollDecorator {}

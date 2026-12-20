@@ -19,6 +19,10 @@ ApplicationWindow {
     property bool hasContactsPermission: false
     readonly property var contacts: hasContactsPermission ? Contacts.contacts : []
     readonly property var callHistory: CallHistory.history
+    // Whether the daemons have answered for the lists, and whether they failed.
+    readonly property bool callHistoryLoaded: CallHistory.loaded
+    readonly property bool callHistoryFailed: CallHistory.failed
+    readonly property bool contactsLoaded: Contacts.loaded
 
     property string dialedNumber: ""
     property string callNumber: ""

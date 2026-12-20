@@ -4,10 +4,14 @@ import QtQml
 QtObject {
     property var contacts: []
     property int nextId: 100
+    property bool loaded: true
+    property bool failed: false
 
     function reset() {
         contacts = [];
         nextId = 100;
+        loaded = true;
+        failed = false;
     }
     function addContact(name, phone, email) {
         contacts = contacts.concat([

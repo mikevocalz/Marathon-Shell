@@ -11,6 +11,9 @@ ListModel {
     property bool directoriesOnly: false
     property string search: ""
     property bool recent: false
+    // "denied" for a folder in `denied`, "missing" for one not in `tree`.
+    property string error: ""
+    readonly property var denied: ["/home/u/Locked"]
     readonly property var tree: ({
             "/home/u": [
                 {
@@ -19,6 +22,10 @@ ListModel {
                 },
                 {
                     "name": "Pictures",
+                    "isDir": true
+                },
+                {
+                    "name": "Locked",
                     "isDir": true
                 },
                 {
@@ -85,6 +92,7 @@ ListModel {
 
     function reload() {
         clear();
+        error = recent || folder === "" ? "" : denied.includes(folder) ? "denied" : tree[folder] === undefined ? "missing" : "";
         for (const e of tree[folder] || []) {
             if (directoriesOnly && !e.isDir)
                 continue;
@@ -102,6 +110,7 @@ ListModel {
     }
 
     onFolderChanged: reload()
+    onRecentChanged: reload()
     onDirectoriesOnlyChanged: reload()
     onMimeFiltersChanged: reload()
 }

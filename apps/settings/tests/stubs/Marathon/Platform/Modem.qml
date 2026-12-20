@@ -2,6 +2,7 @@ pragma Singleton
 import QtQml
 
 QtObject {
+    property bool serviceAvailable: true
     property bool available: true
     property bool simPresent: true
     property bool registered: true
@@ -15,6 +16,7 @@ QtObject {
     property int allowedModes: 14
 
     function reset() {
+        serviceAvailable = true;
         available = true;
         simPresent = true;
         registered = true;

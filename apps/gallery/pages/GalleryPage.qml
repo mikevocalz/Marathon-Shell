@@ -134,9 +134,17 @@ Page {
             onRequestAccess: root.store.openAccessSettings()
         }
 
+        ErrorState {
+            objectName: "libraryError"
+            enabled: list.count === 0 && !root.store.scanning && root.store.storageAllowed && root.store.libraryFailed
+            text: qsTr("Couldn't read your photos")
+            hintText: qsTr("Your files weren't changed. Close Gallery and open it again.")
+            actionText: ""
+        }
+
         EmptyState {
             objectName: "placeholder"
-            enabled: list.count === 0 && !root.store.scanning && root.store.storageAllowed
+            enabled: list.count === 0 && !root.store.scanning && root.store.storageAllowed && !root.store.libraryFailed
             text: qsTr("No photos yet")
             hintText: qsTr("Take photos with Camera, or copy images into your Pictures folder")
         }

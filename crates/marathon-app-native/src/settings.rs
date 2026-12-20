@@ -9,7 +9,7 @@ use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, Q
 use lofty::prelude::{Accessor as _, TaggedFileExt as _};
 use zbus::{OwnedVariant as OwnedValue, Variant as Value};
 
-use crate::shell::{allowed, relay, Arg, Field, Service, State};
+use crate::shell::{allowed, relay, Arg, Field, Reply, Service, State};
 use crate::variant;
 use marathon_rt::{io, log};
 
@@ -78,6 +78,8 @@ pub mod qobject {
         #[qproperty(QString, keyboard_haptic_strength, cxx_name = "keyboardHapticStrength", READ, WRITE = set_keyboard_haptic_strength, NOTIFY)]
         #[qproperty(QString, keyboard_language, cxx_name = "keyboardLanguage", READ, WRITE = set_keyboard_language, NOTIFY)]
         #[qproperty(bool, keyboard_auto_capitalize, cxx_name = "keyboardAutoCapitalize", READ, WRITE = set_keyboard_auto_capitalize, NOTIFY)]
+        /// The shell did not answer the last ask for a list of sound files.
+        #[qproperty(bool, sounds_failed, cxx_name = "soundsFailed", READ, NOTIFY)]
         #[qproperty(QString, language, READ, WRITE = set_language, NOTIFY)]
         #[qproperty(QList_QVariant, available_languages, cxx_name = "availableLanguages", READ = available_languages, CONSTANT)]
         #[qproperty(bool, gtk_theming, cxx_name = "gtkTheming", READ, WRITE = set_gtk_theming, NOTIFY)]
@@ -246,11 +248,15 @@ macro_rules! properties {
     ($($field:ident: $ty:ty $(= $default:expr)?, $key:literal, $changed:ident, $setter:ident($arg:ty);)*) => {
         pub struct SettingsRust {
             $($field: $ty,)*
+            sounds_failed: bool,
         }
 
         impl Default for SettingsRust {
             fn default() -> Self {
-                Self { $($field: properties!(@default $ty $(, $default)?),)* }
+                Self {
+                    $($field: properties!(@default $ty $(, $default)?),)*
+                    sounds_failed: false,
+                }
             }
         }
 
@@ -406,11 +412,31 @@ fn follow_time_zone(name: &str, value: &OwnedValue) {
 impl Settings {
     crate::shell::asks! { SETTINGS;
         screen_timeout_value(option: &QString) -> i32 => "ScreenTimeoutValue";
-        available_ringtones() -> QStringList => "AvailableRingtones";
-        available_notification_sounds() -> QStringList => "AvailableNotificationSounds";
-        available_alarm_sounds() -> QStringList => "AvailableAlarmSounds";
         screen_timeout_options() -> QStringList => "ScreenTimeoutOptions";
         asset_url(relative_path: &QString) -> QString => "AssetUrl";
+    }
+
+    fn available_ringtones(&self) -> QStringList {
+        self.sounds("AvailableRingtones")
+    }
+
+    fn available_notification_sounds(&self) -> QStringList {
+        self.sounds("AvailableNotificationSounds")
+    }
+
+    fn available_alarm_sounds(&self) -> QStringList {
+        self.sounds("AvailableAlarmSounds")
+    }
+
+    /// `method`'s sound files; none, and `soundsFailed`, when the shell
+    /// does not answer.
+    fn sounds(&self, method: &str) -> QStringList {
+        let answer = SETTINGS.ask_now::<_, Vec<String>>(method, &());
+        let failed = answer.is_none();
+        self.qt_thread()
+            .queue(move |mut obj| set!(obj, sounds_failed, sounds_failed_changed, failed))
+            .ok();
+        answer.map_or_default(<QStringList as Reply>::from_wire)
     }
 
     fn set_system_time(&self, msecs_since_epoch: i64) {

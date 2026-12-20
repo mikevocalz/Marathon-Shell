@@ -29,10 +29,17 @@ TabItem {
         }
 
         PullDownMenu {
-            visible: list.count > 0
+            visible: list.count > 0 || root.phone.callHistoryFailed
 
             MenuItem {
+                objectName: "retryMenuItem"
+                visible: root.phone.callHistoryFailed
+                text: qsTr("Try again")
+                onClicked: CallHistory.refresh()
+            }
+            MenuItem {
                 objectName: "clearMenuItem"
+                visible: list.count > 0
                 text: qsTr("Clear call log")
                 onClicked: clearRemorse.execute(qsTr("Cleared call log"), () => CallHistory.clearHistory())
             }
@@ -42,8 +49,23 @@ TabItem {
             id: clearRemorse
         }
 
-        ViewPlaceholder {
-            enabled: list.count === 0
+        LoadingState {
+            objectName: "callLogLoading"
+            running: list.count === 0 && !root.phone.callHistoryLoaded
+            text: qsTr("Loading calls")
+        }
+
+        ErrorState {
+            objectName: "callLogError"
+            enabled: list.count === 0 && root.phone.callHistoryLoaded && root.phone.callHistoryFailed
+            text: qsTr("Couldn't load your call history")
+            hintText: qsTr("Pull down to try again.")
+            onRetry: CallHistory.refresh()
+        }
+
+        EmptyState {
+            objectName: "callLogPlaceholder"
+            enabled: list.count === 0 && root.phone.callHistoryLoaded && !root.phone.callHistoryFailed
             text: qsTr("No calls")
             hintText: qsTr("Calls you make or receive appear here")
         }

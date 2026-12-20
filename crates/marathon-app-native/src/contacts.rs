@@ -27,6 +27,10 @@ pub mod qobject {
         #[qobject]
         #[qproperty(QList_QVariant, contacts, READ, NOTIFY = contacts_changed)]
         #[qproperty(i32, count, READ, NOTIFY = contacts_changed)]
+        /// `GetContacts` has answered, or failed.
+        #[qproperty(bool, loaded, READ, NOTIFY = contacts_changed)]
+        /// The last `GetContacts` failed: the list is not the daemon's.
+        #[qproperty(bool, failed, READ, NOTIFY = contacts_changed)]
         type Contacts = super::ContactsRust;
 
         #[qsignal]
@@ -80,6 +84,8 @@ const CONTACTS: Service = Service::on("org.marathonos.Dav", "Contacts");
 pub struct ContactsRust {
     contacts: QList<QVariant>,
     count: i32,
+    loaded: bool,
+    failed: bool,
 }
 
 type Qt = cxx_qt::CxxQtThread<Contacts>;
@@ -125,11 +131,22 @@ async fn read(qt: &Qt) {
                 let mut c = obj.as_mut().rust_mut();
                 c.contacts = variant::qlist(&contacts);
                 c.count = i32::try_from(contacts.len()).unwrap_or(i32::MAX);
+                c.loaded = true;
+                c.failed = false;
                 obj.contacts_changed();
             })
             .ok();
         }
-        Err(e) => log::warn("Contacts", format_args!("GetContacts: {e}")),
+        Err(e) => {
+            log::warn("Contacts", format_args!("GetContacts: {e}"));
+            qt.queue(|mut obj| {
+                let mut c = obj.as_mut().rust_mut();
+                c.loaded = true;
+                c.failed = true;
+                obj.contacts_changed();
+            })
+            .ok();
+        }
     }
 }
 

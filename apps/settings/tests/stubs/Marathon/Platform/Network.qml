@@ -2,6 +2,7 @@ pragma Singleton
 import QtQml
 
 QtObject {
+    property bool serviceAvailable: true
     property bool wifiAvailable: true
     property bool wifiEnabled: true
     property bool wifiConnected: false
@@ -15,6 +16,7 @@ QtObject {
     signal connectionFailed(string message)
 
     function reset() {
+        serviceAvailable = true;
         wifiAvailable = true;
         wifiEnabled = true;
         wifiConnected = false;

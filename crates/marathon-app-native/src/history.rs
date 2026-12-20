@@ -9,7 +9,7 @@ use zbus::OwnedVariant as OwnedValue;
 
 use crate::shell::{relay, Service};
 use crate::variant;
-use marathon_rt::io;
+use marathon_rt::{io, log};
 
 #[cxx_qt::bridge(namespace = "marathon::platform")]
 pub mod qobject {
@@ -27,6 +27,10 @@ pub mod qobject {
         #[qobject]
         #[qproperty(QList_QVariant, history, READ, NOTIFY = history_changed)]
         #[qproperty(i32, count, READ, NOTIFY = history_changed)]
+        /// `GetHistory` has answered, or failed.
+        #[qproperty(bool, loaded, READ, NOTIFY = history_changed)]
+        /// The last `GetHistory` failed: the list is not the daemon's.
+        #[qproperty(bool, failed, READ, NOTIFY = history_changed)]
         type CallHistory = super::CallHistoryRust;
 
         #[qsignal]
@@ -73,6 +77,8 @@ const HISTORY: Service = Service::on("org.marathonos.Telephony", "CallHistory");
 pub struct CallHistoryRust {
     history: QList<QVariant>,
     count: i32,
+    loaded: bool,
+    failed: bool,
 }
 
 type Qt = cxx_qt::CxxQtThread<CallHistory>;
@@ -97,14 +103,28 @@ impl cxx_qt::Initialize for CallHistory {
 }
 
 async fn read(qt: &Qt) {
-    if let Ok(history) = HISTORY.ask::<_, Vec<OwnedValue>>("GetHistory", &()).await {
-        qt.queue(move |mut obj| {
-            let mut h = obj.as_mut().rust_mut();
-            h.history = variant::qlist(&history);
-            h.count = i32::try_from(history.len()).unwrap_or(i32::MAX);
-            obj.history_changed();
-        })
-        .ok();
+    match HISTORY.ask::<_, Vec<OwnedValue>>("GetHistory", &()).await {
+        Ok(history) => {
+            qt.queue(move |mut obj| {
+                let mut h = obj.as_mut().rust_mut();
+                h.history = variant::qlist(&history);
+                h.count = i32::try_from(history.len()).unwrap_or(i32::MAX);
+                h.loaded = true;
+                h.failed = false;
+                obj.history_changed();
+            })
+            .ok();
+        }
+        Err(e) => {
+            log::warn("CallHistory", format_args!("GetHistory: {e}"));
+            qt.queue(|mut obj| {
+                let mut h = obj.as_mut().rust_mut();
+                h.loaded = true;
+                h.failed = true;
+                obj.history_changed();
+            })
+            .ok();
+        }
     }
 }
 

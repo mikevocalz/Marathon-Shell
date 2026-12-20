@@ -146,6 +146,25 @@ TestCase {
         verify(findChild(view, "conversation-a"));
     }
 
+    function test_failedReadIsNotEmpty() {
+        const app = makeApp();
+        const view = findChild(page(app), "conversationList");
+        Sms.conversations = [];
+        Sms.failed = true;
+        const error = findChild(view, "conversationsError");
+        tryVerify(() => error.enabled);
+        verify(!findChild(view, "conversationsPlaceholder").enabled);
+        compare(error.text, "Couldn't load your messages");
+        error.retry();
+        compare(Sms.refreshes, 1);
+        Sms.failed = false;
+        verify(!error.enabled);
+        verify(findChild(view, "conversationsPlaceholder").enabled);
+        Sms.loaded = false;
+        verify(findChild(view, "conversationsLoading").running);
+        Sms.reset();
+    }
+
     function test_longNamesKeepDistinctNumbersAndKeyboardDestination() {
         const app = makeApp();
         app.width = 320;

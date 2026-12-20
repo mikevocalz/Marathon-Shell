@@ -2,6 +2,8 @@ import QtQml
 
 QtObject {
     property var alarms: []
+    property bool alarmsLoaded: true
+    property bool alarmsFailed: false
     property var calls: []
 
     function record(call) {

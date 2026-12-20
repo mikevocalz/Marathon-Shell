@@ -145,6 +145,20 @@ TestCase {
         compare(Permissions.requests, ["contacts"]);
     }
 
+    function test_loadingContactsIsNotEmpty() {
+        Contacts.contacts = [];
+        Contacts.loaded = false;
+        const app = makeApp();
+        app.pageStack.currentPage.tabs.moveTo(2);
+        let list = null;
+        tryVerify(() => (list = findChild(app.pageStack.currentPage, "people")) !== null);
+        verify(findChild(list, "peopleLoading").running);
+        verify(!findChild(list, "peoplePlaceholder").enabled);
+        Contacts.loaded = true;
+        verify(!findChild(list, "peopleLoading").running);
+        verify(findChild(list, "peoplePlaceholder").enabled);
+    }
+
     function test_contactPageShowsDetailsAndCalls() {
         const app = makeApp();
         const list = openPeople(app);

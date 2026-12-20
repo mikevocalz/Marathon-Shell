@@ -7,6 +7,7 @@ ListModel {
     property var notifications: []
     property var dismissed: []
     property bool dismissedAll: false
+    property bool available: true
     property var triggered: []
     property var replies: []
     property var sourceNames: ({})

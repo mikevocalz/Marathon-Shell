@@ -75,6 +75,14 @@ pub mod qobject {
             READ,
             NOTIFY
         )]
+        // NetworkManager answered the last GetDevices; false until it does.
+        #[qproperty(
+            bool,
+            network_service_available,
+            cxx_name = "networkServiceAvailable",
+            READ,
+            NOTIFY
+        )]
         #[qproperty(QString, hotspot_ssid, cxx_name = "hotspotSsid", READ, NOTIFY = hotspot_credentials_changed)]
         #[qproperty(QString, hotspot_password, cxx_name = "hotspotPassword", READ, NOTIFY = hotspot_credentials_changed)]
         type Network = super::NetworkRust;
@@ -196,6 +204,7 @@ pub struct NetworkRust {
     airplane_mode_enabled: bool,
     hotspot_active: bool,
     available_networks: QList<QVariant>,
+    network_service_available: bool,
     hotspot_ssid: QString,
     hotspot_password: QString,
     networks: Vec<AccessPoint>,
@@ -269,6 +278,9 @@ impl cxx_qt::Initialize for Network {
             .on_airplane_mode_enabled_changed(push)
             .release();
         self.as_mut().on_available_networks_changed(push).release();
+        self.as_mut()
+            .on_network_service_available_changed(push)
+            .release();
         self.as_mut()
             .on_network_error(|_, m| ipc::signal("Network", "NetworkError", (m.to_string(),)))
             .release();
@@ -471,6 +483,15 @@ impl Network {
         }
     }
 
+    fn apply_service(mut self: Pin<&mut Self>, up: bool) {
+        set!(
+            self,
+            network_service_available,
+            network_service_available_changed,
+            up
+        );
+    }
+
     // Always emitted: a pending switch waits for the answer either way.
     fn apply_wifi_enabled(mut self: Pin<&mut Self>, enabled: bool) {
         self.as_mut().rust_mut().wifi_enabled = enabled;
@@ -605,6 +626,10 @@ fn state(network: &Network) -> State {
             ),
         ),
         ("hotspotActive".to_owned(), value(network.hotspot_active)),
+        (
+            "serviceAvailable".to_owned(),
+            value(network.network_service_available),
+        ),
     ])
 }
 
@@ -1100,8 +1125,13 @@ impl Actor {
         props.get_all(interface).await.unwrap_or_default()
     }
 
+    /// Also the probe for `NetworkManager` itself: building its proxy does
+    /// not reach it, `GetDevices` does.
     async fn detect_hardware(&mut self) {
-        let devices = match self.nm.get_devices().await {
+        let answer = self.nm.get_devices().await;
+        let up = answer.is_ok();
+        self.qt.queue(move |obj| obj.apply_service(up)).ok();
+        let devices = match answer {
             Ok(d) => d,
             Err(e) => return log::warn("network", format_args!("no devices: {e}")),
         };

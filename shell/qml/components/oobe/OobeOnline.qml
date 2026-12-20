@@ -14,8 +14,9 @@ Item {
     property bool firstScanDone: Network.availableNetworks.length > 0
     // NetworkManager answered the last scan request with an error.
     property bool scanFailed: false
-    // No scan can work: NetworkManager reports no Wi-Fi device, or a scan failed.
-    readonly property bool scanBroken: scanFailed || !Network.wifiAvailable
+    // No scan can work: NetworkManager is unreachable, reports no Wi-Fi
+    // device, or a scan failed.
+    readonly property bool scanBroken: scanFailed || !Network.networkServiceAvailable || !Network.wifiAvailable
     // The scan can predate the connection, so mark the joined network here.
     readonly property var networks: Network.availableNetworks.map(n => Object.assign({}, n, {
             "connected": Network.wifiConnected && n.ssid === Network.wifiSsid
