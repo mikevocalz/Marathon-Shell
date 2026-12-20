@@ -182,8 +182,10 @@ function forgetClosedUrl(closed, url) {
 }
 
 function archivableTab(tab, privateMode) {
+    // Archiving destroys the renderer. Treat missing live page-state signals as
+    // unsafe so an unknown form, download or media session can never be lost.
     return !privateMode && tab && tab.isPinned !== true && !tab.isCrashed && !tab.loadError && !tab.isLoading &&
-        !tab.isPlaying && !tab.isDownloading && !tab.hasUnsavedForm && canPreview(tab.url);
+        tab.isPlaying === false && tab.isDownloading === false && tab.hasUnsavedForm === false && canPreview(tab.url);
 }
 
 function archivedTabs(value) {
@@ -507,6 +509,11 @@ function tabRow(id, url, title, fresh, pinned) {
         isCrashed: false,
         isNewTab: fresh,
         isPinned: pinned === true,
+        // The WebEngine owner must explicitly publish a safe snapshot before
+        // the destructive archive action is offered.
+        isPlaying: null,
+        isDownloading: null,
+        hasUnsavedForm: null,
         crashCount: 0,
         lastCrashAt: 0,
         loadError: "",
