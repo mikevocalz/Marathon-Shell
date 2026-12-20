@@ -149,19 +149,22 @@ TestCase {
         compare(app.callNumber, "5551234567");
     }
 
-    // A name whose longest word is wider than the clamshell column shrinks
-    // until every word fits, so no line breaks inside a word (audit P1).
+    // A name whose longest word is wider than the column (a 412 px clamshell
+    // in the audit) shrinks until every word fits, so no line breaks inside a
+    // word (audit P1). The window is sized from the measured word so the test
+    // does not depend on font metrics.
     function test_callerNameBreaksOnlyBetweenWords() {
         Contacts.updateContact(1, {
             name: "Grace Hopper International"
         });
         const app = makeApp();
-        app.width = 412;
-        app.height = 920;
         Telephony.incomingCall("5551234567");
         tryVerify(() => app.incomingPage !== null && app.pageStack.currentPage === app.incomingPage);
         waitIdle(app);
         const label = findChild(app.incomingPage, "callerLabel");
+        tryVerify(() => label.widestWord > 0);
+        app.width = Math.round(label.widestWord * 0.9 + 2 * Theme.horizontalPageMargin);
+        tryVerify(() => label.width < label.widestWord);
         verify(waitForPolish(app.incomingPage.Window.window));
         verify(label.font.pixelSize < Theme.fontSizeHuge, "the long word shrinks the name");
         verify(label.font.pixelSize >= Theme.fontSizeExtraLarge);
