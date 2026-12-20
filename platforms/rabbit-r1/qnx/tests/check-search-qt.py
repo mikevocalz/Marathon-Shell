@@ -1,7 +1,7 @@
 """Offscreen R1 QML journey with a recording board, no web or hardware access."""
 from pathlib import Path
 import sys
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QMetaObject, Qt, QUrl
 from PySide6.QtGui import QGuiApplication, QAccessible, QAccessibleActionInterface, QInputMethodEvent
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQml import QQmlComponent, QQmlEngine
@@ -44,6 +44,19 @@ def check_webengine_privacy_profiles():
     assert 'data.push(item("copyLink", "Copy link"))' in sheet
     assert '!tab.privateMode && Session.safe(location)' in owner
     assert 'copyBuffer.copy()' in owner
+
+    component = QQmlComponent(engine)
+    component.loadUrl(QUrl.fromLocalFile(str(browser_dir / "WebProfiles.qml")))
+    assert component.isReady(), component.errorString()
+    profile_owner = component.create()
+    assert profile_owner is not None
+    first = profile_owner.property("privateProfile")
+    assert first is not None and first.property("offTheRecord")
+    assert QMetaObject.invokeMethod(profile_owner, "clearPrivateData")
+    replacement = profile_owner.property("privateProfile")
+    assert replacement is not None and replacement != first
+    assert replacement.property("offTheRecord")
+    profile_owner.deleteLater()
 
 
 check_webengine_privacy_profiles()
