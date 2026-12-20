@@ -67,6 +67,11 @@ Page {
             disabled: browser.isPrivateMode || tab === null || !Logic.canPreview(tab.url)
         },
         {
+            action: "archive",
+            label: qsTr("Archive tab"),
+            disabled: !browser.canArchiveCurrentTab
+        },
+        {
             action: "copyLink",
             label: qsTr("Copy link")
         },
@@ -283,6 +288,10 @@ Page {
             browser.reopenClosed(Number(action.slice(7)));
             return;
         }
+        if (action.startsWith("restoreArchive:")) {
+            browser.restoreArchived(Number(action.slice(15)));
+            return;
+        }
         switch (action) {
         case "closeAll":
             browser.closeAllTabs();
@@ -313,6 +322,9 @@ Page {
             break;
         case "pin":
             browser.toggleCurrentTabPinned();
+            break;
+        case "archive":
+            browser.archiveCurrentTab();
             break;
         case "copyLink":
             browser.copyCurrentLink();

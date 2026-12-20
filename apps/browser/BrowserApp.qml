@@ -33,6 +33,10 @@ ApplicationWindow {
         key: "/apps/browser/recentlyClosed"
         defaultValue: "[]"
     }
+    property var archiveStore: ConfigurationValue {
+        key: "/apps/browser/archivedTabs"
+        defaultValue: "[]"
+    }
     property var engineStore: ConfigurationValue {
         key: "/apps/browser/searchEngine"
         defaultValue: "DuckDuckGo"
@@ -69,6 +73,8 @@ ApplicationWindow {
     readonly property var bookmarks: Logic.parseList(bookmarkStore.value)
     readonly property var history: Logic.parseList(historyStore.value)
     readonly property var recentlyClosed: Logic.closedTabs(closedStore.value)
+    readonly property var archivedTabs: Logic.archivedTabs(archiveStore.value)
+    readonly property bool canArchiveCurrentTab: Logic.archivableTab(currentTab, isPrivateMode)
     readonly property string searchEngineName: engineStore.value
     readonly property string searchEngineUrl: engineUrlStore.value
     readonly property string homepageUrl: homepageStore.value
@@ -159,11 +165,29 @@ ApplicationWindow {
         return reopenClosed(0);
     }
 
-    function closeTab(tabId) {
+    function restoreArchived(index) {
+        if (isPrivateMode || index < 0 || index >= archivedTabs.length)
+            return false;
+        const row = archivedTabs[index];
+        if (createNewTab(row.url, false) < 0)
+            return false;
+        archiveStore.value = JSON.stringify(Logic.removeArchived(archivedTabs, index));
+        return true;
+    }
+
+    function archiveCurrentTab() {
+        if (!canArchiveCurrentTab)
+            return false;
+        archiveStore.value = JSON.stringify(Logic.rememberArchived(archivedTabs, currentTab, Date.now()));
+        closeTab(currentTab.tabId, false);
+        return true;
+    }
+
+    function closeTab(tabId, remember) {
         const i = indexOfTab(tabId);
         if (i < 0)
             return;
-        if (!isPrivateMode)
+        if (!isPrivateMode && remember !== false)
             closedStore.value = JSON.stringify(Logic.rememberClosed(recentlyClosed, tabs.get(i), Date.now()));
         if (webLayer)
             webLayer.discard(i);
@@ -301,11 +325,13 @@ ApplicationWindow {
 
     function removeHistory(url) {
         closedStore.value = JSON.stringify(Logic.forgetClosedUrl(recentlyClosed, url));
+        archiveStore.value = JSON.stringify(Logic.forgetArchivedUrl(archivedTabs, url));
         historyStore.value = JSON.stringify(Logic.removeHistory(history, url));
     }
 
     function clearHistory() {
         closedStore.value = "[]";
+        archiveStore.value = "[]";
         historyStore.value = "[]";
     }
 
@@ -370,6 +396,7 @@ ApplicationWindow {
         if (tabs.count === 0)
             createNewTab(undefined, false);
         closedStore.value = JSON.stringify(recentlyClosed);
+        archiveStore.value = JSON.stringify(archivedTabs);
         openExternalRoute(route, routeParams);
     }
     Component.onDestruction: saveTabs()

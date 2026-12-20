@@ -75,6 +75,26 @@ test('recently closed rows are bounded, deduplicated and redact unsafe pages', (
     assert.equal(logic.removeClosed(rows,0)[0].url,'https://site11.test/');
     assert.equal(logic.forgetClosedUrl(rows,'https://site11.test/').some(row=>row.url==='https://site11.test/'),false);
 });
+test('archived tabs are bounded, private-safe and restorable from the Tron panel', () => {
+    let archive=[];
+    for (let i=0;i<36;i++)
+        archive=logic.rememberArchived(archive,{...page,url:`https://archive${i}.test/article`,title:`Archive ${i}`},i);
+    assert.equal(archive.length,32);
+    assert.equal(archive[0].url,'https://archive35.test/article');
+    assert.equal(logic.rememberArchived(archive,{...page,isPinned:true},100).length,32);
+    assert.equal(logic.rememberArchived(archive,{...page,isLoading:true},100).length,32);
+    assert.equal(logic.rememberArchived(archive,{...page,url:'https://secret.test/callback?code=x'},100).length,32);
+    assert.equal(logic.archivableTab(page,true),false);
+    assert.equal(logic.removeArchived(archive,0)[0].url,'https://archive34.test/article');
+    assert.equal(logic.forgetArchivedUrl(archive,archive[0].url).some(row=>row.url===archive[0].url),false);
+    const browser={tabs:{count:1,get:()=>page},currentTabIndex:0,maxTabs:12,isPrivateMode:false,recentlyClosed:[],archivedTabs:archive};
+    const rows=logic.tabPanelRows(browser,0);
+    assert.ok(rows.some(row=>row.action==='restoreArchive:0'));
+    assert.ok(rows.length<=32);
+    browser.isPrivateMode=true;
+    assert.doesNotMatch(JSON.stringify(logic.tabPanelRows(browser,0)),/archive35|Restore/);
+});
+
 test('NYC-Tron settings rows keep writes index-based and redact the current page', () => {
     const browser={homepageUrl:'about:blank',searchEngineName:'DuckDuckGo',isPrivateMode:false,
         webLayer:{searchBridge:{}},currentTab:{url:'https://site.test/callback?code=secret'}};

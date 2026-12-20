@@ -306,6 +306,35 @@ TestCase {
         verify(surface.panelRows[index].disabled);
     }
 
+    function test_fabricMenuArchivesAndRestoresPublicTab() {
+        const app = makeApp();
+        const page = app.pageStack.currentPage;
+        const surface = findChild(page, "tronMatches");
+        app.webLayer.searchBridge = {
+            mountSearch: item => item,
+            updateSearch: (item, value) => true
+        };
+        app.navigateTo("https://reading.example/article");
+        app.tabs.setProperty(app.currentTabIndex, "title", "Reading");
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        page.toggleMenu();
+        tryCompare(surface, "panelActive", true);
+        const archive = surface.panelRows.findIndex(row => row.action === "archive");
+        verify(archive >= 0);
+        verify(!surface.panelRows[archive].disabled);
+        surface.browserAction("panelPick:" + archive, surface.revision);
+        compare(app.archivedTabs.length, 1);
+        compare(app.closedUrl, "");
+        page.showTabs();
+        tryCompare(surface, "panelActive", true);
+        const restore = surface.panelRows.findIndex(row => row.action === "restoreArchive:0");
+        verify(restore >= 0);
+        compare(surface.panelRows[restore].detail, "https://reading.example");
+        surface.browserAction("panelPick:" + restore, surface.revision);
+        compare(app.currentTab.url, "https://reading.example/article");
+        compare(app.archivedTabs.length, 0);
+    }
+
     function test_fabricLibraryPanelsKeepDataAndActionsInQt() {
         const history = [];
         const bookmarks = [];
