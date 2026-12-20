@@ -1,7 +1,7 @@
 """Offscreen R1 QML journey with a recording board, no web or hardware access."""
 from pathlib import Path
 import sys
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QMetaObject, Qt, QUrl
 from PySide6.QtGui import QGuiApplication, QAccessible, QAccessibleActionInterface, QInputMethodEvent
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQml import QQmlComponent, QQmlEngine
@@ -24,9 +24,12 @@ def check_webengine_privacy_profiles():
     assert 'offTheRecord = true' in profiles
     assert 'httpCacheType = WebEngineProfile.MemoryHttpCache' in profiles
     assert 'persistentCookiesPolicy = WebEngineProfile.NoPersistentCookies' in profiles
-    assert profiles.count('deleteAllCookies()') == 2
-    assert profiles.count('clearHttpCache()') == 2
+    assert profiles.count('deleteAllCookies()') == 1
+    assert profiles.count('clearHttpCache()') == 1
     assert 'function clearPrivateData()' in profiles
+    assert 'privateProfileComponent.createObject(profiles)' in profiles
+    assert 'previous.destroy()' in profiles
+    assert 'Component.onCompleted: clearPrivateData()' in profiles
     assert 'page.setSource(Qt.resolvedUrl(board.webEngine ? "WebEngineSurface.qml"' in owner
     assert 'privateMode: tab.privateMode' in owner
     assert 'normalProfile: profiles.item.normalProfile' in owner
@@ -41,6 +44,19 @@ def check_webengine_privacy_profiles():
     assert 'data.push(item("copyLink", "Copy link"))' in sheet
     assert '!tab.privateMode && Session.safe(location)' in owner
     assert 'copyBuffer.copy()' in owner
+
+    component = QQmlComponent(engine)
+    component.loadUrl(QUrl.fromLocalFile(str(browser_dir / "WebProfiles.qml")))
+    assert component.isReady(), component.errorString()
+    profile_owner = component.create()
+    assert profile_owner is not None
+    first = profile_owner.property("privateProfile")
+    assert first is not None and first.property("offTheRecord")
+    assert QMetaObject.invokeMethod(profile_owner, "clearPrivateData")
+    replacement = profile_owner.property("privateProfile")
+    assert replacement is not None and replacement != first
+    assert replacement.property("offTheRecord")
+    profile_owner.deleteLater()
 
 
 check_webengine_privacy_profiles()
