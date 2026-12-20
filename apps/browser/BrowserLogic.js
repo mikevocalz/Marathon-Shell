@@ -181,9 +181,18 @@ function forgetClosedUrl(closed, url) {
     return closedTabs(closed).filter(row => row.url !== url);
 }
 
+function knownInactive(value) {
+    // ListModel roles inferred from the -1 unknown sentinel are numeric, while
+    // direct owner snapshots are booleans. Only explicit inactive values pass.
+    return value === false || value === 0;
+}
+
 function archivableTab(tab, privateMode) {
+    // Archiving destroys the renderer. Treat missing live page-state signals as
+    // unsafe so an unknown form, download or media session can never be lost.
     return !privateMode && tab && tab.isPinned !== true && !tab.isCrashed && !tab.loadError && !tab.isLoading &&
-        !tab.isPlaying && !tab.isDownloading && !tab.hasUnsavedForm && canPreview(tab.url);
+        knownInactive(tab.isPlaying) && knownInactive(tab.isDownloading) && knownInactive(tab.hasUnsavedForm) &&
+        canPreview(tab.url);
 }
 
 function archivedTabs(value) {
@@ -507,6 +516,11 @@ function tabRow(id, url, title, fresh, pinned) {
         isCrashed: false,
         isNewTab: fresh,
         isPinned: pinned === true,
+        // The WebEngine owner must explicitly publish a safe snapshot before
+        // the destructive archive action is offered.
+        isPlaying: -1,
+        isDownloading: -1,
+        hasUnsavedForm: -1,
         crashCount: 0,
         lastCrashAt: 0,
         loadError: "",

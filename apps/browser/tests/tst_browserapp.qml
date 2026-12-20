@@ -236,6 +236,10 @@ TestCase {
         app.navigateTo(url);
         app.tabs.setProperty(app.currentTabIndex, "title", "Reading");
         app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        verify(!app.canArchiveCurrentTab());
+        app.tabs.setProperty(app.currentTabIndex, "isPlaying", false);
+        app.tabs.setProperty(app.currentTabIndex, "isDownloading", false);
+        app.tabs.setProperty(app.currentTabIndex, "hasUnsavedForm", false);
         verify(app.canArchiveCurrentTab());
         verify(app.archiveCurrentTab());
         compare(app.closedUrl, "");

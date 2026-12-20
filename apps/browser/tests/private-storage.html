@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>loading</title>
+<script>
+  const key = "shuri-private-probe";
+  if (new URLSearchParams(location.search).has("write"))
+    localStorage.setItem(key, "shuri-private-value");
+  document.title = localStorage.getItem(key) || "empty";
+</script>

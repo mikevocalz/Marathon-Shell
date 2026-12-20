@@ -10,6 +10,7 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../BrowserLogic.js'), 'utf
     .replace(/^\.pragma library/, ''), logic);
 
 const page = { tabId: 21, url: 'https://example.org/', title: 'Marathon' };
+const archivablePage = {...page, isPlaying:false, isDownloading:false, hasUnsavedForm:false};
 test('shell routes accept only explicit credential-free HTTP addresses', () => {
     const cold = 'https://cold.example/article?from=shell';
     const warm = 'http://warm.example/path';
@@ -78,13 +79,19 @@ test('recently closed rows are bounded, deduplicated and redact unsafe pages', (
 test('archived tabs are bounded, private-safe and restorable from the Tron panel', () => {
     let archive=[];
     for (let i=0;i<36;i++)
-        archive=logic.rememberArchived(archive,{...page,url:`https://archive${i}.test/article`,title:`Archive ${i}`},i);
+        archive=logic.rememberArchived(archive,{...archivablePage,url:`https://archive${i}.test/article`,title:`Archive ${i}`},i);
     assert.equal(archive.length,32);
     assert.equal(archive[0].url,'https://archive35.test/article');
     assert.equal(logic.rememberArchived(archive,{...page,isPinned:true},100).length,32);
     assert.equal(logic.rememberArchived(archive,{...page,isLoading:true},100).length,32);
     assert.equal(logic.rememberArchived(archive,{...page,url:'https://secret.test/callback?code=x'},100).length,32);
-    assert.equal(logic.archivableTab(page,true),false);
+    assert.equal(logic.archivableTab(archivablePage,true),false);
+    assert.equal(logic.archivableTab(page,false),false);
+    assert.equal(logic.archivableTab({...archivablePage,isPlaying:0,isDownloading:0,hasUnsavedForm:0},false),true);
+    assert.equal(logic.archivableTab({...archivablePage,isPlaying:-1,isDownloading:0,hasUnsavedForm:0},false),false);
+    assert.equal(logic.archivableTab({...archivablePage,isPlaying:true},false),false);
+    assert.equal(logic.archivableTab({...archivablePage,isDownloading:true},false),false);
+    assert.equal(logic.archivableTab({...archivablePage,hasUnsavedForm:true},false),false);
     assert.equal(logic.removeArchived(archive,0)[0].url,'https://archive34.test/article');
     assert.equal(logic.forgetArchivedUrl(archive,archive[0].url).some(row=>row.url===archive[0].url),false);
     const browser={tabs:{count:1,get:()=>page},currentTabIndex:0,maxTabs:12,isPrivateMode:false,recentlyClosed:[],archivedTabs:archive};
@@ -230,6 +237,8 @@ test('typed and untouched previews suppress credentials and authentication callb
 test('the local start page needs no loading callback and does not enter history', () => {
     const tab = logic.tabRow(17, 'about:blank', '', true);
     assert.equal(tab.isNewTab, true);
+    assert.equal(logic.archivableTab(tab, false), false);
+    assert.deepEqual([tab.isPlaying, tab.isDownloading, tab.hasUnsavedForm], [-1, -1, -1]);
     assert.equal(tab.isLoading, false);
     assert.equal(tab.loadProgress, 0);
     const history = [page];

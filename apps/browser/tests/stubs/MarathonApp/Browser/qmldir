@@ -1,0 +1,2 @@
+module MarathonApp.Browser
+singleton BrowserData 1.0 BrowserData.qml
