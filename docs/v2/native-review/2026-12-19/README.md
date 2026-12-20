@@ -46,6 +46,17 @@ The three Settings scenes (`developer-r1`, `developer-phone`,
 layout. Each run's log is `<app>-<size>.log` next to its JUnit report; the
 logs are not committed (`*.log` is ignored) and stay in the CI artifact.
 
+## F1 after the R1 theme and scale fix
+
+`F1-rabbit-r1/after/` holds the same nine F1 frames after the R1 QNX shell
+moved to the `R1Theme` token singleton and a 1.125 device scale (slices 2
+and 4 of the fix phase, [PR #37](https://github.com/mikevocalz/Marathon-Shell/pull/37)).
+They are the `r1-native-review` artifact of run [50552972390](https://github.com/mikevocalz/Marathon-Shell/actions/runs/50552972390), copied byte for
+byte; the manifest records the pull-request merge commit CI checked out.
+The frames one level up are the before set. Light and large text are still
+byte-identical to dark: the theme has one dark ambience and no text-size
+path yet.
+
 ## Not captured, with the blocker
 
 - **F1 light and large text.** Every frame with `SHURI_APPEARANCE=day`, or with

@@ -19,7 +19,7 @@ endif()
 get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(files devices/qnx/storage/rn/createMMKV.mjs devices/qnx/storage/rn/platform.mjs
     devices/qnx/storage/rn/addMemoryWarningListener.mjs devices/qnx/storage/rn/addContentChangedListener.mjs
-    devices/qnx/Home.qml devices/qnx/TaskTiles.qml devices/qnx/Alarms.js devices/qnx/Alarms.qml devices/qnx/Intervals.qml devices/qnx/Action.qml devices/qnx/Keyboard.qml
+    devices/qnx/Home.qml devices/qnx/qmldir devices/qnx/R1Theme.qml devices/qnx/TaskTiles.qml devices/qnx/Alarms.js devices/qnx/Alarms.qml devices/qnx/Intervals.qml devices/qnx/Action.qml devices/qnx/Keyboard.qml
     shell/qml/keyboard/Layouts/languages/en_US.json
     shell/qml/core/FoldLayout.js apps/clock/ClockLogic.js apps/clock/Cities.js shell/qml/core/Clock.js shell/qml/core/LauncherGrid.js shell/qml/core/OverviewGrid.js
     shell/qml/ui/MLightField.qml shell/qml/ui/MFocusPlate.qml

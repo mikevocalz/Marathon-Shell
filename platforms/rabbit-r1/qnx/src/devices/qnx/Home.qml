@@ -116,8 +116,15 @@ Window {
         }
     }
     title: "Marathon"
-    color: "#06121f"
+    color: R1Theme.colors.night
+    // Canvas inset and header geometry, shared by the pages and the self-test.
+    readonly property int margin: R1Theme.spacing.md
+    readonly property int headerY: R1Theme.constants.touchTargetMinimum - margin
+    readonly property int headerHeight: R1Theme.constants.touchTargetMinimum
+    readonly property int pageTop: headerY + headerHeight + R1Theme.spacing.sm
     readonly property var apps: ["Notes", "Calendar", "Calculator", "Clock", "Settings", "Camera", "Gallery", "Browser"].concat(board.hasTerminal ? ["Terminal"] : [])
+    // App names are identifiers in code and shown through qsTranslate("R1Apps").
+    readonly property var appTitles: [QT_TRANSLATE_NOOP("R1Apps", "Notes"), QT_TRANSLATE_NOOP("R1Apps", "Calendar"), QT_TRANSLATE_NOOP("R1Apps", "Calculator"), QT_TRANSLATE_NOOP("R1Apps", "Clock"), QT_TRANSLATE_NOOP("R1Apps", "Settings"), QT_TRANSLATE_NOOP("R1Apps", "Camera"), QT_TRANSLATE_NOOP("R1Apps", "Gallery"), QT_TRANSLATE_NOOP("R1Apps", "Browser"), QT_TRANSLATE_NOOP("R1Apps", "Terminal")]
     property var photos: []
     property int preview: 0
     property int clockView: 0
@@ -199,7 +206,7 @@ Window {
                     root.preview = id;
                 }
             } else {
-                root.notice = "Photo could not be saved";
+                root.notice = qsTr("Photo could not be saved");
                 clearNotice.restart();
             }
         }
@@ -221,7 +228,7 @@ Window {
                     timestamp: now.getTime()
                 }
             ].concat(photos);
-        notice = n ? "Saved to Gallery" : "Gallery full. Remove an image first.";
+        notice = n ? qsTr("Saved to Gallery") : qsTr("Gallery full. Remove an image first.");
         clearNotice.restart();
     }
     property string page: ""
@@ -376,7 +383,7 @@ Window {
         }
     }
     onDelayIndexChanged: autoLock.restartIfEnabled()
-    readonly property var shortcuts: ["Camera", "Gallery", "Notes", "Clock", "Settings", "Lock"]
+    readonly property var shortcuts: ["Camera", "Gallery", "Notes", "Clock", "Settings", QT_TRANSLATE_NOOP("R1Apps", "Lock")]
     property int doubleChoice: 0
     property int tripleChoice: 1
     property bool dockedMode: false
@@ -392,7 +399,7 @@ Window {
             return;
         exposing = board.takePhoto(frontCamera);
         if (!exposing) {
-            notice = "Camera busy";
+            notice = qsTr("Camera busy");
             clearNotice.restart();
         }
     }
@@ -435,7 +442,7 @@ Window {
     property bool showPower: false
     property bool onlineTime: false
     property int wifiState: 0
-    readonly property string wifiLabel: ["Wi-Fi status unavailable", "Wi-Fi hardware unavailable", "Wi-Fi is off", "Wi-Fi waiting for a connection", "Wi-Fi has an IP address"][wifiState]
+    readonly property string wifiLabel: [qsTr("Wi-Fi status unavailable"), qsTr("Wi-Fi hardware unavailable"), qsTr("Wi-Fi is off"), qsTr("Wi-Fi waiting for a connection"), qsTr("Wi-Fi has an IP address")][wifiState]
     property bool systemTime: new Date().getFullYear() >= 2026
     property bool reverse: false
     property int batteryMv: 0
@@ -466,7 +473,6 @@ Window {
     property string error: ""
     property int noteId: 0
     property bool editing: false
-    readonly property color mint: "#52e8c5"
     readonly property bool twelveHour: !dataStore || dataStore.format === "12h"
     function formatTime(d) {
         return twelveHour ? Qt.formatTime(d, "h:mm AP") : Time.format(d, "24h");
@@ -495,7 +501,7 @@ Window {
                 tripleChoice = s.tripleChoice;
         } catch (e) {
             dataStore = null;
-            error = "Storage unavailable. Existing data has been preserved.";
+            error = qsTr("Storage unavailable. Existing data has been preserved.");
         }
     }
     function commit(change) {
@@ -503,7 +509,7 @@ Window {
             return false;
         const next = Object.assign({}, dataStore, change);
         if (!storage.set("state", JSON.stringify(next))) {
-            error = "Could not save. Check free space and permissions.";
+            error = qsTr("Could not save. Check free space and permissions.");
             return false;
         }
         dataStore = next;
@@ -542,7 +548,7 @@ Window {
             return;
         if (name === "Terminal") {
             if (!board.terminal())
-                error = "Terminal could not start.";
+                error = qsTr("Terminal could not start.");
             return;
         }
         selectionUntil = -1;
@@ -653,9 +659,12 @@ Window {
         onActivated: root.saveNote()
     }
     property bool repaintPhase: false
+    // The repaint phase alternates the fill by one step of blue so the panel
+    // driver sees a changed frame; Qt.darker keeps it on the night role.
+    readonly property color repaintFill: repaintPhase ? Qt.darker(R1Theme.colors.night, 1.02) : R1Theme.colors.night
     Rectangle {
         anchors.fill: parent
-        color: root.repaintPhase ? "#06121e" : "#06121f"
+        color: root.repaintFill
     }
     FontLoader {
         id: statusFont
@@ -666,30 +675,65 @@ Window {
         objectName: "marathonStatusBar"
         z: 101
         width: parent.width
-        height: 34
+        height: R1Theme.constants.statusBarHeight
         visible: !root.alertShown && ((root.powerState & 15) !== 0 || root.locked || root.quickOpen || (!root.browserOpen && !root.typingTurn))
         iconFamily: statusFont.name
-        leftColor: "white"
-        centerColor: "white"
-        rightColor: "white"
-        padding: 6
-        timeString: root.clockSet ? root.timeText : "Set clock"
+        leftColor: R1Theme.colors.textPrimary
+        centerColor: R1Theme.colors.textPrimary
+        rightColor: R1Theme.colors.textPrimary
+        pageMargin: R1Theme.spacing.md
+        padding: R1Theme.spacing.xs
+        iconSize: R1Theme.constants.iconSizeSmall
+        smallSize: R1Theme.typography.sizeBody
+        extraSmallSize: R1Theme.typography.sizeFootnote
+        tinySize: R1Theme.typography.sizeCaption
+        timeString: root.clockSet ? root.timeText : qsTr("Set clock")
         isOnLockScreen: root.locked
         isLocked: root.locked
         isPluggedIn: root.cable === 2
         // The R1 reports millivolts, not a calibrated state of charge.
         // A link with an IP address has no signal-strength measurement yet.
-        unavailableBatteryLabel: isPluggedIn ? "" : "–"
+        // No dash for an unknown level: the glyph's accessible name says so.
+        unavailableBatteryLabel: ""
         wifiUnavailableLabel: root.wifiState < 2 ? root.wifiLabel : ""
         isWifiOn: root.wifiState >= 3
         wifiConnected: root.wifiState === 4
-        TapHandler {
-            enabled: !root.locked && !root.quickOpen && !(root.powerState & 15)
-            onTapped: point => {
-                if (Math.abs(point.position.x - statusBar.width / 2) <= 68)
-                    root.open("Clock");
-                else
-                    root.quickOpen = true;
+        readonly property bool zonesEnabled: !root.locked && !root.quickOpen && !(root.powerState & 15)
+        // The centre opens Clock, either side opens Quick settings. The zones
+        // reach below the bar to a full touch target; the page header starts
+        // under them.
+        readonly property int clockZoneWidth: R1Theme.u(136)
+        Item {
+            objectName: "statusClockZone"
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: statusBar.clockZoneWidth
+            height: R1Theme.constants.touchTargetMinimum
+            Accessible.role: Accessible.Button
+            Accessible.name: root.clockSet ? qsTr("Clock, %1").arg(root.timeText) : qsTr("Set clock")
+            Accessible.ignored: !statusBar.zonesEnabled
+            Accessible.onPressAction: if (statusBar.zonesEnabled)
+                root.open("Clock")
+            TapHandler {
+                enabled: statusBar.zonesEnabled
+                onTapped: root.open("Clock")
+            }
+        }
+        Repeater {
+            model: 2
+            Item {
+                required property int index
+                x: index ? (statusBar.width + statusBar.clockZoneWidth) / 2 : 0
+                width: (statusBar.width - statusBar.clockZoneWidth) / 2
+                height: R1Theme.constants.touchTargetMinimum
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Quick settings")
+                Accessible.ignored: !statusBar.zonesEnabled || index > 0
+                Accessible.onPressAction: if (statusBar.zonesEnabled)
+                    root.showQuick()
+                TapHandler {
+                    enabled: statusBar.zonesEnabled
+                    onTapped: root.showQuick()
+                }
             }
         }
     }
@@ -697,8 +741,8 @@ Window {
         id: canvas
         visible: !root.quickOpen && !root.locked
         anchors.centerIn: parent
-        width: (root.typingTurn ? root.height : root.width) - 32
-        height: (root.typingTurn ? root.width : root.height) - 32
+        width: (root.typingTurn ? root.height : root.width) - 2 * root.margin
+        height: (root.typingTurn ? root.width : root.height) - 2 * root.margin
         rotation: root.typingTurn ? -90 : 0
         // Home and tile controls belong to navigation, below the status area.
         Action {
@@ -706,34 +750,35 @@ Window {
             visible: !root.browserOpen && (!!root.page || root.openApps.length > 0)
             readonly property bool onGrid: !root.page && !root.showTiles
             x: onGrid ? (parent.width - width) / 2 : 0
-            y: onGrid ? parent.height - height : 17
-            height: 40
+            y: onGrid ? parent.height - height : root.headerY
+            height: root.headerHeight
             z: 1
-            label: root.page ? "Home" : root.showTiles ? "Apps" : "Tiles"
+            label: root.page ? qsTr("Home") : root.showTiles ? qsTr("Apps") : qsTr("Tiles")
             primary: !!tileLoader.item && tileLoader.item.appsSelected
             onClicked: root.toggleHome()
         }
         Text {
             visible: !!root.page && !root.browserOpen
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 17
-            height: 40
-            width: parent.width - 174
+            y: root.headerY
+            height: root.headerHeight
+            width: parent.width - 2 * (Math.max(navigationButton.width, screenshotButton.width) + R1Theme.spacing.sm)
             elide: Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            text: root.page
-            color: "white"
-            font.pixelSize: root.width < 410 ? 17 : 20
+            text: qsTranslate("R1Apps", root.page)
+            color: R1Theme.colors.textPrimary
+            font.pixelSize: root.width < 410 ? R1Theme.typography.sizeHeadline : R1Theme.typography.sizeTitle3
             font.weight: Font.DemiBold
+            Accessible.role: Accessible.Heading
         }
         Action {
-            y: 17
-            width: 78
-            height: 40
+            id: screenshotButton
+            y: root.headerY
+            height: root.headerHeight
             anchors.right: parent.right
-            label: "Snap"
-            Accessible.name: "Save screenshot to Gallery"
+            label: qsTr("Screenshot")
+            Accessible.name: qsTr("Save screenshot to Gallery")
             visible: !!root.page && !root.browserOpen && root.page !== "Camera" && root.page !== "Gallery"
             onClicked: root.saveScreen()
         }
@@ -741,10 +786,9 @@ Window {
             id: closeAll
             visible: root.showTiles
             anchors.right: parent.right
-            y: 17
-            width: 110
-            height: 40
-            label: "Close all"
+            y: root.headerY
+            height: root.headerHeight
+            label: qsTr("Close all")
             useTapHandler: false
             onClicked: root.dismissAll()
             MouseArea {
@@ -755,10 +799,10 @@ Window {
         Item {
             id: body
             anchors.fill: parent
-            anchors.topMargin: root.browserOpen ? -16 : grid.visible ? 24 : 60
-            anchors.leftMargin: root.browserOpen ? -16 : 0
-            anchors.rightMargin: root.browserOpen ? -16 : 0
-            anchors.bottomMargin: (grid.visible && navigationButton.visible ? 48 : 0) + (root.error ? 42 : 0) + (keyboard.visible ? keyboard.height + 6 : root.browserOpen ? -16 : 0)
+            anchors.topMargin: root.browserOpen ? -root.margin : grid.visible ? root.headerY : root.pageTop
+            anchors.leftMargin: root.browserOpen ? -root.margin : 0
+            anchors.rightMargin: root.browserOpen ? -root.margin : 0
+            anchors.bottomMargin: (grid.visible && navigationButton.visible ? root.headerHeight + R1Theme.spacing.sm : 0) + (root.error ? errorLine.height + R1Theme.spacing.sm : 0) + (keyboard.visible ? keyboard.height + R1Theme.spacing.xs : root.browserOpen ? -root.margin : 0)
             Grid {
                 id: grid
                 visible: !root.page && !root.showTiles
@@ -767,34 +811,47 @@ Window {
                 Repeater {
                     model: grid.visible ? root.apps : []
                     delegate: Item {
+                        id: cell
                         required property string modelData
                         required property int index
+                        readonly property string title: qsTranslate("R1Apps", modelData)
                         width: Math.floor(body.width / grid.columns)
-                        height: Math.min(166, Math.floor(body.height / Math.ceil(root.apps.length / grid.columns)))
+                        height: Math.min(R1Theme.u(166), Math.floor(body.height / Math.ceil(root.apps.length / grid.columns)))
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.Button
+                        Accessible.name: title
+                        Accessible.onPressAction: root.open(modelData)
+                        Keys.onReturnPressed: root.open(modelData)
+                        Keys.onSpacePressed: root.open(modelData)
                         Chrome.MFocusPlate {
                             anchors.fill: parent
-                            anchors.margins: 3
-                            accent: root.mint
-                            corner: 20
-                            stroke: 2
-                            visible: !root.page && parent.index === root.selection
+                            anchors.margins: R1Theme.u(3)
+                            accent: R1Theme.colors.accent
+                            corner: R1Theme.radius.squircle
+                            stroke: R1Theme.u(2)
+                            visible: !root.page && (parent.index === root.selection || cell.activeFocus)
                         }
                         Image {
                             id: icon
-                            width: Math.min(76, parent.height * 0.54)
+                            width: Math.min(R1Theme.constants.appIconSize, parent.height * 0.54)
                             height: width
                             anchors.horizontalCenter: parent.horizontalCenter
-                            y: (parent.height - height - 24) / 2
+                            y: (parent.height - height - label.height - label.anchors.topMargin) / 2
                             source: "../../apps/" + parent.modelData.toLowerCase() + "/assets/icon.svg"
-                            sourceSize: Qt.size(100, 100)
+                            sourceSize: Qt.size(R1Theme.u(100), R1Theme.u(100))
+                            Accessible.ignored: true
                         }
                         Text {
+                            id: label
                             anchors.top: icon.bottom
-                            anchors.topMargin: 5
+                            anchors.topMargin: R1Theme.spacing.xs
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: parent.modelData === "Browser" ? "Shuri Browser" : parent.modelData
-                            font.pixelSize: 15
-                            color: "white"
+                            width: Math.min(implicitWidth, parent.width - R1Theme.spacing.sm)
+                            elide: Text.ElideRight
+                            text: cell.title
+                            font.pixelSize: R1Theme.typography.sizeFootnote
+                            color: R1Theme.colors.textPrimary
+                            Accessible.ignored: true
                         }
                         TapHandler {
                             gesturePolicy: TapHandler.WithinBounds
@@ -834,26 +891,29 @@ Window {
                     visible: root.page === "Notes" && !!root.dataStore
                     Action {
                         id: noteAction
-                        label: root.editing ? "Save" : "New note"
+                        label: root.editing ? qsTr("Save") : qsTr("New note")
                         primary: true
                         onClicked: root.editing ? root.saveNote() : root.edit(null)
                     }
                     ListView {
                         anchors.fill: parent
-                        anchors.topMargin: 50
+                        anchors.topMargin: noteAction.height + R1Theme.spacing.sm
                         clip: true
                         visible: !root.editing
                         model: root.dataStore ? Notes.sorted(root.dataStore.notes) : []
                         delegate: Text {
                             required property var modelData
                             width: ListView.view.width
-                            height: 48
+                            height: R1Theme.constants.touchTargetMinimum
                             elide: Text.ElideRight
                             verticalAlignment: Text.AlignVCenter
-                            color: "white"
+                            color: R1Theme.colors.textPrimary
                             textFormat: Text.PlainText
-                            text: Notes.titleOf(modelData.content) || "Untitled"
-                            font.pixelSize: 19
+                            text: Notes.titleOf(modelData.content) || qsTr("Untitled")
+                            font.pixelSize: R1Theme.typography.sizeBody
+                            Accessible.role: Accessible.Button
+                            Accessible.name: text
+                            Accessible.onPressAction: root.edit(modelData)
                             TapHandler {
                                 gesturePolicy: TapHandler.WithinBounds
                                 onTapped: root.edit(parent.modelData)
@@ -864,17 +924,20 @@ Window {
                         id: scroll
                         visible: root.editing
                         anchors.fill: parent
-                        anchors.topMargin: 52
+                        anchors.topMargin: noteAction.height + R1Theme.spacing.sm
                         clip: true
                         contentHeight: editor.height
                         TextEdit {
                             id: editor
                             width: scroll.width
                             height: Math.max(scroll.height, contentHeight)
-                            color: "white"
+                            color: R1Theme.colors.textPrimary
+                            selectionColor: R1Theme.colors.accent
+                            selectedTextColor: R1Theme.colors.textOnAccent
                             textFormat: TextEdit.PlainText
                             wrapMode: TextEdit.Wrap
-                            font.pixelSize: 19
+                            font.pixelSize: R1Theme.typography.sizeBody
+                            Accessible.name: qsTr("Note")
                             selectByMouse: true
                             onCursorRectangleChanged: {
                                 const r = cursorRectangle;
@@ -896,41 +959,52 @@ Window {
                     anchors.fill: parent
                     visible: root.page === "Calendar" && !!root.dataStore
                     Action {
-                        label: "Prev"
+                        id: previousDay
+                        label: qsTr("Prev")
+                        Accessible.name: qsTr("Previous day")
                         onClicked: root.day = new Date(root.day.getFullYear(), root.day.getMonth(), root.day.getDate() - 1)
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        y: 10
-                        color: "white"
+                        height: previousDay.height
+                        verticalAlignment: Text.AlignVCenter
+                        color: R1Theme.colors.textPrimary
                         text: Qt.formatDate(root.day, "ddd, d MMM yyyy")
-                        font.pixelSize: 16
+                        font.pixelSize: R1Theme.typography.sizeBody
                     }
                     Action {
                         anchors.right: parent.right
-                        label: "Next"
+                        label: qsTr("Next")
+                        Accessible.name: qsTr("Next day")
                         onClicked: root.day = new Date(root.day.getFullYear(), root.day.getMonth(), root.day.getDate() + 1)
                     }
                     Rectangle {
-                        y: 54
-                        width: parent.width - 82
-                        height: 42
-                        radius: 10
-                        color: "#233849"
+                        y: add.y
+                        width: parent.width - add.width - R1Theme.spacing.sm
+                        height: add.height
+                        radius: R1Theme.radius.xl
+                        color: R1Theme.elevation.getSurface(4)
+                        border.color: eventName.activeFocus ? R1Theme.colors.accent : R1Theme.colors.onContent(0.4)
+                        border.width: eventName.activeFocus ? R1Theme.u(2) : 1
                         TextInput {
                             id: eventName
                             text: root.draft
                             anchors.fill: parent
-                            anchors.margins: 10
+                            anchors.margins: R1Theme.spacing.sm
+                            verticalAlignment: TextInput.AlignVCenter
                             clip: true
-                            color: "white"
-                            font.pixelSize: 17
+                            color: R1Theme.colors.textPrimary
+                            selectionColor: R1Theme.colors.accent
+                            selectedTextColor: R1Theme.colors.textOnAccent
+                            font.pixelSize: R1Theme.typography.sizeBody
                             maximumLength: 256
                             onAccepted: add.clicked()
+                            Accessible.name: qsTr("All-day event")
                             Text {
                                 visible: !eventName.text
-                                text: "All-day event"
-                                color: "#b9cce4"
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("All-day event")
+                                color: R1Theme.colors.textSecondary
                                 font: parent.font
                             }
                         }
@@ -938,8 +1012,8 @@ Window {
                     Action {
                         id: add
                         anchors.right: parent.right
-                        y: 54
-                        label: "Add"
+                        y: previousDay.height + R1Theme.spacing.sm
+                        label: qsTr("Add")
                         primary: true
                         onClicked: if (root.addEvent(eventName.text)) {
                             eventName.clear();
@@ -948,18 +1022,19 @@ Window {
                     }
                     ListView {
                         anchors.fill: parent
-                        anchors.topMargin: 110
+                        anchors.topMargin: add.y + add.height + R1Theme.spacing.sm
                         clip: true
                         model: root.dataStore ? Dates.eventsOn(root.dataStore.events, root.day) : []
                         delegate: Text {
                             required property var modelData
                             width: ListView.view.width
-                            height: 42
-                            color: "white"
+                            height: R1Theme.constants.touchTargetMinimum
+                            verticalAlignment: Text.AlignVCenter
+                            color: R1Theme.colors.textPrimary
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: modelData.title
-                            font.pixelSize: 18
+                            font.pixelSize: R1Theme.typography.sizeBody
                         }
                     }
                 }
@@ -977,27 +1052,42 @@ Window {
                         anchors.right: parent.right
                         text: root.equation
                         textFormat: Text.PlainText
-                        height: 48
+                        height: R1Theme.constants.inputHeight
                         verticalAlignment: Text.AlignVCenter
                         fontSizeMode: Text.HorizontalFit
-                        minimumPixelSize: 16
-                        color: "white"
-                        font.pixelSize: 34
+                        minimumPixelSize: R1Theme.typography.sizeBody
+                        color: R1Theme.colors.textPrimary
+                        font.pixelSize: R1Theme.typography.sizeTitle1
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                         width: parent.width
                         horizontalAlignment: Text.AlignRight
                         elide: Text.ElideLeft
                     }
                     Grid {
-                        y: 52
+                        id: keypad
+                        y: readout.height + R1Theme.spacing.xs
                         columns: 4
-                        spacing: 5
+                        spacing: R1Theme.spacing.xs
                         Repeater {
                             model: ["C", "⌫", "%", "÷", "7", "8", "9", "×", "4", "5", "6", "−", "1", "2", "3", "+", "+/−", "0", ".", "="]
                             Action {
                                 required property string modelData
-                                width: (body.width - 15) / 4
-                                height: (body.height - 72) / 5
+                                width: (body.width - 3 * keypad.spacing) / 4
+                                height: (body.height - keypad.y - 4 * keypad.spacing) / 5
                                 label: modelData
+                                Accessible.name: ({
+                                        "C": qsTr("Clear"),
+                                        "⌫": qsTr("Backspace"),
+                                        "%": qsTr("Percent"),
+                                        "÷": qsTr("Divide"),
+                                        "×": qsTr("Multiply"),
+                                        "−": qsTr("Minus"),
+                                        "+": qsTr("Plus"),
+                                        "+/−": qsTr("Change sign"),
+                                        ".": qsTr("Decimal point"),
+                                        "=": qsTr("Equals")
+                                    })[modelData] || modelData
                                 primary: label === "="
                                 onClicked: calc.press(label)
                             }
@@ -1010,57 +1100,60 @@ Window {
                 anchors.fill: parent
                 active: root.page === "Clock"
                 sourceComponent: Column {
+                    id: clockFace
                     visible: root.page === "Clock" && root.clockView === 0
                     width: parent.width
-                    spacing: 10
+                    spacing: R1Theme.spacing.sm
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: root.timeText
-                        color: "white"
-                        font.pixelSize: 56
+                        color: R1Theme.colors.textPrimary
+                        font.pixelSize: R1Theme.typography.sizeTitle1 * 1.5
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: Qt.formatDate(root.now, "dddd, d MMMM yyyy")
-                        color: root.mint
-                        font.pixelSize: 19
+                        color: R1Theme.colors.accent
+                        font.pixelSize: R1Theme.typography.sizeBody
                     }
                     Text {
-                        text: root.clockSet ? "Adjust session time" : "Set the date and local time"
-                        color: "#b9cce4"
-                        font.pixelSize: 17
+                        text: root.clockSet ? qsTr("Adjust session time") : qsTr("Set the date and local time")
+                        color: R1Theme.colors.textSecondary
+                        font.pixelSize: R1Theme.typography.sizeBody
                     }
                     Row {
-                        spacing: 6
+                        id: steppers
+                        spacing: R1Theme.spacing.xs
+                        readonly property real columnWidth: (clockFace.width - 4 * spacing) / 5
                         Repeater {
-                            model: ["Year", "Month", "Day", "Hour", "Min"]
+                            model: [QT_TR_NOOP("Year"), QT_TR_NOOP("Month"), QT_TR_NOOP("Day"), QT_TR_NOOP("Hour"), QT_TR_NOOP("Min")]
                             Column {
                                 required property int index
                                 required property string modelData
-                                spacing: 12
-                                width: 84
+                                spacing: R1Theme.spacing.sm
+                                width: steppers.columnWidth
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    text: parent.modelData
-                                    color: "white"
-                                    font.pixelSize: 16
+                                    text: qsTr(parent.modelData)
+                                    color: R1Theme.colors.textPrimary
+                                    font.pixelSize: R1Theme.typography.sizeFootnote
                                 }
                                 Action {
-                                    width: 84
-                                    height: 58
+                                    width: parent.width
                                     label: "+"
+                                    Accessible.name: qsTr("%1 up").arg(qsTr(parent.modelData))
                                     onClicked: root.adjust(parent.index, 1)
                                 }
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: parent.index === 3 && root.twelveHour ? Qt.formatTime(root.now, "h AP") : Qt.formatDateTime(root.now, ["yyyy", "MM", "dd", "HH", "mm"][parent.index])
-                                    color: root.mint
-                                    font.pixelSize: 21
+                                    color: R1Theme.colors.accent
+                                    font.pixelSize: R1Theme.typography.sizeTitle3
                                 }
                                 Action {
-                                    width: 84
-                                    height: 58
+                                    width: parent.width
                                     label: "−"
+                                    Accessible.name: qsTr("%1 down").arg(qsTr(parent.modelData))
                                     onClicked: root.adjust(parent.index, -1)
                                 }
                             }
@@ -1068,8 +1161,7 @@ Window {
                     }
                     Action {
                         width: parent.width
-                        height: 52
-                        label: "Use this time"
+                        label: qsTr("Use this time")
                         primary: true
                         onClicked: {
                             root.adjust(4, 0);
@@ -1077,28 +1169,30 @@ Window {
                         }
                     }
                     Text {
-                        text: root.onlineTime ? "Time synced over the network" : root.systemTime && root.offset === 0 ? "Using the device clock" : "Waiting for network time"
-                        color: "#b9cce4"
-                        font.pixelSize: 16
+                        text: root.onlineTime ? qsTr("Time synced over the network") : root.systemTime && root.offset === 0 ? qsTr("Using the device clock") : qsTr("Waiting for network time")
+                        color: R1Theme.colors.textSecondary
+                        font.pixelSize: R1Theme.typography.sizeFootnote
                     }
                     Row {
-                        spacing: 10
+                        id: clockTools
+                        spacing: R1Theme.spacing.sm
+                        readonly property real buttonWidth: (clockFace.width - 2 * spacing) / 3
                         Action {
-                            width: 142
-                            height: 52
-                            label: root.nextAlarm ? "Alarms  •" : "Alarms"
+                            width: clockTools.buttonWidth
+                            label: root.nextAlarm ? qsTr("Alarms") + "  •" : qsTr("Alarms")
+                            Accessible.name: root.nextAlarm ? qsTr("Alarms, next alarm set") : qsTr("Alarms")
                             onClicked: root.clockView = 3
                         }
                         Action {
-                            width: 144
-                            height: 52
-                            label: stopwatch.ticking ? "Stopwatch  •" : "Stopwatch"
+                            width: clockTools.buttonWidth
+                            label: stopwatch.ticking ? qsTr("Stopwatch") + "  •" : qsTr("Stopwatch")
+                            Accessible.name: stopwatch.ticking ? qsTr("Stopwatch, running") : qsTr("Stopwatch")
                             onClicked: root.clockView = 1
                         }
                         Action {
-                            width: 142
-                            height: 52
-                            label: countdown.ticking ? "Timer  •" : "Timer"
+                            width: clockTools.buttonWidth
+                            label: countdown.ticking ? qsTr("Timer") + "  •" : qsTr("Timer")
+                            Accessible.name: countdown.ticking ? qsTr("Timer, running") : qsTr("Timer")
                             onClicked: root.clockView = 2
                         }
                     }
@@ -1135,62 +1229,68 @@ Window {
                 active: root.page === "Camera"
                 sourceComponent: Column {
                     visible: root.page === "Camera"
-                    spacing: 22
+                    spacing: R1Theme.spacing.lg
                     Item {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: 300
-                        height: 86
+                        width: lenses.implicitWidth
+                        height: R1Theme.constants.touchTargetLarge
                         Image {
                             visible: !root.cameraReady
                             anchors.centerIn: parent
-                            width: 86
-                            height: 86
+                            width: R1Theme.constants.touchTargetLarge
+                            height: width
                             source: "../../apps/camera/assets/icon.svg"
+                            Accessible.ignored: true
                         }
                         Row {
+                            id: lenses
                             anchors.centerIn: parent
-                            spacing: 10
+                            spacing: R1Theme.spacing.sm
                             visible: root.cameraReady
                             enabled: !root.exposing && !cameraClick.running
                             Action {
-                                width: 128
-                                height: 54
+                                width: R1Theme.u(128)
                                 primary: !root.frontCamera
-                                label: "Rear"
+                                checkable: true
+                                checked: primary
+                                label: qsTr("Rear")
+                                Accessible.name: qsTr("Rear camera")
                                 onClicked: root.frontCamera = false
                             }
                             Action {
-                                width: 128
-                                height: 54
+                                width: R1Theme.u(128)
                                 primary: root.frontCamera
-                                label: "Front"
+                                checkable: true
+                                checked: primary
+                                label: qsTr("Front")
+                                Accessible.name: qsTr("Front camera")
                                 onClicked: root.frontCamera = true
                             }
                         }
                     }
                     Text {
-                        text: root.cameraReady ? (root.frontCamera ? "Front camera" : "Rear camera") : "Camera unavailable"
-                        color: "white"
-                        font.pixelSize: 25
+                        text: root.cameraReady ? (root.frontCamera ? qsTr("Front camera") : qsTr("Rear camera")) : qsTr("Camera unavailable")
+                        color: R1Theme.colors.textPrimary
+                        font.pixelSize: R1Theme.typography.sizeTitle3
                         anchors.horizontalCenter: parent.horizontalCenter
                     }
                     Action {
                         anchors.horizontalCenter: parent.horizontalCenter
                         visible: root.cameraReady
                         enabled: !root.exposing && root.photos.length < 4
-                        label: root.exposing ? "Taking photo…" : root.photos.length >= 4 ? "Gallery full" : "Take photo"
+                        label: root.exposing ? qsTr("Taking photo…") : root.photos.length >= 4 ? qsTr("Gallery full") : qsTr("Take photo")
                         onClicked: root.shutter()
                     }
                     Text {
                         visible: !root.cameraReady
-                        text: "The camera service is offline."
-                        color: "#b9cce4"
-                        font.pixelSize: 17
+                        text: qsTr("The camera service is offline.")
+                        color: R1Theme.colors.textSecondary
+                        font.pixelSize: R1Theme.typography.sizeBody
                         anchors.horizontalCenter: parent.horizontalCenter
                     }
                     Action {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        label: "Open Gallery"
+                        label: qsTr("Open Gallery")
                         primary: true
                         onClicked: root.open("Gallery")
                     }
@@ -1204,33 +1304,40 @@ Window {
                     visible: root.page === "Gallery"
                     anchors.fill: parent
                     Column {
+                        id: galleryList
                         visible: !root.preview
                         width: parent.width
-                        spacing: 14
+                        spacing: R1Theme.spacing.sm
                         Text {
-                            color: root.mint
-                            font.pixelSize: 20
-                            text: "Images   ·   " + root.photos.length + " / 4"
+                            color: R1Theme.colors.accent
+                            font.pixelSize: R1Theme.typography.sizeTitle3
+                            text: qsTr("Images   ·   %1 / 4").arg(root.photos.length)
+                            Accessible.role: Accessible.Heading
+                            Accessible.name: qsTr("Images, %1 of 4").arg(root.photos.length)
                         }
                         Text {
-                            color: "#b9cce4"
+                            color: R1Theme.colors.textSecondary
                             width: parent.width
                             wrapMode: Text.Wrap
-                            font.pixelSize: 16
-                            text: board.persistent ? "Tap Snap to save a screenshot." : "Images clear when the device restarts."
+                            font.pixelSize: R1Theme.typography.sizeBody
+                            text: board.persistent ? qsTr("Open Quick settings and tap Screenshot to save one.") : qsTr("Images clear when the device restarts.")
                         }
                         Grid {
+                            id: thumbs
                             columns: 2
-                            spacing: 10
+                            spacing: R1Theme.spacing.sm
                             Repeater {
                                 model: root.photos
                                 Image {
                                     required property var modelData
-                                    width: 210
-                                    height: 199
+                                    width: (galleryList.width - thumbs.spacing) / 2
+                                    height: Math.min(Math.round(width * 199 / 210), Math.floor((galleryView.height - thumbs.y - thumbs.spacing) / 2))
                                     fillMode: Image.PreserveAspectFit
                                     cache: false
                                     source: modelData.path
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: modelData.album === "Screenshots" ? qsTr("Screenshot") : qsTr("Photo")
+                                    Accessible.onPressAction: root.preview = modelData.id
                                     TapHandler {
                                         gesturePolicy: TapHandler.WithinBounds
                                         onTapped: root.preview = parent.modelData.id
@@ -1242,27 +1349,28 @@ Window {
                     Image {
                         visible: root.preview > 0
                         anchors.fill: parent
-                        anchors.bottomMargin: 66
+                        anchors.bottomMargin: previewActions.height + R1Theme.spacing.md
                         fillMode: Image.PreserveAspectFit
                         cache: false
                         source: root.preview ? "image://roll/" + root.preview : ""
                     }
                     Row {
+                        id: previewActions
                         visible: root.preview > 0
                         anchors.bottom: parent.bottom
-                        spacing: 12
+                        spacing: R1Theme.spacing.sm
                         Action {
-                            label: "All images"
+                            label: qsTr("All images")
                             onClicked: root.preview = 0
                         }
                         Action {
-                            label: "Remove"
+                            label: qsTr("Remove")
                             onClicked: {
                                 if (board.removePhoto(root.preview)) {
                                     root.preview = 0;
                                     root.photos = board.savedPhotos();
                                 } else {
-                                    root.notice = "Could not remove image";
+                                    root.notice = qsTr("Could not remove image");
                                     clearNotice.restart();
                                 }
                             }
@@ -1293,42 +1401,50 @@ Window {
                             networkList.currentIndex = Math.max(0, Math.min(networkList.count - 1, networkList.currentIndex + step));
                     }
                     visible: root.page === "Settings"
-                    spacing: 10
+                    width: parent.width
+                    spacing: R1Theme.spacing.sm
+                    // Two buttons side by side share the row less one gap.
+                    readonly property real halfWidth: (width - R1Theme.spacing.sm) / 2
                     Column {
                         width: parent.width
-                        spacing: 7
+                        spacing: R1Theme.spacing.xs
                         visible: !settingsColumn.controls && !settingsColumn.networks && !settingsColumn.statusOpen
                         Row {
-                            spacing: 12
+                            spacing: R1Theme.spacing.sm
                             Text {
-                                width: 230
-                                height: 40
+                                width: settingsColumn.width - soundButton.width - parent.spacing
+                                height: soundButton.height
                                 verticalAlignment: Text.AlignVCenter
-                                text: "Display and controls"
-                                color: "white"
-                                font.pixelSize: 20
+                                elide: Text.ElideRight
+                                text: qsTr("Display and controls")
+                                color: R1Theme.colors.textPrimary
+                                font.pixelSize: R1Theme.typography.sizeTitle3
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: R1Theme.typography.sizeBody
+                                Accessible.role: Accessible.Heading
                             }
                             Action {
-                                width: 206
-                                label: root.volume ? "Sound    " + root.volume + "%" : "Sound    Muted"
+                                id: soundButton
+                                width: settingsColumn.halfWidth
+                                label: root.volume ? qsTr("Sound") + "    " + qsTr("%1%").arg(root.volume) : qsTr("Sound") + "    " + qsTr("Muted")
+                                Accessible.name: root.volume ? qsTr("Sound, %1 percent").arg(root.volume) : qsTr("Sound, muted")
                                 onClicked: root.showQuick()
                             }
                         }
                         Text {
-                            text: ["Power status unavailable", "On battery", "Power connected"][root.cable] + (root.batteryMv ? "    " + root.batteryMv + " mV" : "")
-                            color: "#b9cce4"
-                            font.pixelSize: 16
+                            text: [qsTr("Power status unavailable"), qsTr("On battery"), qsTr("Power connected")][root.cable] + (root.batteryMv ? "    " + qsTr("%1 mV").arg(root.batteryMv) : "")
+                            color: R1Theme.colors.textSecondary
+                            font.pixelSize: R1Theme.typography.sizeFootnote
                         }
                         Action {
                             width: parent.width
-                            height: 50
-                            label: "Date and time"
+                            label: qsTr("Date and time")
                             onClicked: root.open("Clock")
                         }
                         Action {
                             width: parent.width
-                            height: 50
-                            label: root.dataStore && root.dataStore.format === "12h" ? "Clock format    12 hour" : "Clock format    24 hour"
+                            label: qsTr("Clock format") + "    " + (root.dataStore && root.dataStore.format === "12h" ? qsTr("12 hour") : qsTr("24 hour"))
+                            Accessible.name: qsTr("Clock format, %1").arg(root.dataStore && root.dataStore.format === "12h" ? qsTr("12 hour") : qsTr("24 hour"))
                             enabled: !!root.dataStore
                             onClicked: root.commit({
                                 format: root.dataStore.format === "12h" ? "24h" : "12h"
@@ -1336,8 +1452,10 @@ Window {
                         }
                         Action {
                             width: parent.width
-                            height: 50
-                            label: "Wheel    " + (root.reverse ? "Reversed" : "Normal")
+                            label: qsTr("Reverse wheel")
+                            primary: root.reverse
+                            checkable: true
+                            checked: root.reverse
                             onClicked: {
                                 if (root.commit({
                                     reverse: !root.reverse
@@ -1346,9 +1464,10 @@ Window {
                             }
                         }
                         Action {
+                            readonly property string delay: [qsTr("1 minute"), qsTr("15 seconds"), qsTr("30 seconds"), qsTr("2 minutes"), qsTr("Never")][root.delayIndex]
                             width: parent.width
-                            height: 50
-                            label: "Lock after    " + ["1 minute", "15 seconds", "30 seconds", "2 minutes", "Never"][root.delayIndex]
+                            label: qsTr("Lock after") + "    " + delay
+                            Accessible.name: qsTr("Lock after, %1").arg(delay)
                             onClicked: {
                                 if (root.commit({
                                     delayIndex: (root.delayIndex + 1) % 5
@@ -1357,92 +1476,95 @@ Window {
                             }
                         }
                         Row {
-                            spacing: 10
+                            spacing: R1Theme.spacing.sm
                             Action {
-                                width: 219
-                                height: 50
-                                label: "Power"
+                                width: settingsColumn.halfWidth
+                                label: qsTr("Power")
                                 onClicked: root.showPower = true
                             }
                             Action {
-                                width: 219
-                                height: 50
-                                label: "Lock now"
+                                width: settingsColumn.halfWidth
+                                label: qsTr("Lock now")
                                 onClicked: root.locked = true
                             }
                         }
                         Row {
-                            spacing: 10
+                            spacing: R1Theme.spacing.sm
                             Action {
-                                width: 219
-                                height: 48
-                                label: "Side button and dock"
+                                width: settingsColumn.halfWidth
+                                label: qsTr("Side button and dock")
                                 onClicked: settingsColumn.controls = true
                             }
                             Action {
-                                width: 219
-                                height: 48
-                                label: "Device status"
+                                width: settingsColumn.halfWidth
+                                label: qsTr("Device status")
                                 onClicked: settingsColumn.statusOpen = true
                             }
                         }
                         Action {
                             width: parent.width
-                            height: 44
                             label: root.wifiLabel
                             onClicked: settingsColumn.networks = true
                         }
                         Text {
-                            text: board.persistent ? "Saved on this device" : "Notes, photos and settings clear on restart."
-                            color: "#b9cce4"
-                            font.pixelSize: 16
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            text: board.persistent ? qsTr("Saved on this device") : qsTr("Notes, photos and settings clear on restart.")
+                            color: R1Theme.colors.textSecondary
+                            font.pixelSize: R1Theme.typography.sizeFootnote
                         }
                     }
                     Column {
                         visible: settingsColumn.statusOpen
                         width: parent.width
-                        spacing: 12
+                        spacing: R1Theme.spacing.sm
                         Text {
-                            text: "Device status"
-                            color: "white"
-                            font.pixelSize: 24
+                            text: qsTr("Device status")
+                            color: R1Theme.colors.textPrimary
+                            font.pixelSize: R1Theme.typography.sizeTitle3
                             font.weight: Font.DemiBold
+                            Accessible.role: Accessible.Heading
                         }
                         Text {
+                            width: parent.width
+                            elide: Text.ElideRight
                             text: board.storageDetail
-                            color: "#b9cce4"
-                            font.pixelSize: 17
+                            color: R1Theme.colors.textSecondary
+                            font.pixelSize: R1Theme.typography.sizeFootnote
                         }
                         Text {
-                            text: board.persistent ? "Gallery    " + root.photos.length + " of 4 saved" : "New changes may be lost on restart."
-                            color: board.persistent ? "#b9cce4" : "#ffcb89"
-                            font.pixelSize: 17
+                            text: board.persistent ? qsTr("Gallery") + "    " + qsTr("%1 of 4 saved").arg(root.photos.length) : qsTr("New changes may be lost on restart.")
+                            color: board.persistent ? R1Theme.colors.textSecondary : R1Theme.colors.warning
+                            font.pixelSize: R1Theme.typography.sizeFootnote
                         }
                         Repeater {
-                            model: settingsColumn.observing ? [["Network time", root.onlineTime ? "Synced" : "Waiting"], ["Wi-Fi", ["Unknown", "Unavailable", "Off", "No address", "Has IP address"][root.wifiState]], ["Network scanner", settingsColumn.services.scan ? "Available" : "Unavailable"], ["Camera service", settingsColumn.services.camera ? "Available" : "Unavailable"], ["Sound service", ["Unavailable", "Ready", "Playing", "Stopped"][settingsColumn.services.sound || 0]], ["Battery", root.batteryMv ? root.batteryMv + " mV" : "No reading"], ["Power", ["Unknown", "On battery", "Connected"][root.cable]]] : []
+                            model: settingsColumn.observing ? [[qsTr("Network time"), root.onlineTime ? qsTr("Synced") : qsTr("Waiting")], [qsTr("Wi-Fi"), [qsTr("Unknown"), qsTr("Unavailable"), qsTr("Off"), qsTr("No address"), qsTr("Has IP address")][root.wifiState]], [qsTr("Network scanner"), settingsColumn.services.scan ? qsTr("Available") : qsTr("Unavailable")], [qsTr("Camera service"), settingsColumn.services.camera ? qsTr("Available") : qsTr("Unavailable")], [qsTr("Sound service"), [qsTr("Unavailable"), qsTr("Ready"), qsTr("Playing"), qsTr("Stopped")][settingsColumn.services.sound || 0]], [qsTr("Battery"), root.batteryMv ? qsTr("%1 mV").arg(root.batteryMv) : qsTr("No reading")], [qsTr("Power"), [qsTr("Unknown"), qsTr("On battery"), qsTr("Connected")][root.cable]]] : []
                             delegate: Item {
                                 required property var modelData
                                 width: parent.width
-                                height: 33
+                                height: R1Theme.spacing.xl
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: modelData[0] + ", " + modelData[1]
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    color: "white"
-                                    font.pixelSize: 18
+                                    color: R1Theme.colors.textPrimary
+                                    font.pixelSize: R1Theme.typography.sizeBody
                                     text: modelData[0]
+                                    Accessible.ignored: true
                                 }
                                 Text {
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
-                                    color: "#b9cce4"
-                                    font.pixelSize: 18
+                                    color: R1Theme.colors.textSecondary
+                                    font.pixelSize: R1Theme.typography.sizeBody
                                     text: modelData[1]
+                                    Accessible.ignored: true
                                 }
                             }
                         }
                         Action {
                             width: parent.width
-                            height: 50
-                            label: "Back to Settings"
+                            label: qsTr("Back to Settings")
                             onClicked: settingsColumn.statusOpen = false
                         }
                     }
@@ -1450,7 +1572,7 @@ Window {
                         id: wireless
                         visible: settingsColumn.networks
                         width: parent.width
-                        spacing: 12
+                        spacing: R1Theme.spacing.sm
                         property bool available: false
                         property bool pending: false
                         property string message: ""
@@ -1471,19 +1593,19 @@ Window {
                                 return;
                             pending = false;
                             if (result.state < 0) {
-                                message = "Scan failed. Try again.";
+                                message = qsTr("Scan failed. Try again.");
                                 return;
                             }
                             networkList.model = result.rows;
                             networkList.currentIndex = result.rows.length ? 0 : -1;
-                            message = result.rows.length ? "Nearby networks" : "No networks found";
+                            message = result.rows.length ? qsTr("Nearby networks") : qsTr("No networks found");
                         }
                         function search() {
                             if (!available || pending)
                                 return;
                             networkList.model = [];
                             pending = board.startScan();
-                            message = pending ? "Searching…" : "Scanner busy";
+                            message = pending ? qsTr("Searching…") : qsTr("Scanner busy");
                         }
                         readonly property bool watching: visible && !root.locked && !root.quickOpen
                         onWatchingChanged: if (watching)
@@ -1498,17 +1620,15 @@ Window {
                             onTriggered: wireless.refresh()
                         }
                         Row {
-                            spacing: 12
+                            spacing: R1Theme.spacing.sm
                             Action {
-                                width: 218
-                                height: 52
-                                label: "Back to Settings"
+                                width: settingsColumn.halfWidth
+                                label: qsTr("Back to Settings")
                                 onClicked: settingsColumn.networks = false
                             }
                             Action {
-                                width: 218
-                                height: 52
-                                label: wireless.pending ? "Scanning…" : "Scan"
+                                width: settingsColumn.halfWidth
+                                label: wireless.pending ? qsTr("Scanning…") : qsTr("Scan")
                                 primary: enabled
                                 enabled: wireless.available && !wireless.pending
                                 opacity: enabled ? 1 : 0.45
@@ -1516,16 +1636,19 @@ Window {
                             }
                         }
                         Text {
+                            width: parent.width
+                            wrapMode: Text.Wrap
                             text: root.wifiLabel
-                            color: "white"
-                            font.pixelSize: 21
+                            color: R1Theme.colors.textPrimary
+                            font.pixelSize: R1Theme.typography.sizeTitle3
+                            Accessible.role: Accessible.Heading
                         }
                         Text {
                             width: parent.width
                             wrapMode: Text.Wrap
-                            text: wireless.available ? wireless.message || "Scan for nearby networks" : "Wi-Fi scanning unavailable"
-                            color: "#b9cce4"
-                            font.pixelSize: 18
+                            text: wireless.available ? wireless.message || qsTr("Scan for nearby networks") : qsTr("Wi-Fi scanning unavailable")
+                            color: R1Theme.colors.textSecondary
+                            font.pixelSize: R1Theme.typography.sizeBody
                         }
                         Text {
                             width: parent.width
@@ -1533,41 +1656,50 @@ Window {
                             text: board.radioReport()
                             textFormat: Text.PlainText
                             wrapMode: Text.Wrap
-                            color: "#e3f1fa"
-                            font.pixelSize: 18
+                            color: R1Theme.colors.textSecondary
+                            font.pixelSize: R1Theme.typography.sizeFootnote
                             lineHeight: 1.25
                         }
                         ListView {
                             id: networkList
                             width: parent.width
-                            height: 368
+                            height: Math.max(0, settingsColumn.height - y)
                             clip: true
-                            spacing: 8
+                            spacing: R1Theme.spacing.sm
                             model: []
                             delegate: Rectangle {
                                 required property var modelData
                                 width: networkList.width
-                                height: 72
-                                radius: 10
-                                color: ListView.isCurrentItem ? "#204451" : "#122536"
+                                height: R1Theme.constants.touchTargetMedium
+                                radius: R1Theme.radius.xl
+                                color: ListView.isCurrentItem ? R1Theme.colors.tealHalo : R1Theme.elevation.getSurface(3)
+                                border.color: ListView.isCurrentItem ? R1Theme.colors.accent : "transparent"
+                                border.width: R1Theme.u(2)
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: modelData.name + ", " + modelData.detail
+                                Accessible.selected: ListView.isCurrentItem
                                 Column {
-                                    x: 14
-                                    y: 10
-                                    width: parent.width - 28
-                                    spacing: 4
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    x: R1Theme.spacing.md
+                                    width: parent.width - 2 * x
+                                    spacing: R1Theme.spacing.xs
                                     Text {
                                         width: parent.width
                                         textFormat: Text.PlainText
                                         text: modelData.name
                                         elide: Text.ElideRight
-                                        color: "white"
-                                        font.pixelSize: 20
+                                        color: R1Theme.colors.textPrimary
+                                        font.pixelSize: R1Theme.typography.sizeBody
+                                        Accessible.ignored: true
                                     }
                                     Text {
+                                        width: parent.width
+                                        elide: Text.ElideRight
                                         textFormat: Text.PlainText
                                         text: modelData.detail
-                                        color: "#b9cce4"
-                                        font.pixelSize: 16
+                                        color: R1Theme.colors.textSecondary
+                                        font.pixelSize: R1Theme.typography.sizeFootnote
+                                        Accessible.ignored: true
                                     }
                                 }
                             }
@@ -1575,22 +1707,25 @@ Window {
                     }
                     Column {
                         width: parent.width
-                        spacing: 16
+                        spacing: R1Theme.spacing.sm
                         visible: settingsColumn.controls
                         Text {
-                            text: "Side button at Home"
-                            color: "white"
-                            font.pixelSize: 23
+                            text: qsTr("Side button at Home")
+                            color: R1Theme.colors.textPrimary
+                            font.pixelSize: R1Theme.typography.sizeTitle3
+                            Accessible.role: Accessible.Heading
                         }
                         Text {
-                            text: "Click once to lock. Hold for Power."
-                            color: "#b9cce4"
-                            font.pixelSize: 18
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            text: qsTr("Click once to lock. Hold for Power.")
+                            color: R1Theme.colors.textSecondary
+                            font.pixelSize: R1Theme.typography.sizeBody
                         }
                         Action {
                             width: parent.width
-                            height: 56
-                            label: "Double click    " + root.shortcuts[root.doubleChoice]
+                            label: qsTr("Double click") + "    " + qsTranslate("R1Apps", root.shortcuts[root.doubleChoice])
+                            Accessible.name: qsTr("Double click, %1").arg(qsTranslate("R1Apps", root.shortcuts[root.doubleChoice]))
                             onClicked: {
                                 if (root.commit({
                                     doubleChoice: (root.doubleChoice + 1) % root.shortcuts.length
@@ -1600,8 +1735,8 @@ Window {
                         }
                         Action {
                             width: parent.width
-                            height: 56
-                            label: "Triple click    " + root.shortcuts[root.tripleChoice]
+                            label: qsTr("Triple click") + "    " + qsTranslate("R1Apps", root.shortcuts[root.tripleChoice])
+                            Accessible.name: qsTr("Triple click, %1").arg(qsTranslate("R1Apps", root.shortcuts[root.tripleChoice]))
                             onClicked: {
                                 if (root.commit({
                                     tripleChoice: (root.tripleChoice + 1) % root.shortcuts.length
@@ -1611,8 +1746,10 @@ Window {
                         }
                         Action {
                             width: parent.width
-                            height: 56
-                            label: "Docked mode    " + (root.dockedMode ? "On" : "Off")
+                            label: qsTr("Docked mode")
+                            primary: root.dockedMode
+                            checkable: true
+                            checked: root.dockedMode
                             onClicked: {
                                 if (root.commit({
                                     dockedMode: !root.dockedMode
@@ -1623,14 +1760,13 @@ Window {
                         Text {
                             width: parent.width
                             wrapMode: Text.Wrap
-                            text: "Docked mode keeps the screen awake while power is connected. You can still lock it manually."
-                            color: "#b9cce4"
-                            font.pixelSize: 17
+                            text: qsTr("Docked mode keeps the screen awake while power is connected. You can still lock it manually.")
+                            color: R1Theme.colors.textSecondary
+                            font.pixelSize: R1Theme.typography.sizeBody
                         }
                         Action {
                             width: parent.width
-                            height: 52
-                            label: "Back to Settings"
+                            label: qsTr("Back to Settings")
                             onClicked: settingsColumn.controls = false
                         }
                     }
@@ -1644,15 +1780,18 @@ Window {
             width: parent.width
             height: Math.min(root.browserOpen ? 248 : 220, Math.floor(parent.height * 0.56))
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: root.error ? 42 : 0
+            anchors.bottomMargin: root.error ? errorLine.height + R1Theme.spacing.sm : 0
             target: browserView.item && browserView.item.editTarget ? browserView.item.editTarget : root.editor && root.editor.activeFocus && root.editing ? root.editor : root.eventName && root.eventName.activeFocus ? root.eventName : null
         }
         Text {
+            id: errorLine
             anchors.bottom: parent.bottom
             width: parent.width
             text: root.error
-            color: "#ffbba9"
+            color: R1Theme.colors.error
+            font.pixelSize: R1Theme.typography.sizeBody
             wrapMode: Text.Wrap
+            Accessible.role: Accessible.AlertMessage
         }
     }
     MouseArea {
@@ -1660,66 +1799,87 @@ Window {
         enabled: !root.locked && !!root.page && !root.alertShown && !(root.powerState & 15)
         anchors.bottom: parent.bottom
         anchors.right: parent.right
-        width: root.typingTurn ? 16 : parent.width
-        height: root.typingTurn ? parent.height : 16
+        width: root.typingTurn ? root.margin : parent.width
+        height: root.typingTurn ? parent.height : root.margin
         visible: enabled
         onClicked: root.goHome()
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Home")
+        Accessible.onPressAction: root.goHome()
         Rectangle {
             anchors.centerIn: parent
-            width: root.typingTurn ? 4 : 84
-            height: root.typingTurn ? 84 : 4
-            radius: 2
-            color: "#b9cce4"
+            readonly property int length: R1Theme.u(84)
+            readonly property int thickness: R1Theme.spacing.xs
+            width: root.typingTurn ? thickness : length
+            height: root.typingTurn ? length : thickness
+            radius: thickness / 2
+            color: R1Theme.colors.textSecondary
         }
     }
     Rectangle {
         visible: root.notice !== ""
         z: 90
-        radius: 12
-        width: 360
-        height: 52
-        color: "#52e8c5"
-        x: 60
-        y: 535
+        radius: R1Theme.radius.xl
+        width: parent.width - 2 * R1Theme.spacing.xxl
+        height: Math.max(R1Theme.constants.touchTargetMinimum, noticeText.implicitHeight + 2 * R1Theme.spacing.sm)
+        color: R1Theme.colors.accent
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: R1Theme.spacing.xxl + R1Theme.spacing.sm
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: root.notice
         Text {
+            id: noticeText
             anchors.centerIn: parent
-            color: "#06252b"
+            width: parent.width - 2 * R1Theme.spacing.md
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            color: R1Theme.colors.textOnAccent
             text: root.notice
-            font.pixelSize: 17
+            font.pixelSize: R1Theme.typography.sizeBody
+            Accessible.ignored: true
         }
     }
     component QuickAction: Action {
         useTapHandler: false
-        width: 212
-        height: 74
+        width: (root.width - 2 * root.margin - R1Theme.spacing.sm) / 2
+        height: R1Theme.constants.touchTargetSmall
         MouseArea {
             anchors.fill: parent
             onClicked: parent.clicked()
         }
     }
     Loader {
+        id: quickSheet
         anchors.fill: parent
         z: 92
         active: root.quickOpen
         sourceComponent: Rectangle {
-            color: "#db06121f"
+            // The self-test reaches the sheet's controls by name, not by pixel.
+            property alias lockButton: lockNow
+            property alias cameraButton: quickCamera
+            property alias muteButton: mute
+            color: R1Theme.colors.inkGlass
             MouseArea {
-                y: 474
+                y: sheet.height
                 width: parent.width
                 height: parent.height - y
                 onClicked: root.quickOpen = false
             }
             Rectangle {
+                id: sheet
                 width: parent.width
-                height: 474
-                color: "#102336"
+                height: quickContent.y + quickContent.height + R1Theme.spacing.lg
+                color: R1Theme.elevation.getSurface(3)
                 QuickAction {
-                    x: 352
-                    y: 38
-                    width: 106
-                    height: 42
-                    label: "Snap"
-                    Accessible.name: "Save screenshot to Gallery"
+                    id: quickShot
+                    anchors.right: parent.right
+                    anchors.rightMargin: root.margin
+                    y: quickContent.y
+                    width: implicitWidth
+                    height: R1Theme.constants.touchTargetMinimum
+                    label: qsTr("Screenshot")
+                    Accessible.name: qsTr("Save screenshot to Gallery")
                     onClicked: {
                         root.quickOpen = false;
                         Qt.callLater(function () {
@@ -1729,26 +1889,34 @@ Window {
                     }
                 }
                 Column {
-                    x: 22
-                    y: 42
-                    spacing: 14
+                    id: quickContent
+                    x: root.margin
+                    y: R1Theme.constants.statusBarHeight + R1Theme.spacing.sm
+                    width: parent.width - 2 * root.margin
+                    spacing: R1Theme.spacing.sm
                     Text {
-                        width: 314
-                        height: 32
+                        width: parent.width - quickShot.width - R1Theme.spacing.sm
+                        height: R1Theme.constants.touchTargetMinimum
+                        verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
-                        text: root.clockSet ? Qt.formatDate(root.now, "dddd, MMMM d") : "Quick settings"
-                        color: "white"
-                        font.pixelSize: 22
+                        text: root.clockSet ? Qt.formatDate(root.now, "dddd, MMMM d") : qsTr("Quick settings")
+                        color: R1Theme.colors.textPrimary
+                        font.pixelSize: R1Theme.typography.sizeTitle3
+                        // Long dates shrink to body size before they elide.
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: R1Theme.typography.sizeBody
+                        Accessible.role: Accessible.Heading
                     }
                     Row {
-                        spacing: 12
+                        spacing: R1Theme.spacing.sm
                         QuickAction {
-                            label: "Lock now"
+                            id: lockNow
+                            label: qsTr("Lock now")
                             primary: true
                             onClicked: root.locked = true
                         }
                         QuickAction {
-                            label: "Settings"
+                            label: qsTr("Settings")
                             onClicked: {
                                 root.quickOpen = false;
                                 root.open("Settings");
@@ -1756,9 +1924,9 @@ Window {
                         }
                     }
                     Row {
-                        spacing: 12
+                        spacing: R1Theme.spacing.sm
                         QuickAction {
-                            label: "New note"
+                            label: qsTr("New note")
                             onClicked: {
                                 root.quickOpen = false;
                                 root.open("Notes");
@@ -1767,7 +1935,7 @@ Window {
                             }
                         }
                         QuickAction {
-                            label: "Power"
+                            label: qsTr("Power")
                             onClicked: {
                                 root.quickOpen = false;
                                 root.showPower = true;
@@ -1775,78 +1943,105 @@ Window {
                         }
                     }
                     Row {
-                        spacing: 12
+                        spacing: R1Theme.spacing.sm
                         QuickAction {
-                            height: 52
-                            label: "Camera"
+                            id: quickCamera
+                            height: R1Theme.constants.touchTargetMinimum
+                            label: qsTr("Camera")
                             onClicked: {
                                 root.quickOpen = false;
                                 root.open("Camera");
                             }
                         }
                         QuickAction {
-                            height: 52
-                            label: "Done"
+                            height: R1Theme.constants.touchTargetMinimum
+                            label: qsTr("Done")
                             onClicked: root.quickOpen = false
                         }
                     }
-                    Column {
-                        width: 436
-                        spacing: 10
-                        Row {
-                            spacing: 12
-                            QuickAction {
-                                width: 72
-                                height: 54
-                                label: "−"
-                                Accessible.name: "Volume down"
-                                onClicked: root.setVolume(root.volume - 5)
-                            }
-                            QuickAction {
-                                width: 268
-                                height: 54
-                                label: root.volume ? "Mute    " + root.volume + "%" : "Unmute"
-                                onClicked: root.setVolume(root.volume ? 0 : root.unmuted)
-                            }
-                            QuickAction {
-                                width: 72
-                                height: 54
-                                label: "+"
-                                Accessible.name: "Volume up"
-                                onClicked: root.setVolume(root.volume + 5)
-                            }
+                    Row {
+                        spacing: R1Theme.spacing.sm
+                        QuickAction {
+                            width: R1Theme.u(72)
+                            height: R1Theme.constants.touchTargetMinimum
+                            label: "−"
+                            Accessible.name: qsTr("Volume down")
+                            onClicked: root.setVolume(root.volume - 5)
                         }
+                        // One toggle: its name is the action, its checked state
+                        // is the mute, and the level is read out beside the track.
+                        QuickAction {
+                            id: mute
+                            width: quickContent.width - 2 * (R1Theme.u(72) + parent.spacing)
+                            height: R1Theme.constants.touchTargetMinimum
+                            label: qsTr("Mute")
+                            primary: root.volume === 0
+                            checkable: true
+                            checked: root.volume === 0
+                            onClicked: root.setVolume(root.volume ? 0 : root.unmuted)
+                        }
+                        QuickAction {
+                            width: R1Theme.u(72)
+                            height: R1Theme.constants.touchTargetMinimum
+                            label: "+"
+                            Accessible.name: qsTr("Volume up")
+                            onClicked: root.setVolume(root.volume + 5)
+                        }
+                    }
+                    Row {
+                        spacing: R1Theme.spacing.sm
                         Rectangle {
-                            width: parent.width
-                            height: 6
-                            radius: 3
-                            color: "#344b60"
+                            // Read by assistive technology through the value
+                            // interface (value, minimumValue, maximumValue).
+                            readonly property real value: root.volume
+                            readonly property real minimumValue: 0
+                            readonly property real maximumValue: 100
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: quickContent.width - level.width - parent.spacing
+                            height: R1Theme.spacing.xs
+                            radius: height / 2
+                            // The rest of the track carries the scale, so it
+                            // keeps 3:1 against the sheet.
+                            color: R1Theme.colors.onContent(0.4)
+                            Accessible.role: Accessible.ProgressBar
+                            Accessible.name: qsTr("Volume")
                             Rectangle {
                                 height: parent.height
-                                radius: 3
-                                color: root.mint
+                                radius: parent.radius
+                                color: R1Theme.colors.accent
                                 width: parent.width * root.volume / 100
                             }
                         }
-                        Row {
-                            spacing: 10
-                            Text {
-                                width: 258
-                                height: 44
-                                verticalAlignment: Text.AlignVCenter
-                                text: ["Speaker unavailable", "Wheel adjusts volume", "Playing", "Speaker error"][root.audioState]
-                                color: "#b9cce4"
-                                font.pixelSize: 17
-                            }
-                            QuickAction {
-                                width: 168
-                                height: 44
-                                label: "Test sound"
-                                enabled: root.volume > 0 && root.audioState === 1
-                                opacity: enabled ? 1 : 0.45
-                                onClicked: if (!board.sound(1, root.volume))
-                                    root.audioState = 0
-                            }
+                        Text {
+                            id: level
+                            width: R1Theme.u(64)
+                            horizontalAlignment: Text.AlignRight
+                            text: root.volume ? qsTr("%1%").arg(root.volume) : qsTr("Muted")
+                            color: R1Theme.colors.textPrimary
+                            font.pixelSize: R1Theme.typography.sizeBody
+                            Accessible.ignored: true
+                        }
+                    }
+                    Row {
+                        spacing: R1Theme.spacing.sm
+                        Text {
+                            width: quickContent.width - testSound.width - parent.spacing
+                            height: R1Theme.constants.touchTargetMinimum
+                            verticalAlignment: Text.AlignVCenter
+                            wrapMode: Text.Wrap
+                            text: [qsTr("Speaker unavailable"), qsTr("Wheel adjusts volume"), qsTr("Playing"), qsTr("Speaker error")][root.audioState]
+                            color: R1Theme.colors.textSecondary
+                            font.pixelSize: R1Theme.typography.sizeBody
+                        }
+                        QuickAction {
+                            id: testSound
+                            width: implicitWidth
+                            height: R1Theme.constants.touchTargetMinimum
+                            label: qsTr("Test sound")
+                            enabled: root.volume > 0 && root.audioState === 1
+                            opacity: enabled ? 1 : 0.45
+                            onClicked: if (!board.sound(1, root.volume))
+                                root.audioState = 0
                         }
                     }
                 }
@@ -1858,71 +2053,84 @@ Window {
         z: 93
         active: root.locked
         sourceComponent: Rectangle {
-            color: root.repaintPhase ? "#06121e" : "#06121f"
+            color: root.repaintFill
             Column {
-                y: 168
+                y: R1Theme.u(168)
                 width: parent.width
-                spacing: 8
+                spacing: R1Theme.spacing.sm
+                Accessible.role: Accessible.StaticText
+                Accessible.name: lockDate.text + ", " + lockTime.text
                 Text {
+                    id: lockDate
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    text: root.clockSet ? Qt.formatDate(root.now, "dddd, MMMM d") : "Set the time in Clock"
-                    color: "#b9cce4"
-                    font.pixelSize: 23
+                    text: root.clockSet ? Qt.formatDate(root.now, "dddd, MMMM d") : qsTr("Set the time in Clock")
+                    color: R1Theme.colors.textSecondary
+                    font.pixelSize: R1Theme.typography.sizeTitle3
+                    Accessible.ignored: true
                 }
                 Text {
+                    id: lockTime
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: root.clockSet ? root.timeText : "–:––"
-                    color: "white"
-                    font.pixelSize: root.twelveHour ? 76 : 94
+                    color: R1Theme.colors.textPrimary
+                    font.pixelSize: root.twelveHour ? R1Theme.typography.sizeTitle1 * 2 : R1Theme.typography.sizeTitle1 * 2.5
                     font.weight: Font.DemiBold
                     fontSizeMode: Text.HorizontalFit
-                    minimumPixelSize: 46
+                    minimumPixelSize: R1Theme.typography.sizeTitle1
+                    Accessible.ignored: true
                 }
                 Text {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     visible: root.clockSet && root.nextAlarm > 0
-                    text: root.nextAlarm ? "Alarm    " + Qt.formatDate(new Date(root.nextAlarm), "ddd") + "    " + root.formatTime(new Date(root.nextAlarm)) : ""
-                    color: "#b9cce4"
-                    font.pixelSize: 18
+                    text: root.nextAlarm ? qsTr("Alarm") + "    " + Qt.formatDate(new Date(root.nextAlarm), "ddd") + "    " + root.formatTime(new Date(root.nextAlarm)) : ""
+                    color: R1Theme.colors.textSecondary
+                    font.pixelSize: R1Theme.typography.sizeBody
                 }
                 Text {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    text: root.cable === 2 ? "Power connected" : root.cable === 1 ? "On battery" : ""
-                    color: root.mint
-                    font.pixelSize: 18
+                    text: root.cable === 2 ? qsTr("Power connected") : root.cable === 1 ? qsTr("On battery") : ""
+                    color: R1Theme.colors.accent
+                    font.pixelSize: R1Theme.typography.sizeBody
                 }
             }
             Column {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: 34
-                spacing: 14
+                anchors.bottomMargin: R1Theme.spacing.xl
+                spacing: R1Theme.spacing.sm
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Swipe up to unlock"
-                    color: "white"
-                    font.pixelSize: 22
+                    text: qsTr("Swipe up to unlock")
+                    color: R1Theme.colors.textPrimary
+                    font.pixelSize: R1Theme.typography.sizeTitle3
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Or press the side button"
-                    color: "#b9cce4"
-                    font.pixelSize: 17
+                    text: qsTr("Or press the side button")
+                    color: R1Theme.colors.textSecondary
+                    font.pixelSize: R1Theme.typography.sizeBody
                 }
                 Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: 90
-                    height: 5
-                    radius: 3
-                    color: root.mint
+                    width: R1Theme.u(90)
+                    height: R1Theme.spacing.xs
+                    radius: height / 2
+                    color: R1Theme.colors.accent
                 }
             }
             MouseArea {
                 anchors.fill: parent
+                // Screen readers unlock through the press action; touch
+                // still needs the swipe so a pocket brush cannot unlock.
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Unlock")
+                Accessible.description: qsTr("Swipe up, or press the side button")
+                Accessible.onPressAction: if (!root.alertShown && !(root.powerState & 15))
+                    root.locked = false
                 property real startX
                 property real startY
                 property bool lifted: false
@@ -1946,43 +2154,46 @@ Window {
     Rectangle {
         visible: root.alertShown
         anchors.fill: parent
-        color: "#ee06121f"
+        // A ringing alarm hides the page behind it, as the 0.93 night did.
+        color: R1Theme.colors.keyboardBackground
         z: 95
         MouseArea {
             anchors.fill: parent
         }
         Column {
             anchors.centerIn: parent
-            spacing: 32
-            width: 360
+            spacing: R1Theme.spacing.xl
+            width: parent.width - 2 * R1Theme.spacing.xxl
             Text {
-                text: root.alarmRinging ? root.timerRinging ? "Alarm and timer" : "Alarm" : "Timer finished"
-                color: "white"
-                font.pixelSize: 34
+                text: root.alarmRinging ? root.timerRinging ? qsTr("Alarm and timer") : qsTr("Alarm") : qsTr("Timer finished")
+                color: R1Theme.colors.textPrimary
+                font.pixelSize: R1Theme.typography.sizeTitle1
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: text
             }
             Text {
                 visible: root.alarmRinging
                 text: root.timeText
-                color: root.mint
-                font.pixelSize: 42
+                color: R1Theme.colors.accent
+                font.pixelSize: R1Theme.typography.sizeTitle1 * 1.25
             }
             Action {
                 visible: root.alarmRinging
                 width: parent.width
-                height: 62
-                label: "Snooze 9 minutes"
+                height: R1Theme.constants.touchTargetSmall
+                label: qsTr("Snooze 9 minutes")
                 onClicked: root.snoozeAlarm()
             }
             Text {
                 visible: !root.volume || root.audioState === 0 || root.audioState === 3
-                text: !root.volume ? "Muted" : "Speaker unavailable"
-                color: "#b9cce4"
-                font.pixelSize: 18
+                text: !root.volume ? qsTr("Muted") : qsTr("Speaker unavailable")
+                color: R1Theme.colors.textSecondary
+                font.pixelSize: R1Theme.typography.sizeBody
             }
             Action {
                 width: parent.width
-                height: 62
-                label: "Dismiss"
+                height: R1Theme.constants.touchTargetSmall
+                label: qsTr("Dismiss")
                 primary: true
                 onClicked: root.alertShown = false
             }
@@ -1998,21 +2209,21 @@ Window {
         readonly property bool off: ((root.powerState >> 8) & 15) === 5
         readonly property bool allowed: !!(root.powerState & 4096)
         visible: mode !== 0
+        // The x, y, width and height values below are the hit regions in
+        // physical/navigation.h (r1_hit), which serves this menu when the
+        // board owns the panel. Change both together; do not scale them.
         Rectangle {
             anchors.fill: parent
-            color: root.repaintPhase ? "#06121e" : "#06121f"
-        }
-        Rectangle {
-            anchors.fill: parent
-            color: "#e606121f"
+            color: root.repaintFill
         }
         Text {
             x: 24
             y: 79
-            color: "white"
-            font.pixelSize: 34
+            color: R1Theme.colors.textPrimary
+            font.pixelSize: R1Theme.typography.sizeTitle1
             font.weight: Font.DemiBold
-            text: power.mode === 1 ? "Power" : power.mode === 2 ? (power.off ? "Power off?" : "Restart?") : power.mode === 3 ? (power.off ? "Powering off…" : "Restarting…") : power.mode === 5 ? (power.checking ? "USB connection" : "USB restart") : (power.off ? "Power off failed" : "Restart failed")
+            Accessible.role: Accessible.Heading
+            text: power.mode === 1 ? qsTr("Power") : power.mode === 2 ? (power.off ? qsTr("Power off?") : qsTr("Restart?")) : power.mode === 3 ? (power.off ? qsTr("Powering off…") : qsTr("Restarting…")) : power.mode === 5 ? (power.checking ? qsTr("USB connection") : qsTr("USB restart")) : (power.off ? qsTr("Power off failed") : qsTr("Restart failed"))
         }
         Item {
             anchors.fill: parent
@@ -2022,7 +2233,7 @@ Window {
                 y: 171
                 width: 208
                 height: 78
-                label: "Restart"
+                label: qsTr("Restart")
                 primary: power.choice === 4
             }
             Action {
@@ -2030,7 +2241,7 @@ Window {
                 y: 171
                 width: 208
                 height: 78
-                label: power.allowed ? "Power off" : "Unavailable"
+                label: power.allowed ? qsTr("Power off") : qsTr("Unavailable")
                 enabled: power.allowed
                 primary: power.choice === 5
             }
@@ -2041,16 +2252,16 @@ Window {
                 width: 432
                 height: 64
                 visible: !!(root.powerState & 16384)
-                label: "Check USB connection"
+                label: qsTr("Check USB connection")
             }
             Text {
                 x: 24
                 y: 427
                 width: 432
                 wrapMode: Text.Wrap
-                text: "Tap an option, or turn the wheel and hold the side button to select."
-                color: "#b9cce4"
-                font.pixelSize: 17
+                text: qsTr("Tap an option, or turn the wheel and hold the side button to select.")
+                color: R1Theme.colors.textSecondary
+                font.pixelSize: R1Theme.typography.sizeBody
             }
         }
         Text {
@@ -2059,19 +2270,19 @@ Window {
             width: 432
             wrapMode: Text.Wrap
             visible: power.mode !== 1
-            color: "white"
-            font.pixelSize: 19
-            text: power.mode === 2 ? (board.persistent ? "Marathon data is on internal storage. The original system may start next time." : "Unsaved changes will be lost. The original system may start next time.") : power.mode === 3 ? "Wait 3½ seconds. Touching the screen or using a control cancels." : power.mode === 5 ? ["Starting", "USB clock unavailable", "Check USB mode", "Controller busy", "Waiting for Mac", "Connecting", "Mac connected", "Restart requested"][root.powerState >> 16] || "Waiting for Mac" : "The device did not complete the request."
+            color: R1Theme.colors.textPrimary
+            font.pixelSize: R1Theme.typography.sizeBody
+            text: power.mode === 2 ? (board.persistent ? qsTr("Marathon data is on internal storage. The original system may start next time.") : qsTr("Unsaved changes will be lost. The original system may start next time.")) : power.mode === 3 ? qsTr("Wait 3½ seconds. Touching the screen or using a control cancels.") : power.mode === 5 ? [qsTr("Starting"), qsTr("USB clock unavailable"), qsTr("Check USB mode"), qsTr("Controller busy"), qsTr("Waiting for Mac"), qsTr("Connecting"), qsTr("Mac connected"), qsTr("Restart requested")][root.powerState >> 16] || qsTr("Waiting for Mac") : qsTr("The device did not complete the request.")
         }
         Text {
             x: 24
             y: 322
             width: 432
             wrapMode: Text.Wrap
-            color: "#b9cce4"
-            font.pixelSize: 18
+            color: R1Theme.colors.textSecondary
+            font.pixelSize: R1Theme.typography.sizeBody
             visible: power.mode === 2 || power.mode === 5
-            text: power.mode === 2 ? "Tap once below to confirm, then lift your finger and wait." : (root.powerState >> 16) >= 1 && (root.powerState >> 16) <= 3 ? "USB is unavailable. Tap to close." : power.checking ? "This check lasts one minute. Your device will stay on. Tap to close." : "USB restart is enabled for five minutes. Tap to cancel."
+            text: power.mode === 2 ? qsTr("Tap once below to confirm, then lift your finger and wait.") : (root.powerState >> 16) >= 1 && (root.powerState >> 16) <= 3 ? qsTr("USB is unavailable. Tap to close.") : power.checking ? qsTr("This check lasts one minute. Your device will stay on. Tap to close.") : qsTr("USB restart is enabled for five minutes. Tap to cancel.")
         }
         Action {
             x: 24
@@ -2079,7 +2290,7 @@ Window {
             width: 432
             height: 51
             visible: power.mode === 2 && !power.off && !board.testing
-            label: "Allow USB restart for 5 minutes"
+            label: qsTr("Allow USB restart for 5 minutes")
         }
         Action {
             x: 24
@@ -2087,7 +2298,7 @@ Window {
             width: 432
             height: 78
             visible: power.mode === 2
-            label: power.off ? "Confirm power off" : "Confirm restart"
+            label: power.off ? qsTr("Confirm power off") : qsTr("Confirm restart")
             primary: power.choice === 7
         }
         Action {
@@ -2095,7 +2306,7 @@ Window {
             y: 510
             width: 432
             height: 74
-            label: power.mode === 4 ? "Back" : "Cancel"
+            label: power.mode === 4 ? qsTr("Back") : qsTr("Cancel")
             primary: power.choice === 0 || power.choice === 6
         }
     }
@@ -2270,6 +2481,35 @@ Window {
             root.goHome();
         }
     }
+    // The self-test taps controls where the layout put them.
+    function tapCenter(item) {
+        if (!item)
+            throw Error("no control to tap");
+        const p = item.mapToItem(root.contentItem, item.width / 2, item.height / 2);
+        board.drag(root, p.x, p.y, p.x, p.y);
+    }
+    // WCAG relative luminance of a colour composited over an opaque one.
+    function luminance(c, under) {
+        const channel = (fg, bg) => {
+            const v = fg * c.a + bg * (1 - c.a);
+            return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * channel(c.r, under.r) + 0.7152 * channel(c.g, under.g) + 0.0722 * channel(c.b, under.b);
+    }
+    function contrast(fg, bg) {
+        const a = luminance(fg, bg), b = luminance(bg, bg);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }
+    function findNamed(item, name) {
+        if (item.objectName === name)
+            return item;
+        for (const child of item.children) {
+            const found = findNamed(child, name);
+            if (found)
+                return found;
+        }
+        return null;
+    }
     Timer {
         interval: 450
         running: board.testing && !board.browserFixture
@@ -2289,7 +2529,7 @@ Window {
                 board.drag(root, 240, 560, 245, 370);
                 if (root.locked)
                     throw Error("unlock swipe");
-                if (!statusBar.visible || statusBar.lockGlyph.visible || !statusBar.clockLabel.visible || statusBar.clockLabel.text !== (root.clockSet ? root.timeText : "Set clock") || !board.checkFrame(root))
+                if (!statusBar.visible || statusBar.lockGlyph.visible || !statusBar.clockLabel.visible || statusBar.clockLabel.text !== (root.clockSet ? root.timeText : qsTr("Set clock")) || !board.checkFrame(root))
                     throw Error("Home status bar");
                 board.drag(root, 80, 148, 312, 148);
                 if (root.page || root.openApps.length)
@@ -2302,23 +2542,23 @@ Window {
                 root.dial(root.reverse ? -1 : 1);
                 if (root.volume !== v + 5)
                     throw Error("volume wheel");
-                board.drag(root, 240, 358, 240, 358);
-                if (root.volume !== 0)
+                root.tapCenter(quickSheet.item.muteButton);
+                if (root.volume !== 0 || !quickSheet.item.muteButton.checked)
                     throw Error("mute tap");
                 root.flushVolume();
                 root.volume = 12;
                 root.load();
                 if (root.volume !== 0 || root.unmuted !== v + 5)
                     throw Error("mute restore");
-                board.drag(root, 240, 358, 240, 358);
-                if (root.volume !== v + 5)
+                root.tapCenter(quickSheet.item.muteButton);
+                if (root.volume !== v + 5 || quickSheet.item.muteButton.checked)
                     throw Error("unmute tap");
                 root.setVolume(v);
                 if (root.audioState || board.sound(1, 50))
                     throw Error("false audio readiness");
                 console.log("PASS quick volume wheel, mute, MMKV restore and unmute");
                 board.checkFrame(root);
-                board.drag(root, 110, 105, 110, 105);
+                root.tapCenter(quickSheet.item.lockButton);
                 if (!root.locked || root.quickOpen || root.page)
                     throw Error("quick lock " + [root.locked, root.quickOpen, root.page]);
                 root.dial(0);
@@ -2359,7 +2599,7 @@ Window {
                 root.dockedMode = false;
                 root.cable = 0;
                 root.showQuick();
-                board.drag(root, 115, 285, 115, 285);
+                root.tapCenter(quickSheet.item.cameraButton);
                 if (root.quickOpen || root.page !== "Camera")
                     throw Error("quick camera");
                 root.cameraReady = true;
@@ -2455,7 +2695,7 @@ Window {
                 board.typeNote(root);
                 if (!editor.text.endsWith("QNX"))
                     throw Error("keyboard input");
-                if (!root.typingTurn || canvas.width !== 608 || canvas.height !== 448 || canvas.rotation !== -90)
+                if (!root.typingTurn || canvas.width !== 604 || canvas.height !== 444 || canvas.rotation !== -90)
                     throw Error("typing orientation");
                 const pos = editor.cursorPosition;
                 root.dial(-1);
@@ -2465,7 +2705,7 @@ Window {
                 if (editor.cursorPosition !== pos)
                     throw Error("wheel return");
                 const key = keyboard.mapToItem(root.contentItem, 30, 20);
-                if (Math.abs(key.x - (16 + canvas.height - keyboard.height + 20)) > 1 || Math.abs(key.y - 594) > 1)
+                if (Math.abs(key.x - (root.margin + canvas.height - keyboard.height + 20)) > 1 || Math.abs(key.y - (root.margin + canvas.width - 30)) > 1)
                     throw Error("keyboard transform");
                 const space = keyboard.mapToItem(root.contentItem, keyboard.width / 2, keyboard.height - keyboard.keyHeight / 2);
                 board.drag(root, space.x, space.y, space.x - 19, space.y + 3);
@@ -2632,10 +2872,10 @@ Window {
                     throw Error("inactive screen retained");
                 if (!board.checkFrame(root))
                     throw Error("active covers");
-                board.drag(root, 330, 602, 330, 602);
+                root.tapCenter(root.findNamed(tileLoader.item, "nextTiles"));
                 if (tileLoader.item.sheet !== 1)
                     throw Error("tiles next");
-                board.drag(root, 150, 602, 150, 602);
+                root.tapCenter(root.findNamed(tileLoader.item, "previousTiles"));
                 if (tileLoader.item.sheet !== 0)
                     throw Error("tiles previous");
                 root.locked = true;
@@ -2691,12 +2931,12 @@ Window {
                 if (!root.showTiles || !tileLoader.item)
                     throw Error("missing tiles");
                 board.checkFrame(root);
-                board.drag(root, 207, 286, 207, 286);
+                root.tapCenter(root.findNamed(tileLoader.item, "close-Camera"));
                 if (root.openApps.includes("Camera") || root.page || root.openApps[0] !== "Gallery")
                     throw Error("close tap failed");
                 countdown.toggle(board.monotonic());
                 board.checkFrame(root);
-                board.drag(root, 412, 51, 412, 51);
+                root.tapCenter(closeAll);
                 if (!countdown.ticking)
                     throw Error("timer lost");
                 countdown.reset();
@@ -2714,7 +2954,7 @@ Window {
                     throw Error("wheel restore");
                 root.goHome();
                 board.checkFrame(root);
-                board.drag(root, 206, 311, 206, 311);
+                root.tapCenter(root.findNamed(tileLoader.item, "close-Clock"));
                 if (root.openApps.length || root.showTiles || !grid.visible || navigationButton.visible)
                     throw Error("last tile close");
                 console.log("PASS live covers, paging, lock privacy, tap and wheel resume, individual close and close all");
@@ -2745,6 +2985,25 @@ Window {
                 }) || storage.getString("state") !== '{"version":99}')
                     throw Error("future store protection");
                 console.log("PASS", board.system, "navigation, notes, calendar, preferences, calculator, clock, active tiles");
+                // Scale, contrast and names from R1Theme (audit F1 G1, G5, H4, L2, Q3, T2).
+                const minimumTarget = 44 * R1Theme.constants.scaleFactor;
+                if (R1Theme.constants.scaleFactor !== 1.125 || R1Theme.typography.sizeBody !== 19 || R1Theme.typography.sizeFootnote < 15)
+                    throw Error("R1 scale");
+                root.open("Clock");
+                for (const control of [navigationButton, screenshotButton, root.findNamed(statusBar, "statusClockZone")])
+                    if (!control || control.height < minimumTarget || control.width < minimumTarget)
+                        throw Error("header target " + (control ? control.objectName || control.label : "missing"));
+                root.goHome();
+                if (!closeAll.visible || closeAll.height < minimumTarget || root.findNamed(tileLoader.item, "close-Clock").height < minimumTarget)
+                    throw Error("tile targets");
+                for (const surface of [R1Theme.colors.night, R1Theme.elevation.getSurface(3), R1Theme.elevation.getSurface(4)])
+                    if (root.contrast(R1Theme.colors.onContent(0.4), surface) < 3 || root.contrast(R1Theme.colors.accent, surface) < 3 || root.contrast(R1Theme.colors.textSecondary, surface) < 4.5)
+                        throw Error("contrast on " + surface);
+                root.dismissAll();
+                const cells = grid.children.filter(c => c.Accessible.role === Accessible.Button && c.Accessible.name);
+                if (cells.length !== root.apps.length || cells.some(c => c.Accessible.name === "Shuri Browser"))
+                    throw Error("grid names");
+                console.log("PASS R1Theme scale, 3:1 control edges and accessible Home grid");
                 churn.start();
             } catch (e) {
                 console.error(e);
