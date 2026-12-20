@@ -4,7 +4,7 @@ import QtWebEngine
 Item {
     id: profiles
     readonly property alias normalProfile: normal
-    readonly property alias privateProfile: privateData
+    property var privateProfile: null
 
     function clearSiteData() {
         normal.cookieStore.deleteAllCookies();
@@ -13,9 +13,16 @@ Item {
     }
 
     function clearPrivateData() {
-        privateData.cookieStore.deleteAllCookies();
-        privateData.clearHttpCache();
+        // An off-the-record profile retains DOM storage for its lifetime.
+        // Replace the object between private sessions so localStorage and
+        // IndexedDB disappear with the previous renderer and profile.
+        const previous = privateProfile;
+        privateProfile = privateProfileComponent.createObject(profiles);
+        if (previous)
+            previous.destroy();
     }
+
+    Component.onCompleted: clearPrivateData()
 
     WebEngineProfile {
         id: normal
@@ -26,12 +33,13 @@ Item {
             persistentCookiesPolicy = WebEngineProfile.AllowPersistentCookies;
         }
     }
-    WebEngineProfile {
-        id: privateData
-        Component.onCompleted: {
-            offTheRecord = true;
-            httpCacheType = WebEngineProfile.MemoryHttpCache;
-            persistentCookiesPolicy = WebEngineProfile.NoPersistentCookies;
+
+    Component {
+        id: privateProfileComponent
+        WebEngineProfile {
+            offTheRecord: true
+            httpCacheType: WebEngineProfile.MemoryHttpCache
+            persistentCookiesPolicy: WebEngineProfile.NoPersistentCookies
         }
     }
 }
