@@ -359,7 +359,7 @@ function startingPoints(bookmarks, history) {
 }
 
 // Only pass rows from the active browsing context. Retain IDs, never model indexes.
-function localResults(query, tabs, bookmarks, history, limit) {
+function localResults(query, tabs, bookmarks, history, limit, archive) {
     const lower = String(query || "").trim().toLowerCase();
     const out = [];
     if (!lower || limit <= 0)
@@ -383,6 +383,7 @@ function localResults(query, tabs, bookmarks, history, limit) {
         }
     }
     collect("tab", tabs);
+    collect("archive", archive || []);
     collect("bookmark", bookmarks);
     collect("history", history);
     return out;
@@ -524,7 +525,7 @@ function matchController(browser, query, original = query) {
             if (tab.tabId !== ownerId)
                 tabs.push(tab);
         }
-        return localResults(query, tabs, browser.bookmarks, browser.history, 8);
+        return localResults(query, tabs, browser.bookmarks, browser.history, 8, browser.archivedTabs || []);
     }
     const rows = collect();
     function snapshot() {
@@ -546,12 +547,20 @@ function matchController(browser, query, original = query) {
             return original;
         }
         if (action === "acceptMatch") {
-            rows.length = 0;
-            position = 0;
-            if (row.kind === "tab")
+            let accepted = true;
+            if (row.kind === "tab") {
                 browser.switchToTab(row.tabId);
-            else
+            } else if (row.kind === "archive") {
+                const archive = archivedTabs(browser.archivedTabs || []);
+                const index = archive.findIndex(entry => entry.url === row.value);
+                accepted = index >= 0 && typeof browser.restoreArchived === "function" && browser.restoreArchived(index);
+            } else {
                 browser.navigateTo(row.value);
+            }
+            position = 0;
+            if (!accepted)
+                return original;
+            rows.length = 0;
             return null;
         }
         return row.value;
