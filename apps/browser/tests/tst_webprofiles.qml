@@ -33,6 +33,15 @@ TestCase {
         }
     }
 
+    Component {
+        id: storageViewComponent
+
+        WebEngineView {
+            width: testCase.width
+            height: testCase.height
+        }
+    }
+
     function test_privateProfileIsReplacedBetweenSessions() {
         const layer = createTemporaryObject(webLayerComponent, testCase);
         verify(layer !== null);
@@ -50,5 +59,28 @@ TestCase {
         const second = layer.privateProfile;
         verify(layer.clearPrivateData());
         verify(layer.privateProfile !== second);
+    }
+
+    function test_privateProfileDropsLivePageLocalStorage() {
+        const layer = createTemporaryObject(webLayerComponent, testCase);
+        verify(layer !== null);
+        verify(layer.privateProfile !== null);
+
+        const writer = createTemporaryObject(storageViewComponent, testCase, {
+            profile: layer.privateProfile,
+            url: Qt.resolvedUrl("private-storage.html?write=1")
+        });
+        verify(writer !== null);
+        tryCompare(writer, "title", "shuri-private-value", 15000);
+        writer.destroy();
+        wait(0);
+
+        verify(layer.clearPrivateData());
+        const reader = createTemporaryObject(storageViewComponent, testCase, {
+            profile: layer.privateProfile,
+            url: Qt.resolvedUrl("private-storage.html")
+        });
+        verify(reader !== null);
+        tryCompare(reader, "title", "empty", 15000);
     }
 }
