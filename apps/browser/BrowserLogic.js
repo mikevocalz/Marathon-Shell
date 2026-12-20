@@ -181,11 +181,18 @@ function forgetClosedUrl(closed, url) {
     return closedTabs(closed).filter(row => row.url !== url);
 }
 
+function knownInactive(value) {
+    // ListModel roles inferred from the -1 unknown sentinel are numeric, while
+    // direct owner snapshots are booleans. Only explicit inactive values pass.
+    return value === false || value === 0;
+}
+
 function archivableTab(tab, privateMode) {
     // Archiving destroys the renderer. Treat missing live page-state signals as
     // unsafe so an unknown form, download or media session can never be lost.
     return !privateMode && tab && tab.isPinned !== true && !tab.isCrashed && !tab.loadError && !tab.isLoading &&
-        tab.isPlaying === false && tab.isDownloading === false && tab.hasUnsavedForm === false && canPreview(tab.url);
+        knownInactive(tab.isPlaying) && knownInactive(tab.isDownloading) && knownInactive(tab.hasUnsavedForm) &&
+        canPreview(tab.url);
 }
 
 function archivedTabs(value) {
