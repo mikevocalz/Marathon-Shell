@@ -18,7 +18,7 @@ Item {
             tab.recover();
     }
     property alias normalProfile: normalProfile
-    property alias privateProfile: privateProfile
+    property var privateProfile: null
 
     signal scrolled(real y)
 
@@ -71,7 +71,17 @@ Item {
     }
 
     function clearPrivateData() {
-        return BrowserData.clearCookiesAndCache(privateProfile);
+        // Off-the-record WebEngine profiles retain DOM storage for their
+        // lifetime. Replacing the profile between private sessions removes
+        // localStorage and IndexedDB together with cookies and cache.
+        const replacement = privateProfileComponent.createObject(root);
+        if (!replacement)
+            return false;
+        const previous = privateProfile;
+        privateProfile = replacement;
+        if (previous)
+            previous.destroy();
+        return true;
     }
 
     WebEngineProfile {
@@ -86,15 +96,20 @@ Item {
         }
     }
 
-    WebEngineProfile {
-        id: privateProfile
+    Component {
+        id: privateProfileComponent
 
-        httpUserAgent: normalProfile.httpUserAgent
-        Component.onCompleted: {
-            offTheRecord = true;
-            httpCacheType = WebEngineProfile.MemoryHttpCache;
-            persistentCookiesPolicy = WebEngineProfile.NoPersistentCookies;
+        WebEngineProfile {
+            httpUserAgent: normalProfile.httpUserAgent
+            offTheRecord: true
+            httpCacheType: WebEngineProfile.MemoryHttpCache
+            persistentCookiesPolicy: WebEngineProfile.NoPersistentCookies
         }
+    }
+
+    Component.onCompleted: {
+        if (!clearPrivateData())
+            console.warn("Browser: failed to create the private WebEngine profile");
     }
 
     Repeater {

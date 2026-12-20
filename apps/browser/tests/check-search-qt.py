@@ -13,6 +13,16 @@ app = QGuiApplication(sys.argv)
 engine = QQmlEngine()
 
 
+def check_private_profile_lifecycle():
+    source = (Path(__file__).resolve().parents[1] / "components/WebLayer.qml").read_text()
+    assert "property var privateProfile: null" in source
+    assert "privateProfileComponent.createObject(root)" in source
+    assert "previous.destroy()" in source
+    assert "Component.onCompleted:" in source and "clearPrivateData()" in source
+    assert "property alias privateProfile: privateProfile" not in source
+    assert "id: privateProfile" not in source
+
+
 def check_sheet_viewport():
     # Load the primitive registered by this host, including its real QML bindings.
     host = (Path(__file__).resolve().parents[1] / "src/ShuriSurface.cpp").read_text()
@@ -35,6 +45,7 @@ def check_sheet_viewport():
     assert last.mapToItem(viewport, 0, 48).y() == viewport.height()
 
 
+check_private_profile_lifecycle()
 check_sheet_viewport()
 component = QQmlComponent(engine)
 base = Path(__file__).resolve().with_name("SearchHarness.qml")
