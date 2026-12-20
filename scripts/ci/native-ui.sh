@@ -108,6 +108,13 @@ export KEEL_THEME_PIXEL_RATIO=1
 export KEEL_THEME_ICON_DIRS="$PWD/build-native-icons-root/share/themes/sailfish-default/silica/z1.0/icons-monochrome"
 if [ -d /native-review ]; then
     dbus-run-session -- python3 tools/native-ui-consistency/capture_native.py --app settings --output /native-review
+    # Form-factor profiles F2-F6 for the visual audit: every captured app scene
+    # at each profile size, one manifest-<profile>.json each. F1 (the R1 shell)
+    # runs in the r1-host job.
+    for profile in F2 F3 F4 F5 F6; do
+        dbus-run-session -- python3 tools/native-ui-consistency/capture_native.py --profile "$profile" \
+            --output "/native-review/$profile"
+    done
 fi
 # Compile the exact production Rust capture transport with its checked-in
 # lock. This small client needs no compositor or platform-native build.

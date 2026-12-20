@@ -1,0 +1,775 @@
+{
+  "kind": "native-design-review",
+  "source_commit": "0dc7cb2515eab954f523125d79f8f590f5fc3d85",
+  "source_parents": [],
+  "source_tree": "732db64d6b9b2b63493cb7d7c3ece97d8ba26038",
+  "source_dirty": false,
+  "source_inputs": {
+    "tree_digest_format": "SHA-256 of sorted UTF-8 'repository-relative-path NUL file-sha256 LF' records; QML, JS, JSON, qmldir and .qml.in files, plus TTF and conf files in marathon-fonts",
+    "trees": [
+      {
+        "path": "apps/settings",
+        "file_count": 105,
+        "source_sha256": "78077f5743973aa0894bc7b7fa1a8636a5d699358ce06d03ed41905e0ad8718d",
+        "git_tree": "e206f015655e56519543786c79ac36326d0311a8"
+      },
+      {
+        "path": "apps/email",
+        "file_count": 23,
+        "source_sha256": "c8032779ccf1d0d479c312f82642acb83b4a80eb11236199d14999be50fc60d0",
+        "git_tree": "c66b5a442d49f83e78d103d3c3f761b744807d2e"
+      },
+      {
+        "path": "apps/phone",
+        "file_count": 28,
+        "source_sha256": "ed91c211f5dd4b9e8d94d91bb3d2a6c6d0fe0abf2fc360693cc5946c504fbd93",
+        "git_tree": "a92a99ec49597943a51c6cd1fde6abaed2b11d45"
+      },
+      {
+        "path": "apps/notes",
+        "file_count": 23,
+        "source_sha256": "de85712709befe0dd71aaeefa425507ccfc536b381e1508801c89e9a3adf059d",
+        "git_tree": "a45c2576c726ad4a814213d563b1f5c43473034f"
+      },
+      {
+        "path": "apps/pilot",
+        "file_count": 34,
+        "source_sha256": "e3150da2993a221b2e1922231d8e88cd524991dc2a90481201af280756f2e259",
+        "git_tree": "1451f60a830aa8b7cd99d812dee5ac0180bfa472"
+      },
+      {
+        "path": "marathon-silica/Marathon/Silica",
+        "file_count": 51,
+        "source_sha256": "33470344f74585ecfb143d1cc65b332739fa4831e641c9d79cf82a2bf063e009",
+        "git_tree": "f3670c323d86daf5c8887cd05596e5d64c95be30"
+      },
+      {
+        "path": "tools/native-ui-consistency/capture_templates",
+        "file_count": 5,
+        "source_sha256": "29a38f9cfe76e8d443a41a47aed095b4d62b59ce7c37cd2f2dc6373902b4596c",
+        "git_tree": "61b4256398dccb4d629a7cb7d3f2a9ad354bb2d8"
+      },
+      {
+        "path": "marathon-fonts",
+        "file_count": 8,
+        "source_sha256": "16672fe91e32bcf7bf81c5487c0413cd54eec95838e8e1bdeb5d3f58b59d760a",
+        "git_tree": "eef7e4b2601ce3ef18c14036bc89d78ed9dced6d"
+      }
+    ],
+    "files": {
+      "tools/native-ui-consistency/capture_native.py": "09136a3c03d99750a809f2b4759619f13c6e98cc36cbe3e7eaeb0da902e4d5d4",
+      "packaging/packages/keel-silica/APKBUILD": "2d21e0e5a37c2706a1561f56ddec37ee65817017db871f8502952fdc4f67b885",
+      "apps/settings/SettingsApp.qml": "ddd02b1d45efd722f1ad7edb733c17c02ead2c3a790e30dc76ef61366c73557a",
+      "apps/settings/pages/DeveloperPage.qml": "f1bf52c3f4a6a27b2d10d3283cca9f01f75f79c65187a2e04792bfbe14746a6a",
+      "apps/settings/pages/DeveloperInputPage.qml": "0973a08befb12f7190cff8a6729920f6d85dff1cfdef737d13a0d2e3a80e6c48",
+      "apps/email/EmailApp.qml": "6a264c59e8dd54acbeaefebeaff8869db50f74830bbff265d52535b495146989",
+      "apps/email/pages/InboxPage.qml": "f32bcffb42759ac4ac74512ea00c79cfd73ae817c1a67aaff74fb88b3c8b66a8",
+      "apps/email/pages/MailMessagePage.qml": "7733c46863a88278e7d2ceb7d9f312d70e03a2ea82aef3f199d996cff993cd98",
+      "apps/phone/PhoneApp.qml": "dc95ab902428037085d9456ccd1a3d85349cb8bdd96ac9a336e21d108d6ca5e9",
+      "apps/phone/pages/IncomingCallPage.qml": "b61d8239fc67906e8f6327f4e7792d554db1968c267e9e65bf4c554ffc9cf20f",
+      "apps/phone/pages/PeopleTab.qml": "4f2213a8f0a49fdc2e952f7c96df2d2fcf4a9d1aa845aa2e07a4cf232dc35c3f",
+      "apps/notes/NotesApp.qml": "51c369f42c8c629db255a56e30944c8da1998baf15f0225b93a405b438524418",
+      "apps/notes/pages/NotesWorkspace.qml": "646cd552155ff28a539cc352c18f9b1648253da0eeff85c1b457ad9286493676",
+      "apps/notes/pages/TasksPage.qml": "4e13c38aa3883d057ed468487ef0d168f09862718adec3be222080ac5ada97d0",
+      "apps/notes/pages/NoteEditorPage.qml": "dafec6020eeede6cf13bf3063eb90bd87d2e60c129bcb2a8bfdb53a09045becb",
+      "apps/pilot/ui/pages/MainPage.qml": "98cf47b843d00b79419ac8d4c4a8850830ba387f3082b287bb19d112e9a0de73",
+      "apps/pilot/ui/components/Conversation.qml": "05f13996fb5d63ce42d69aec8564ba8c8562d31fb2e803e8fdefa252d250a4df",
+      "apps/pilot/ui/components/PromptField.qml": "2e87c0feb57d1ef04b44ba81f9fee2e83b1b41f8192a1cf88308a27adf74857a"
+    }
+  },
+  "repository": "/home/ci/src",
+  "runner": "/usr/lib/qt6/bin/qmltestrunner",
+  "keel_qml": "/home/ci/src/build-keel/qml",
+  "icon_dirs": [
+    "/home/ci/src/build-native-icons-root/share/themes/sailfish-default/silica/z1.0/icons-monochrome"
+  ],
+  "renderer": "Qt Quick offscreen software, Qt device scale 1, Keel theme pixel ratio dpi / 320 per run",
+  "data": "Synthetic fixture data only; no real account, message, contact or provider is read",
+  "limits": [
+    "Visual review captures, not pixel comparison tests or proof of all app states",
+    "Native controls and production QML; app services use the existing test fixtures",
+    "Pilot uses the production MainPage in a shared native ApplicationWindow, as its native tests do",
+    "No shell decorations, system keyboard, modem/provider integration or device GPU evidence",
+    "Repository fonts are isolated and checked; Qt/Keel versions and graphics backends can still change rasterization"
+  ],
+  "keel": {
+    "version": "0.1.0",
+    "commit": "0df499bf34e02cec7f571853cbf5a4323dc1609e"
+  },
+  "runs": [
+    {
+      "app": "settings",
+      "size": "librem5",
+      "status": "captured",
+      "report": "settings-librem5.xml",
+      "log": "settings-librem5.log",
+      "fixtures": "apps/settings/tests/stubs",
+      "dpi": 287,
+      "dpi_source": "display.scale_dpi in devices/purism/librem5/device.toml",
+      "keel_pixel_ratio": 0.896875,
+      "images": [
+        {
+          "file": "F3-developer-r1-librem5-720x1440.png",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
+          "state": "fixture default",
+          "description": "R1 landscape with remote access disabled",
+          "sha256": "86c61d831f408ededee5d8fab5aec7d90d6baa6e0b2fdf20e32da0510ce0ceab"
+        },
+        {
+          "file": "F3-developer-phone-librem5-720x1440.png",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
+          "state": "fixture default",
+          "description": "Narrow phone",
+          "sha256": "86c61d831f408ededee5d8fab5aec7d90d6baa6e0b2fdf20e32da0510ce0ceab"
+        },
+        {
+          "file": "F3-developer-tablet-librem5-720x1440.png",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
+          "state": "fixture default",
+          "description": "Wide settings layout",
+          "sha256": "86c61d831f408ededee5d8fab5aec7d90d6baa6e0b2fdf20e32da0510ce0ceab"
+        },
+        {
+          "file": "F3-developer-input-librem5-720x1440.png",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
+          "state": "fixture default",
+          "description": "Touch and wheel diagnostics",
+          "sha256": "858451435f41a7eee67334621a5d92319046f702d246a4ffc34a1838c4cd60a1"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-developer-r1-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-developer-phone-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-developer-tablet-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-developer-input-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}"
+      ]
+    },
+    {
+      "app": "settings",
+      "size": "oneplus6",
+      "status": "captured",
+      "report": "settings-oneplus6.xml",
+      "log": "settings-oneplus6.log",
+      "fixtures": "apps/settings/tests/stubs",
+      "dpi": 401.7285867827128,
+      "dpi_source": "panel ppi from display width, height and diagonal_in in devices/oneplus/enchilada/device.toml: no scale_dpi, so the shell takes Qt's physical dpi",
+      "keel_pixel_ratio": 1.2554018336959776,
+      "images": [
+        {
+          "file": "F3-developer-r1-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "R1 landscape with remote access disabled",
+          "sha256": "7c08a21a0ba47e630dc1b0603c67390c45268dd737d19901bb804f87e5135dcf"
+        },
+        {
+          "file": "F3-developer-phone-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Narrow phone",
+          "sha256": "7c08a21a0ba47e630dc1b0603c67390c45268dd737d19901bb804f87e5135dcf"
+        },
+        {
+          "file": "F3-developer-tablet-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Wide settings layout",
+          "sha256": "7c08a21a0ba47e630dc1b0603c67390c45268dd737d19901bb804f87e5135dcf"
+        },
+        {
+          "file": "F3-developer-input-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Touch and wheel diagnostics",
+          "sha256": "f7679548fb50e7b58a645dc4618236b2d48fe9dbc13dd2681918b9c9fb64937d"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-developer-r1-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-developer-phone-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-developer-tablet-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-developer-input-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}"
+      ]
+    },
+    {
+      "app": "email",
+      "size": "librem5",
+      "status": "captured",
+      "report": "email-librem5.xml",
+      "log": "email-librem5.log",
+      "fixtures": "apps/email/tests/stubs",
+      "dpi": 287,
+      "dpi_source": "display.scale_dpi in devices/purism/librem5/device.toml",
+      "keel_pixel_ratio": 0.896875,
+      "images": [
+        {
+          "file": "F3-mail-inbox-librem5-720x1440.png",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
+          "state": "fixture default",
+          "description": "Inbox with long sender, preview and account context",
+          "sha256": "6130d7d81b98d0dfcd2e6973ba516634fdcb4d10c6a4d0bcd4cd5b9867d4c444"
+        },
+        {
+          "file": "F3-mail-source-librem5-720x1440.png",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
+          "state": "fixture default",
+          "description": "Keyboard-opened source message, with a duplicate-name decoy",
+          "sha256": "0b3decc428cbedc7cff162de8a05ed0516df93e3fb703ee2b4a0aebfa1a381e2"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-mail-inbox-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-mail-source-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}"
+      ]
+    },
+    {
+      "app": "email",
+      "size": "oneplus6",
+      "status": "captured",
+      "report": "email-oneplus6.xml",
+      "log": "email-oneplus6.log",
+      "fixtures": "apps/email/tests/stubs",
+      "dpi": 401.7285867827128,
+      "dpi_source": "panel ppi from display width, height and diagonal_in in devices/oneplus/enchilada/device.toml: no scale_dpi, so the shell takes Qt's physical dpi",
+      "keel_pixel_ratio": 1.2554018336959776,
+      "images": [
+        {
+          "file": "F3-mail-inbox-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Inbox with long sender, preview and account context",
+          "sha256": "49ad7a8be2a246b07f0a0bcf77f65b3a6197f1a2f11d9b92317be443f17f0b05"
+        },
+        {
+          "file": "F3-mail-source-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Keyboard-opened source message, with a duplicate-name decoy",
+          "sha256": "a3a16c794ebac759c00d8203c54a368dd89b6c7bb61e80461b30e5d7d15f54f8"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-mail-inbox-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-mail-source-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}"
+      ]
+    },
+    {
+      "app": "phone",
+      "size": "librem5",
+      "status": "captured",
+      "report": "phone-librem5.xml",
+      "log": "phone-librem5.log",
+      "fixtures": "apps/phone/tests/stubs",
+      "dpi": 287,
+      "dpi_source": "display.scale_dpi in devices/purism/librem5/device.toml",
+      "keel_pixel_ratio": 0.896875,
+      "images": [
+        {
+          "file": "F3-phone-incoming-librem5-720x1440.png",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
+          "state": "fixture default",
+          "description": "Incoming call: long identity above fixed native actions",
+          "sha256": "83c3423e389a8c9bcb689192527e90e0fae73b584fe036a5b16fdeb9b121a2b9"
+        },
+        {
+          "file": "F3-phone-contacts-librem5-720x1440.png",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
+          "state": "fixture default",
+          "description": "Native contacts tab: same names, distinct numbers",
+          "sha256": "82c2b6c47b88ec1a34de661cf5746fb2eece9ad6711ee468bfb0b5bb31d1b3c0"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-phone-incoming-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-phone-contacts-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}"
+      ]
+    },
+    {
+      "app": "phone",
+      "size": "oneplus6",
+      "status": "captured",
+      "report": "phone-oneplus6.xml",
+      "log": "phone-oneplus6.log",
+      "fixtures": "apps/phone/tests/stubs",
+      "dpi": 401.7285867827128,
+      "dpi_source": "panel ppi from display width, height and diagonal_in in devices/oneplus/enchilada/device.toml: no scale_dpi, so the shell takes Qt's physical dpi",
+      "keel_pixel_ratio": 1.2554018336959776,
+      "images": [
+        {
+          "file": "F3-phone-incoming-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Incoming call: long identity above fixed native actions",
+          "sha256": "b2ef07a59f8dbfef220b2964561289a4b023b9ecd81831792c8b13c8933b194c"
+        },
+        {
+          "file": "F3-phone-contacts-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Native contacts tab: same names, distinct numbers",
+          "sha256": "a0e0bfe911a696f2de6bc4e6cb08a9b0cb6beaab38cfc7b9f3dbf548d1d45255"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-phone-incoming-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-phone-contacts-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}"
+      ]
+    },
+    {
+      "app": "notes",
+      "size": "librem5",
+      "status": "captured",
+      "report": "notes-librem5.xml",
+      "log": "notes-librem5.log",
+      "fixtures": "apps/notes/tests/stubs",
+      "dpi": 287,
+      "dpi_source": "display.scale_dpi in devices/purism/librem5/device.toml",
+      "keel_pixel_ratio": 0.896875,
+      "images": [
+        {
+          "file": "F3-notes-task-large-librem5-720x1440.png",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
+          "state": "fixture default",
+          "description": "Long task with the native huge text setting",
+          "sha256": "8033a10e0d7ca2edd82322d2e9d1a9568afb6494254293e64917e7e9e5841c4b"
+        },
+        {
+          "file": "F3-notes-workspace-librem5-720x1440.png",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
+          "state": "fixture default",
+          "description": "Task collection and its original note in the wide workspace",
+          "sha256": "069a7dfdbf8b4fde36a59f243be6b35beae412cf60a91d9f996690893cae43ba"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-notes-task-large-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":27,\"pixelSize\":36},\"fontSizeMedium\":36,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-notes-workspace-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}"
+      ]
+    },
+    {
+      "app": "notes",
+      "size": "oneplus6",
+      "status": "captured",
+      "report": "notes-oneplus6.xml",
+      "log": "notes-oneplus6.log",
+      "fixtures": "apps/notes/tests/stubs",
+      "dpi": 401.7285867827128,
+      "dpi_source": "panel ppi from display width, height and diagonal_in in devices/oneplus/enchilada/device.toml: no scale_dpi, so the shell takes Qt's physical dpi",
+      "keel_pixel_ratio": 1.2554018336959776,
+      "images": [
+        {
+          "file": "F3-notes-task-large-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Long task with the native huge text setting",
+          "sha256": "4ce65dbb3f1604aa6a0c1bc595009422aefacd7ab97f2af82cdf4a2810ee7b2c"
+        },
+        {
+          "file": "F3-notes-workspace-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Task collection and its original note in the wide workspace",
+          "sha256": "b6ae8256b9e612cacaec6f72446a80cd1588d40225b17df0c2dad12e373cdab6"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-notes-task-large-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":37.5,\"pixelSize\":50},\"fontSizeMedium\":50,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-notes-workspace-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}"
+      ]
+    },
+    {
+      "app": "pilot",
+      "size": "librem5",
+      "status": "captured",
+      "report": "pilot-librem5.xml",
+      "log": "pilot-librem5.log",
+      "fixtures": "apps/pilot/tests/stubs",
+      "dpi": 287,
+      "dpi_source": "display.scale_dpi in devices/purism/librem5/device.toml",
+      "keel_pixel_ratio": 0.896875,
+      "images": [
+        {
+          "file": "F3-pilot-main-librem5-720x1440.png",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
+          "state": "fixture default",
+          "description": "Production MainPage with a source explanation and retained prompt",
+          "sha256": "b7e36b689836f93372fb9e31d9f7c0120f18e6b4448ed90d0531285b253e42a0"
+        },
+        {
+          "file": "F3-pilot-main-2-librem5-720x1440.png",
+          "width_px": 720,
+          "height_px": 1440,
+          "width_units": 401.4,
+          "height_units": 802.8,
+          "size_class": "compact",
+          "keel_pixel_ratio": 0.896875,
+          "state": "fixture default",
+          "description": "The same conversation and prompt after widening the native page",
+          "sha256": "f6dc252a3550e4e0cc1e386b5a1ff10c419b6965700af9472a0a3cf0a92fb8cd"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-pilot-main-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}",
+        "{\"name\":\"F3-pilot-main-2-librem5-720x1440\",\"width\":720,\"height\":1440,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":21.75,\"pixelSize\":29},\"fontSizeMedium\":29,\"pixelRatio\":0.896875}"
+      ]
+    },
+    {
+      "app": "pilot",
+      "size": "oneplus6",
+      "status": "captured",
+      "report": "pilot-oneplus6.xml",
+      "log": "pilot-oneplus6.log",
+      "fixtures": "apps/pilot/tests/stubs",
+      "dpi": 401.7285867827128,
+      "dpi_source": "panel ppi from display width, height and diagonal_in in devices/oneplus/enchilada/device.toml: no scale_dpi, so the shell takes Qt's physical dpi",
+      "keel_pixel_ratio": 1.2554018336959776,
+      "images": [
+        {
+          "file": "F3-pilot-main-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "Production MainPage with a source explanation and retained prompt",
+          "sha256": "37e147d47543b54b3d4400e0861829370dc95e48b74d18ee1ff4adae16d2ac6b"
+        },
+        {
+          "file": "F3-pilot-main-2-oneplus6-1080x2280.png",
+          "width_px": 1080,
+          "height_px": 2280,
+          "width_units": 430.1,
+          "height_units": 908.1,
+          "size_class": "compact",
+          "keel_pixel_ratio": 1.2554018336959776,
+          "state": "fixture default",
+          "description": "The same conversation and prompt after widening the native page",
+          "sha256": "af042f0e49bd4dfeef299b0239db1234c8dfa8c84fb3ba397600bd2eb8f03ca6"
+        }
+      ],
+      "fonts": {
+        "isolation": "Only repository source-sans-3 fonts and the production Sail Sans alias configuration",
+        "font_directory": "/home/ci/src/marathon-fonts/source-sans-3",
+        "fontconfig_alias_file": "/home/ci/src/marathon-fonts/60-marathon-sail-sans.conf",
+        "fontconfig_alias_sha256": "66ee546090ca2e51ec688eef3cd8247ece4fafae53baa84048775543b14ba72f",
+        "fc_match": "/usr/bin/fc-match",
+        "requested_family": "Sail Sans Pro Light",
+        "matched_file": "/home/ci/src/marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "repository_file": "marathon-fonts/source-sans-3/SourceSans3-Light.ttf",
+        "matched_file_sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef",
+        "matched_family": "Source Sans 3,Source Sans 3 Light",
+        "matched_style": "Light,Regular",
+        "match_scope": "Fontconfig alias preflight; each image also records a Qt text probe's resolved family and style"
+      },
+      "qt_versions": [
+        "6.12.1"
+      ],
+      "theme_evidence": [
+        "{\"name\":\"F3-pilot-main-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}",
+        "{\"name\":\"F3-pilot-main-2-oneplus6-1080x2280\",\"width\":1080,\"height\":2280,\"fontFamily\":\"Sail Sans Pro Light\",\"resolvedFont\":{\"family\":\"Source Sans 3\",\"styleName\":\"Regular\",\"bold\":false,\"weight\":400,\"italic\":false,\"pointSize\":30,\"pixelSize\":40},\"fontSizeMedium\":40,\"pixelRatio\":1.2554018336959776}"
+      ]
+    }
+  ],
+  "profile": {
+    "id": "F3",
+    "name": "Tall phone",
+    "runner": "apps",
+    "units": "scaled units = px / scale_factor, scale_factor = dpi / 160 (shell Constants.scaleFactor); size_class uses the 600/840/1200-unit breakpoints",
+    "sizes": [
+      {
+        "label": "librem5",
+        "source": "devices/purism/librem5/device.toml",
+        "width_px": 720,
+        "height_px": 1440,
+        "dpi": 287,
+        "dpi_source": "display.scale_dpi in devices/purism/librem5/device.toml",
+        "scale_factor": 1.79375,
+        "width_units": 401.4,
+        "height_units": 802.8,
+        "keel_pixel_ratio": 0.896875,
+        "qt_scale_factor": 1,
+        "size_class": "compact"
+      },
+      {
+        "label": "oneplus6",
+        "source": "devices/oneplus/enchilada/device.toml",
+        "width_px": 1080,
+        "height_px": 2280,
+        "dpi": 401.7285867827128,
+        "dpi_source": "panel ppi from display width, height and diagonal_in in devices/oneplus/enchilada/device.toml: no scale_dpi, so the shell takes Qt's physical dpi",
+        "scale_factor": 2.510803667391955,
+        "width_units": 430.1,
+        "height_units": 908.1,
+        "keel_pixel_ratio": 1.2554018336959776,
+        "qt_scale_factor": 1,
+        "size_class": "compact"
+      }
+    ],
+    "not_captured": [
+      {
+        "cell": "shell surfaces",
+        "blocker": "full-shell capture needs the compositor; only app pages run in qmltestrunner"
+      }
+    ]
+  }
+}

@@ -30,12 +30,14 @@ Item {
     property bool ethernetConnected: false
     property Component activityChip: null
 
-    property color leftColor: "white"
-    property color centerColor: "white"
-    property color rightColor: "white"
+    // Colours and padding come from the target's theme: Silica and MColors
+    // in the shell, the R1 Home on QNX.
+    required property color leftColor
+    required property color centerColor
+    required property color rightColor
     property string fontFamily: Qt.application.font.family
     property int pageMargin: 18
-    property int padding: 6
+    required property int padding
     property int iconSize: 24
     property int smallSize: 19
     property int extraSmallSize: 16

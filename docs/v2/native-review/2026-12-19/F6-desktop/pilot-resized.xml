@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="qmltestrunner" timestamp="2026&#x002D;12&#x002D;19T23:08:59" hostname="0d62daf2d387" tests="3" failures="0" errors="0" skipped="0" time="1.495">
+  <properties>
+    <property name="QTestVersion" value="6.12.1"/>
+    <property name="QtVersion" value="6.12.1"/>
+    <property name="QtBuild" value="Qt 6.12.1 (arm64&#x002D;little_endian&#x002D;lp64 shared (dynamic) release build; by GCC 15.2.0)"/>
+  </properties>
+  <testcase name="NativeReviewPilot::initTestCase" classname="qmltestrunner" time="0.000"/>
+  <testcase name="NativeReviewPilot::test_capture" classname="qmltestrunner" time="1.480">
+    <system-out>
+      <![CDATA[qml: NATIVE_CAPTURE {"name":"F6-pilot-main-resized-1366x700","width":1366,"height":700,"fontFamily":"Sail Sans Pro Light","resolvedFont":{"family":"Source Sans 3","styleName":"Regular","bold":false,"weight":400,"italic":false,"pointSize":12,"pixelSize":16},"fontSizeMedium":16,"pixelRatio":0.5}]]>
+      <![CDATA[qml: NATIVE_CAPTURE {"name":"F6-pilot-main-2-resized-1366x700","width":1366,"height":700,"fontFamily":"Sail Sans Pro Light","resolvedFont":{"family":"Source Sans 3","styleName":"Regular","bold":false,"weight":400,"italic":false,"pointSize":12,"pixelSize":16},"fontSizeMedium":16,"pixelRatio":0.5}]]>
+    </system-out>
+  </testcase>
+  <testcase name="NativeReviewPilot::cleanupTestCase" classname="qmltestrunner" time="0.000"/>
+</testsuite>
