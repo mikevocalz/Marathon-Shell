@@ -29,9 +29,9 @@ set(files devices/qnx/storage/rn/createMMKV.mjs devices/qnx/storage/rn/platform.
     apps/calculator/Calculator.qml apps/calendar/CalendarLogic.js apps/notes/NotesStore.js apps/gallery/GalleryModel.js)
 list(APPEND files devices/qnx/browser/Browser.qml devices/qnx/browser/TronButton.qml
     devices/qnx/browser/ReaderSurface.qml devices/qnx/browser/Tron.js devices/qnx/browser/Tron-LICENSE
-    devices/qnx/browser/BrowserDock.qml devices/qnx/browser/BrowserSheet.qml
+    devices/qnx/browser/BrowserDock.qml devices/qnx/browser/SearchAccessibility.qml devices/qnx/browser/BrowserSheet.qml
     devices/qnx/browser/AddressBar.qml devices/qnx/browser/StartPage.qml
-    devices/qnx/browser/Session.js apps/browser/BrowserLogic.js)
+    devices/qnx/browser/Session.js devices/qnx/browser/react/address-keys.js apps/browser/BrowserLogic.js)
 if(NOT CMAKE_CROSSCOMPILING)
     list(APPEND files devices/qnx/browser/Journeys.js devices/qnx/browser/Journeys.qml)
 endif()
@@ -42,7 +42,7 @@ file(GLOB shuri_art CONFIGURE_DEPENDS RELATIVE "${root}"
     "${CMAKE_CURRENT_SOURCE_DIR}/browser/glyph/*.svg")
 list(APPEND files ${shuri_art})
 if(R1_WEBENGINE)
-    list(APPEND files devices/qnx/browser/WebEngineSurface.qml)
+    list(APPEND files devices/qnx/browser/WebEngineSurface.qml devices/qnx/browser/WebProfiles.qml)
 endif()
 foreach(app notes calculator clock calendar settings terminal gallery camera browser)
     list(APPEND files apps/${app}/assets/icon.svg)
@@ -112,6 +112,10 @@ if(NOT CMAKE_CROSSCOMPILING AND (R1_WEBENGINE OR R1_JS_ROOT))
 endif()
 
 set(R1_MARATHON_SDK "" CACHE PATH "Exported React Native QNX AArch64 SDK and Marathon bundle")
+if(CMAKE_SYSTEM_NAME STREQUAL "QNX" AND NOT R1_MARATHON_SDK)
+    message(FATAL_ERROR
+        "The R1 QNX image requires R1_MARATHON_SDK so Shuri browser controls use NYC-Tron.")
+endif()
 if(R1_MARATHON_SDK)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "QNX" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
         message(FATAL_ERROR "The exported Marathon Fabric surface requires 64-bit QNX")

@@ -14,18 +14,24 @@ Rectangle {
     readonly property color edge: dark ? "#36515c" : "#ccd9d6"
     readonly property color actionInk: dark ? aqua : "#066455"
     readonly property real textScale: Math.max(1, Math.min(1.6, Qt.application.font.pixelSize / 16))
-    readonly property int pad: Math.max(12, Math.round(width / 24))
+    // Keep the start controls together in a wide window. Page chrome still
+    // spans the viewport and the compact device retains its original insets.
+    readonly property int pad: Math.max(12, Math.round(width / 24), pageMode && !editing ? 0 : Math.floor((width - 620) / 2))
     readonly property bool editing: address.activeFocus
     readonly property var editTarget: editing ? address : sheet.editor
     readonly property string engine: board.webEngine ? "WebEngine" : board.pageJs ? "QuickJS" : "Reader"
+    readonly property bool webEngineAvailable: board.webEngine
     readonly property var tab: Session.current(session)
     readonly property string location: tab.url
     readonly property var history: tab.history
     readonly property int current: tab.index
     readonly property var bookmarks: session.bookmarks
     readonly property bool marked: bookmarks.some(b => b.url === location)
+    readonly property bool canCopyLink: !tab.privateMode && Session.safe(location)
     readonly property bool pageMode: !!location || busy || !!message
     readonly property bool showDock: !editing && !overlay
+    readonly property bool tronControlsReady: dock.tronReady
+    readonly property bool shortcutActions: dock.editActions
     readonly property Item documentView: page.visible && !overlay && !editing && !board.webEngine ? page.item : null
     readonly property bool scrolling: !!documentView && documentView.moving
     readonly property real scrollOffset: !page.item ? 0 : board.webEngine ? page.item.scrollPosition.y : page.item.contentY
@@ -37,6 +43,78 @@ Rectangle {
     property string notification: ""
     property bool busy: false
     property bool changed: false
+    property var preview: null
+    property int searchRevision: 0
+    readonly property bool showEditorControls: editing && dock.tronReady
+    readonly property real restingDockY: height - 88 - 17
+    onEditingChanged: ++searchRevision
+    onOverlayChanged: ++searchRevision
+    onSessionChanged: ++searchRevision
+    onBusyChanged: ++searchRevision
+    onMessageChanged: ++searchRevision
+    onRequestedChanged: ++searchRevision
+    onMatchesChanged: ++searchRevision
+    onPreviewChanged: ++searchRevision
+    readonly property var matches: editing && changed && !tab.privateMode && dock.tronReady ? (preview ? preview.rows : Session.localResults(session, address.text)) : []
+    readonly property bool showMatches: matches.length > 0
+    onShowMatchesChanged: if (!showMatches && preview)
+        clearPreview()
+    function clearPreview() {
+        if (!preview)
+            return;
+        const draft = preview.draft;
+        preview = null;
+        setAddress(draft.query);
+        address.select(draft.anchor, draft.caret);
+        changed = true;
+    }
+    function hasMatch(row) {
+        return Session.localResults(session, preview.draft.query).some(r => r.kind === row.kind && r.value === row.value && r.tabId === row.tabId);
+    }
+    function matchAction(action, step) {
+        if (!showMatches || address.inputMethodComposing)
+            return;
+        if (action === "cancelMatch") {
+            clearPreview();
+            return;
+        }
+        if (action === "previewMatch") {
+            const rows = matches;
+            const index = preview ? (preview.index + (step < 0 ? -1 : 1) + rows.length) % rows.length : step < 0 ? rows.length - 1 : 0;
+            // The wheel can outlive the history, bookmark or tab behind a row.
+            if (preview && !hasMatch(rows[index])) {
+                clearPreview();
+                return;
+            }
+            const draft = preview ? preview.draft : {
+                query: address.text,
+                caret: address.cursorPosition,
+                anchor: address.cursorPosition === address.selectionStart ? address.selectionEnd : address.selectionStart
+            };
+            preview = {
+                rows: rows,
+                index: index,
+                row: rows[index],
+                draft: draft
+            };
+            assigning = true;
+            address.text = preview.row.value;
+            address.cursorPosition = 0;
+            assigning = false;
+        } else if (action === "acceptMatch" && preview) {
+            const row = preview.row;
+            const valid = address.text === row.value && hasMatch(row);
+            clearPreview();
+            if (!valid)
+                return;
+            if (row.kind === "tab") {
+                const index = Session.resolveMatch(session, row);
+                if (index >= 0)
+                    tabAction("switch", index);
+            } else
+                visit(row.value);
+        }
+    }
     property bool assigning: false
     property bool restoring: false
     property string requested: ""
@@ -79,6 +157,8 @@ Rectangle {
         changed = false;
     }
     function rememberDraft() {
+        if (preview)
+            clearPreview();
         const drafts = shell.browserDrafts;
         if (changed || editing || (busy && !restoring) || message)
             drafts[tab.id] = {
@@ -155,6 +235,7 @@ Rectangle {
         const next = what === "switch" ? Session.switchTab(session, index) : what === "close" ? Session.closeTab(session, index) : what === "undo" ? Session.undoClose(session) : what === "home" ? Session.home(session) : Session.newTab(session, what === "private");
         if (next === session)
             return;
+        const clearPrivate = Session.hasPrivateTabs(session) && !Session.hasPrivateTabs(next);
         if (what === "close")
             delete shell.browserDrafts[session.tabs[index].id];
         if (what === "home")
@@ -164,6 +245,8 @@ Rectangle {
             cancel();
             page.active = false;
         }
+        if (clearPrivate && profiles.item)
+            profiles.item.clearPrivateData();
         apply(next);
         if (refresh)
             activate();
@@ -171,6 +254,10 @@ Rectangle {
             openPanel("tabs");
     }
     function enter() {
+        if (preview) {
+            matchAction("acceptMatch");
+            return;
+        }
         const result = Session.resolve(address.text);
         if (!result.url || !board.webAddress(result.url)) {
             notice(result.error || "Enter an HTTP or HTTPS address.");
@@ -195,7 +282,22 @@ Rectangle {
         requested = url;
         message = "";
         setAddress(url);
-        page.active = true;
+        if (!page.active) {
+            if (board.webEngine && !profiles.item) {
+                rejected("Private browser storage is unavailable.");
+                return;
+            }
+            // Apply the privacy mode as an initial property. WebEngine never
+            // creates a view against the ordinary profile before a private
+            // navigation, and switching tabs has already destroyed the old
+            // document above.
+            page.setSource(Qt.resolvedUrl(board.webEngine ? "WebEngineSurface.qml" : "ReaderSurface.qml"), board.webEngine ? {
+                privateMode: tab.privateMode,
+                normalProfile: profiles.item.normalProfile,
+                privateProfile: profiles.item.privateProfile
+            } : {});
+            page.active = true;
+        }
         if (!page.item) {
             rejected("Page renderer unavailable.");
             return;
@@ -243,6 +345,25 @@ Rectangle {
         } else
             notice(marked ? "Bookmark saved" : "Bookmark removed");
     }
+    function clearSiteData() {
+        if (!board.webEngine || !profiles.item) {
+            notice("Cookies and cache are unavailable in reader mode.");
+            return false;
+        }
+        profiles.item.clearSiteData();
+        notice("Cookies and cache cleared.");
+        return true;
+    }
+    function copyLink() {
+        if (!canCopyLink)
+            return false;
+        copyBuffer.text = location;
+        copyBuffer.selectAll();
+        copyBuffer.copy();
+        copyBuffer.clear();
+        notice("Link copied.");
+        return true;
+    }
     function openPanel(name) {
         address.focus = false;
         focusIndex = -1;
@@ -250,6 +371,10 @@ Rectangle {
         sheet.reset();
     }
     function back() {
+        if (preview) {
+            clearPreview();
+            return;
+        }
         if (editTarget) {
             editTarget.focus = false;
             return;
@@ -290,12 +415,18 @@ Rectangle {
             tabAction(action);
         else if (action === "save")
             toggleSave();
+        else if (action === "copyLink")
+            copyLink();
         else if (action === "address")
             address.forceActiveFocus();
         else
             openPanel(action);
     }
     function wheel(step) {
+        if (preview) {
+            matchAction("previewMatch", step);
+            return;
+        }
         if (overlay) {
             sheet.wheel(step);
             return;
@@ -332,15 +463,69 @@ Rectangle {
         else
             visit(session.shortcuts[focusIndex - 6].url);
     }
+    function cycleTab(step) {
+        if (session.tabs.length < 2)
+            return;
+        tabAction("switch", (session.active + step + session.tabs.length) % session.tabs.length);
+    }
     Component.onCompleted: {
         session = shell.browserSession || Session.restore(shell.dataStore);
         activate();
         initialized = true;
     }
+    Loader {
+        id: profiles
+        active: board.webEngine
+        source: active ? "WebProfiles.qml" : ""
+    }
+    // Qt owns the platform clipboard. This has no visual or pointer surface.
+    TextInput {
+        id: copyBuffer
+        visible: false
+        Accessible.ignored: true
+    }
     Keys.onEscapePressed: back()
     Keys.onBackPressed: back()
+    Shortcut {
+        sequence: "Ctrl+L"
+        enabled: browser.visible && !browser.input.inputMethodComposing
+        autoRepeat: false
+        onActivated: {
+            browser.input.forceActiveFocus();
+            browser.input.selectAll();
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+T"
+        enabled: browser.visible && !browser.editing && !browser.overlay && !browser.busy && !browser.input.inputMethodComposing
+        autoRepeat: false
+        onActivated: browser.tabAction("new")
+    }
+    Shortcut {
+        sequence: "Ctrl+W"
+        enabled: browser.visible && !browser.editing && !browser.overlay && !browser.busy && !browser.input.inputMethodComposing
+        autoRepeat: false
+        onActivated: browser.tabAction("close", browser.session.active)
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+T"
+        enabled: browser.visible && !browser.editing && !browser.overlay && !browser.busy && !browser.input.inputMethodComposing && !!browser.session.closed
+        autoRepeat: false
+        onActivated: browser.tabAction("undo")
+    }
+    Shortcut {
+        sequence: "Ctrl+Tab"
+        enabled: browser.visible && !browser.editing && !browser.overlay && !browser.busy && !browser.input.inputMethodComposing && browser.session.tabs.length > 1
+        onActivated: browser.cycleTab(1)
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+Tab"
+        enabled: browser.visible && !browser.editing && !browser.overlay && !browser.busy && !browser.input.inputMethodComposing && browser.session.tabs.length > 1
+        onActivated: browser.cycleTab(-1)
+    }
     StartPage {
         id: home
+        enabled: !browser.overlay
         anchors.fill: parent
         visible: !browser.pageMode && !browser.editing
         owner: browser
@@ -348,13 +533,16 @@ Rectangle {
     }
     Loader {
         id: page
+        objectName: "browserDocument"
         x: 0
         y: 76
         width: parent.width
-        height: Math.max(1, dock.y - y)
+        // The same Fabric host expands to fill an overlay. Keep the document
+        // viewport stable so opening a sheet cannot reflow the reading position.
+        height: Math.max(1, browser.restingDockY - y)
+        enabled: !browser.overlay
         active: false
         visible: browser.pageMode && !browser.editing && !browser.message && !browser.busy
-        source: board.webEngine ? "WebEngineSurface.qml" : "ReaderSurface.qml"
     }
     Binding {
         target: !board.webEngine ? page.item : null
@@ -404,34 +592,21 @@ Rectangle {
     }
     AddressBar {
         id: addressBar
+        enabled: !browser.overlay
         owner: browser
+        actionInDock: dock.tronReady && (browser.editing || browser.busy || !!browser.message)
         x: browser.pad
         width: parent.width - 2 * x
         height: browser.editing ? 79 : browser.pageMode ? 62 : 88
-        y: browser.editing ? 14 : browser.pageMode ? 7 : dock.y - height - 8
+        y: browser.editing ? 14 : browser.pageMode ? 7 : browser.restingDockY - height - 8
     }
     readonly property alias address: addressBar.field
-    Row {
-        visible: browser.editing
-        x: browser.pad
-        y: addressBar.y + addressBar.height + 12
-        spacing: 6
-        Repeater {
-            model: ["https://", "www.", ".com", ".org", ".net", "-", "@"]
-            TronButton {
-                required property string modelData
-                width: (browser.width - 2 * browser.pad - 36) * (modelData === "https://" ? 0.2 : modelData.length === 1 ? 0.1 : 0.15)
-                height: 64
-                label: modelData
-                onClicked: browser.shell.typeAddress(modelData)
-            }
-        }
-    }
     Column {
         visible: !browser.editing && (!!browser.message || browser.busy)
         width: parent.width - 64
         x: 32
-        y: Math.max(90, (dock.y - height + 76) / 2)
+        y: Math.max(90, (browser.restingDockY - height + 76) / 2)
+        enabled: !browser.overlay
         spacing: 18
         Text {
             width: parent.width
@@ -460,6 +635,8 @@ Rectangle {
             }
         }
         TronButton {
+            objectName: "legacyRecovery"
+            visible: !dock.tronReady
             anchors.horizontalCenter: parent.horizontalCenter
             width: 204
             height: 76
@@ -470,12 +647,14 @@ Rectangle {
     }
     BrowserDock {
         id: dock
+        onLayoutChanged: ++browser.searchRevision
         owner: browser
-        x: browser.pad
-        y: parent.height - height - 17
-        width: parent.width - 2 * x
-        height: 88
-        visible: browser.showDock
+        z: dock.editActions ? 1 : 0
+        x: dock.sheetMode ? 0 : dock.editActions ? 20 : Math.min(browser.pad, Math.max(0, (parent.width - 220) / 2))
+        y: dock.sheetMode ? 0 : dock.editActions ? parent.height - height - 16 : browser.showEditorControls ? addressBar.y + addressBar.height + 12 : browser.restingDockY
+        width: dock.sheetMode ? parent.width : parent.width - 2 * x
+        height: dock.sheetMode ? parent.height : dock.editActions ? 128 : browser.showEditorControls ? 64 : 88
+        visible: browser.showDock || browser.showEditorControls || dock.sheetMode || dock.editActions
     }
     BrowserSheet {
         id: sheet

@@ -3,7 +3,7 @@
 // The native owner keeps URLs, page data and tab contents out of Hermes.
 /** @param {DockSnapshot} model
  *  @returns {DockItem[]} */
-function actions({page, busy, back, next, tabCount}) {
+function actions({page, busy, retry, back, next, tabCount}) {
   const count = Math.max(1, Math.trunc(tabCount) || 1);
   /** @type {DockItem[]} */
   const common = [
@@ -13,7 +13,7 @@ function actions({page, busy, back, next, tabCount}) {
   return page ? [
     {name:'back', label:'Back', disabled:!back},
     {name:'next', label:'Forward', disabled:!next},
-    busy ? {name:'stop', label:'Stop loading'} : {name:'reload', label:'Reload'},
+    busy ? {name:'stop', label:'Stop loading'} : {name:'reload', label:retry?'Try again':'Reload'},
     ...common,
   ] : [
     {name:'history', label:'History'},

@@ -64,10 +64,12 @@ Page {
             required property string thumbnail
 
             readonly property bool current: index === root.browser.currentTabIndex
+            readonly property string caption: root.browser.isPrivateMode ? qsTr("Private tab %1").arg(index + 1) : title || Logic.displayHost(url) || qsTr("New tab")
+            readonly property string preview: root.browser.isPrivateMode || !Logic.canPreview(url) ? "" : thumbnail
 
             width: view.width
             contentHeight: Math.round((width - 2 * Theme.horizontalPageMargin) * 2 / 3)
-            Accessible.name: (title || qsTr("New tab")) + (current ? ", " + qsTr("current tab") : "")
+            Accessible.name: caption + (current ? ", " + qsTr("current tab") : "")
             menu: ContextMenu {
                 MenuItem {
                     text: qsTr("Close tab")
@@ -86,7 +88,7 @@ Page {
 
                 Rectangle {
                     anchors.fill: parent
-                    visible: card.thumbnail === ""
+                    visible: card.preview === ""
                     color: Theme.rgba(Theme.overlayBackgroundColor, Theme.opacityLow)
 
                     Icon {
@@ -101,7 +103,7 @@ Page {
                         fill: parent
                         topMargin: titleBar.height
                     }
-                    source: card.thumbnail
+                    source: card.preview
                     fillMode: Image.PreserveAspectCrop
                     verticalAlignment: Image.AlignTop
                     asynchronous: true
@@ -120,7 +122,7 @@ Page {
                             right: closeButton.left
                             verticalCenter: parent.verticalCenter
                         }
-                        text: card.title || Logic.displayHost(card.url) || qsTr("New tab")
+                        text: card.caption
                         textFormat: Text.PlainText
                         truncationMode: TruncationMode.Fade
                         color: card.current || card.highlighted ? Theme.highlightColor : Theme.primaryColor
@@ -134,7 +136,7 @@ Page {
                             verticalCenter: parent.verticalCenter
                         }
                         icon.source: "image://theme/icon-m-close"
-                        Accessible.name: qsTr("Close tab: %1").arg(card.title || Logic.displayHost(card.url) || qsTr("New tab"))
+                        Accessible.name: qsTr("Close tab: %1").arg(card.caption)
                         onClicked: root.browser.closeTab(card.tabId)
                     }
                 }

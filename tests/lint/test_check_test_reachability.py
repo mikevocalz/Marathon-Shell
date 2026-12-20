@@ -82,6 +82,19 @@ class Reachability(unittest.TestCase):
     def test_reached_tree_is_clean(self):
         self.assertEqual(self.problems(), [])
 
+    def test_r1_source_aliases_share_registrations(self):
+        root = self.tree()
+        alias = root / "platforms/r1/src"
+        alias.mkdir(parents=True)
+        (alias / "apps").symlink_to(root / "apps", target_is_directory=True)
+        (alias / "loop").symlink_to(root, target_is_directory=True)
+        self.assertEqual(reachability.check(root.resolve()), [])
+        (alias / "apps/notes/unregistered").mkdir()
+        (alias / "apps/notes/unregistered/tst_extra.qml").write_text("TestCase {}")
+        errors = reachability.check(root.resolve())
+        self.assertEqual(len(errors), 1)
+        self.assertIn("apps/notes/unregistered/tst_extra.qml", errors[0])
+
     def test_source_not_built(self):
         self.assertFlags({"tests/core/test_c.cpp": "QTEST_APPLESS_MAIN(C)\n"}, "tests/core/test_c.cpp")
 

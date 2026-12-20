@@ -41,6 +41,7 @@ CoverBackground {
             objectName: "coverTitle"
             width: parent.width
             text: root.title
+            textFormat: Text.PlainText
             maximumLineCount: 4
             wrapMode: Text.WordWrap
             elide: Text.ElideRight
@@ -52,6 +53,7 @@ CoverBackground {
             objectName: "coverHost"
             width: parent.width
             text: Logic.displayHost(root.url)
+            textFormat: Text.PlainText
             font.pixelSize: Theme.fontSizeExtraSmall
             color: Theme.secondaryColor
             truncationMode: TruncationMode.Fade

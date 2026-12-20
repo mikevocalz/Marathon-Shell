@@ -51,12 +51,37 @@ TestCase {
         compare(fired, 1);
     }
 
+    function test_privateCoverNeverPublishesTabData() {
+        const app = createTemporaryObject(appComponent, testCase);
+        tryCompare(app.pageStack, "depth", 1);
+        const cover = app.cover.createObject(testCase);
+        app.tabs.setProperty(0, "isLoading", false);
+        const pending = app.previews.begin(app.currentTab.tabId);
+        app.setPrivateMode(true);
+        app.navigateTo("https://private.test/path");
+        app.tabs.setProperty(0, "title", "Secret");
+        app.tabs.setProperty(0, "isLoading", false);
+        compare(app.previews.begin(app.currentTab.tabId), null);
+        compare(cover.title, "");
+        compare(cover.url, "");
+        compare(cover.thumbnail, "");
+        verify(findChild(cover, "coverPlaceholder").visible);
+        app.setPrivateMode(false);
+        app.tabs.setProperty(0, "isLoading", false);
+        pending({
+            url: "file:///late.png"
+        });
+        compare(cover.thumbnail, "");
+        cover.destroy();
+    }
+
     function test_appCoverFollowsTheCurrentTab() {
         const app = createTemporaryObject(appComponent, testCase);
         tryCompare(app.pageStack, "depth", 1);
         const cover = app.cover.createObject(testCase);
         app.navigateTo("https://kde.org");
         app.tabs.setProperty(0, "title", "KDE");
+        app.tabs.setProperty(0, "isLoading", false);
         compare(cover.title, "KDE");
         compare(cover.url, "https://kde.org");
         cover.newTabRequested();

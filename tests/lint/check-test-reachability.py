@@ -166,9 +166,15 @@ class Model:
 
 
 def files(root):
+    # R1 packages the same apps and shell through directory links. Walk the
+    # physical source once so aliases use the same paths as CTest registrations.
     stack = [root]
+    visited = set()
     while stack:
-        d = stack.pop()
+        d = stack.pop().resolve()
+        if d in visited or not d.is_relative_to(root):
+            continue
+        visited.add(d)
         if (d / "CMakeCache.txt").exists():
             continue
         for p in sorted(d.iterdir()):
