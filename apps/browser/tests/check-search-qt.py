@@ -3,7 +3,7 @@ The bridge double records commands and models. It does not render React Native.
 """
 from pathlib import Path
 import sys
-from PySide6.QtCore import QPoint, Qt, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt, QUrl
 from PySide6.QtGui import QGuiApplication, QAccessible, QAccessibleActionInterface, QInputMethodEvent
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQml import QQmlComponent, QQmlEngine
@@ -113,7 +113,9 @@ Window {
     property var submissions: []
     function switchToTab(id) { currentTabIndex = id - 1 }
     function navigateTo(url) { destination = url }
+    signal surfaceReleased(bool attached)
     function mountSearch(root) { mounts++; return root }
+    function releaseSearch(host) { surfaceReleased(host === surface && !!host.parent) }
     function updateSearch(host, model) { received = model; return true }
     ListModel {
         id: rows
@@ -482,4 +484,10 @@ window.setProperty("handleKeys", False)
 QTest.keyClick(window, Qt.Key_W, Qt.ControlModifier)
 assert window.property("command") == "newclose1reopen"
 print("PASS tablet keyboard navigation, address editing, private reopen and inactive page guards")
+released = []
+window.surfaceReleased.connect(released.append)
 window.close()
+window.deleteLater()
+QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+assert released == [True], released
+print("PASS Qt surface released once before the visual parent detached")

@@ -11,6 +11,12 @@ Item {
     required property var bridge
     property var controller: null
     property var host: null
+    // Fabric removes its children while the Quick item still owns them.
+    // Waiting for QObject child cleanup leaves the visual parent detached.
+    Component.onDestruction: {
+        if (host && bridge && typeof bridge.releaseSearch === "function")
+            bridge.releaseSearch(host);
+    }
     property bool assigning: false
     property int revision: 0
     property bool reviewing: false

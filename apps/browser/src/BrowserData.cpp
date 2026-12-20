@@ -35,6 +35,7 @@ bool BrowserData::clearCookiesAndCache(QObject *webEngineProfileObject) {
 
 #ifdef SHURI_FABRIC
 QObject *mountMarathonBrowser(QQuickItem *root);
+void     releaseMarathonBrowser(QObject *bar);
 bool     syncMarathonBrowser(QObject *bar, const QVariantMap &snapshot);
 #endif
 
@@ -52,6 +53,14 @@ QObject *BrowserData::mountSearch(QQuickItem *root) {
 #else
     Q_UNUSED(root)
     return nullptr;
+#endif
+}
+
+void BrowserData::releaseSearch(QObject *surface) {
+#ifdef SHURI_FABRIC
+    releaseMarathonBrowser(surface);
+#else
+    Q_UNUSED(surface)
 #endif
 }
 
