@@ -169,6 +169,40 @@ test('Tron snapshot excludes URLs, cancel restores query, stale and private matc
     assert.equal(logic.matchController(browser, 'marathon').snapshot().matchCount, 0);
 });
 
+test('archived matches restore by current safe identity and fail closed when stale or private', () => {
+    const archived = [{url:'https://archive.test/retired',title:'Retired reading',timestamp:1}];
+    const restored = [];
+    const active = {tabId:5,url:'https://active.test/',title:'Active'};
+    const browser = {
+        currentTab:active,
+        tabs:{count:1,get:()=>active},
+        bookmarks:[],
+        history:[],
+        archivedTabs:archived,
+        restoreArchived:index => {
+            restored.push(index);
+            archived.splice(index,1);
+            return true;
+        }
+    };
+    const hit = logic.matchController(browser,'retired');
+    assert.deepEqual({...hit.snapshot()},{matchCount:1,matchPosition:0,switchTab:false});
+    assert.equal(hit.dispatch('previewMatch'), 'https://archive.test/retired');
+    assert.equal(hit.dispatch('acceptMatch'), null);
+    assert.deepEqual(restored,[0]);
+    assert.equal(archived.length,0);
+
+    archived.push({url:'https://archive.test/stale',title:'Stale reading',timestamp:2});
+    const stale = logic.matchController(browser,'stale');
+    stale.dispatch('previewMatch');
+    archived[0].url = 'https://archive.test/changed';
+    assert.equal(stale.dispatch('acceptMatch'), 'stale');
+    assert.deepEqual(restored,[0]);
+
+    browser.isPrivateMode = true;
+    assert.equal(logic.matchController(browser,'changed').snapshot().matchCount,0);
+});
+
 test('typed and untouched previews suppress credentials and authentication callbacks', () => {
     const sensitive = [
         'https://guest:secret@site.test/',
