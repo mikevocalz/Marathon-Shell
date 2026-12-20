@@ -16,6 +16,15 @@ TestCase {
         id: appComponent
         TestBrowser {}
     }
+    Component {
+        id: shareStubComponent
+        QtObject {
+            property int calls: 0
+            function trigger() {
+                calls++;
+            }
+        }
+    }
 
     function makeApp(bookmarks, history) {
         const app = createTemporaryObject(appComponent, testCase);
@@ -197,6 +206,279 @@ TestCase {
         compare(app.webLayer.captures, 1);
     }
 
+    function test_fabricTabActions() {
+        const app = makeApp();
+        const page = app.pageStack.currentPage;
+        const surface = findChild(page, "tronMatches");
+        app.webLayer.searchBridge = {
+            mountSearch: item => item,
+            updateSearch: (item, value) => true
+        };
+        const first = app.currentTab.tabId;
+        const second = app.createNewTab("https://example.org/?q=secret", false);
+        page.showTabs();
+        tryCompare(surface, "panelActive", true);
+        compare(app.pageStack.depth, 1);
+        verify(!surface.panelJson.includes("secret"));
+        verify(surface.panelRows[1].selected);
+        surface.browserAction("panelPick:0", surface.revision);
+        compare(app.currentTab.tabId, first);
+        page.showTabs();
+        const previous = surface.revision;
+        const confirm = surface.panelRows.findIndex(row => row.action === "confirmAll");
+        verify(confirm >= 0);
+        surface.browserAction("panelPick:" + confirm, previous);
+        compare(page.panelMode, "confirm");
+        surface.browserAction("panelRemove:1", previous);
+        compare(app.tabs.count, 2);
+        surface.browserAction("panelPick:0", surface.revision);
+        compare(page.panelMode, "tabs");
+        surface.browserAction("panelRemove:1", surface.revision);
+        compare(app.indexOfTab(second), -1);
+        compare(app.currentTab.tabId, first);
+        verify(!surface.panelActive);
+        compare(app.closedUrl, "");
+    }
+
+    function test_fabricMenuOwnsOnlyOpenPanel() {
+        const app = makeApp();
+        const page = app.pageStack.currentPage;
+        const surface = findChild(page, "tronMatches");
+        let snapshot = null;
+        app.webLayer.searchBridge = {
+            mountSearch: item => item,
+            updateSearch: (item, value) => {
+                snapshot = value;
+                return true;
+            }
+        };
+        mouseClick(findChild(page, "menuButton"));
+        tryCompare(surface, "panelActive", true);
+        verify(!page.menuPanel.expanded);
+        verify(!findChild(page, "toolbar").enabled);
+        verify(!app.webLayer.enabled);
+        compare(surface.width, page.width);
+        compare(surface.height, page.height);
+        const old = snapshot.revision;
+        surface.browserAction("panelClose", old);
+        verify(!surface.visible);
+        verify(findChild(page, "toolbar").enabled);
+        verify(app.webLayer.enabled);
+        mouseClick(findChild(page, "menuButton"));
+        tryCompare(surface, "panelActive", true);
+        const index = page.menuRows.findIndex(row => row.action === "newTab");
+        verify(index >= 0);
+        surface.browserAction("panelPick:" + index, old);
+        compare(app.tabs.count, 1);
+        const live = snapshot.revision;
+        surface.browserAction("panelPick:" + index, live);
+        surface.browserAction("panelPick:" + index, live);
+        compare(app.tabs.count, 2);
+        verify(!surface.panelActive);
+    }
+
+    function test_fabricMenuPinsPublicTabThroughTron() {
+        const app = makeApp();
+        const page = app.pageStack.currentPage;
+        const surface = findChild(page, "tronMatches");
+        app.webLayer.searchBridge = {
+            mountSearch: item => item,
+            updateSearch: (item, value) => true
+        };
+        app.navigateTo("https://reading.example/article");
+        page.toggleMenu();
+        tryCompare(surface, "panelActive", true);
+        let index = surface.panelRows.findIndex(row => row.action === "pin");
+        verify(index >= 0);
+        compare(surface.panelRows[index].label, "Pin tab");
+        verify(!surface.panelRows[index].disabled);
+        surface.browserAction("panelPick:" + index, surface.revision);
+        verify(app.currentTab.isPinned);
+        compare(JSON.parse(app.tabStore.value)[0].pinned, true);
+        page.toggleMenu();
+        index = surface.panelRows.findIndex(row => row.action === "pin");
+        compare(surface.panelRows[index].label, "Unpin tab");
+        surface.browserAction("panelPick:" + index, surface.revision);
+        verify(!app.currentTab.isPinned);
+        app.navigateTo("https://reading.example/callback?code=secret");
+        page.toggleMenu();
+        index = surface.panelRows.findIndex(row => row.action === "pin");
+        verify(surface.panelRows[index].disabled);
+    }
+
+    function test_fabricMenuArchivesAndRestoresPublicTab() {
+        const app = makeApp();
+        const page = app.pageStack.currentPage;
+        const surface = findChild(page, "tronMatches");
+        app.webLayer.searchBridge = {
+            mountSearch: item => item,
+            updateSearch: (item, value) => true
+        };
+        app.navigateTo("https://reading.example/article");
+        app.tabs.setProperty(app.currentTabIndex, "title", "Reading");
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        page.toggleMenu();
+        tryCompare(surface, "panelActive", true);
+        const archive = surface.panelRows.findIndex(row => row.action === "archive");
+        verify(archive >= 0);
+        verify(!surface.panelRows[archive].disabled);
+        surface.browserAction("panelPick:" + archive, surface.revision);
+        compare(app.archivedTabs.length, 1);
+        compare(app.closedUrl, "");
+        page.showTabs();
+        tryCompare(surface, "panelActive", true);
+        const restore = surface.panelRows.findIndex(row => row.action === "restoreArchive:0");
+        verify(restore >= 0);
+        compare(surface.panelRows[restore].detail, "https://reading.example");
+        surface.browserAction("panelPick:" + restore, surface.revision);
+        compare(app.currentTab.url, "https://reading.example/article");
+        compare(app.archivedTabs.length, 0);
+    }
+
+    function test_fabricLibraryPanelsKeepDataAndActionsInQt() {
+        const history = [];
+        const bookmarks = [];
+        for (let i = 0; i < 31; ++i) {
+            history.push({
+                url: "https://history.example/" + i + "?q=" + i,
+                title: "Visit " + i,
+                timestamp: i
+            });
+            bookmarks.push({
+                url: "https://bookmark.example/" + i,
+                title: "Saved " + i,
+                timestamp: i
+            });
+        }
+        history[1] = {
+            url: "https://private.example/reset-password?token=secret",
+            title: "secret title",
+            timestamp: 2
+        };
+        const app = makeApp(bookmarks, history);
+        const page = app.pageStack.currentPage;
+        const surface = findChild(page, "tronMatches");
+        let snapshot = null;
+        app.webLayer.searchBridge = {
+            mountSearch: item => item,
+            updateSearch: (item, value) => {
+                snapshot = value;
+                return true;
+            }
+        };
+        page.showLibrary("history");
+        tryCompare(surface, "panelActive", true);
+        compare(app.pageStack.depth, 1);
+        compare(page.panelMode, "history");
+        verify(!snapshot.panelJson.includes("secret"));
+        const old = snapshot.revision;
+        const first = surface.panelRows.findIndex(row => row.action === "openHistory:0");
+        verify(first >= 0);
+        surface.browserAction("panelRemove:" + first, old);
+        compare(app.history.length, 30);
+        surface.browserAction("panelRemove:" + first, old);
+        compare(app.history.length, 30);
+        const next = surface.panelRows.findIndex(row => row.action.startsWith("libraryOffset:"));
+        verify(next >= 0);
+        surface.browserAction("panelPick:" + next, surface.revision);
+        compare(page.libraryOffset, 27);
+        const open = surface.panelRows.findIndex(row => row.action.startsWith("openHistory:"));
+        const target = app.history[Number(surface.panelRows[open].action.slice(12))].url;
+        surface.browserAction("panelPick:" + open, surface.revision);
+        compare(app.currentTab.url, target);
+        verify(!surface.panelActive);
+
+        page.showLibrary("bookmarks");
+        tryCompare(surface, "panelActive", true);
+        const remove = surface.panelRows.findIndex(row => row.action === "openBookmark:0");
+        surface.browserAction("panelRemove:" + remove, surface.revision);
+        compare(app.bookmarks.length, 30);
+        page.showLibrary("history");
+        const clear = surface.panelRows.findIndex(row => row.action === "clearHistoryPrompt");
+        surface.browserAction("panelPick:" + clear, surface.revision);
+        compare(page.panelMode, "historyConfirm");
+        surface.browserAction("panelPick:0", surface.revision);
+        compare(page.panelMode, "history");
+        const liveClear = surface.panelRows.findIndex(row => row.action === "clearHistoryPrompt");
+        surface.browserAction("panelPick:" + liveClear, surface.revision);
+        surface.browserAction("panelPick:1", surface.revision);
+        compare(app.history.length, 0);
+        verify(!surface.panelActive);
+    }
+
+    function test_fabricSettingsStayInTronAndKeepWritesInQt() {
+        const app = makeApp([], [
+            {
+                url: "https://history.example/",
+                title: "History",
+                timestamp: 1
+            }
+        ]);
+        const page = app.pageStack.currentPage;
+        const surface = findChild(page, "tronMatches");
+        app.webLayer.searchBridge = {
+            mountSearch: item => item,
+            updateSearch: (item, value) => true
+        };
+        page.toggleMenu();
+        tryCompare(surface, "panelActive", true);
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "settings"), surface.revision);
+        compare(page.panelMode, "settings");
+        compare(app.pageStack.depth, 1);
+
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "settingsHome"), surface.revision);
+        compare(page.panelMode, "settingsHome");
+        compare(surface.panelRows[0].action, "settingsBack");
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "setHome:3"), surface.revision);
+        compare(app.homepageUrl, "about:blank");
+        surface.browserAction("panelPick:0", surface.revision);
+        compare(page.panelMode, "settings");
+
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "settingsSearch"), surface.revision);
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "setSearch:0"), surface.revision);
+        compare(app.searchEngineName, "Google");
+        surface.browserAction("panelPick:0", surface.revision);
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "settingsClear"), surface.revision);
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "clearAllSettings"), surface.revision);
+        compare(page.panelMode, "settingsClearAllConfirm");
+        compare(app.history.length, 1);
+        compare(app.webLayer.clears, 0);
+        compare(surface.panelRows[1].detail, "This cannot be undone");
+        surface.browserAction("panelPick:0", surface.revision);
+        compare(page.panelMode, "settingsClear");
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "clearAllSettings"), surface.revision);
+        surface.browserAction("panelPick:" + surface.panelRows.findIndex(row => row.action === "confirmClearAllSettings"), surface.revision);
+        compare(app.history.length, 0);
+        compare(app.webLayer.clears, 1);
+        compare(page.panelMode, "settings");
+        compare(app.pageStack.depth, 1);
+    }
+
+    function test_linkActionsOnlyAppearForPublicSafePages() {
+        const app = makeApp();
+        const page = app.pageStack.currentPage;
+        const share = createTemporaryObject(shareStubComponent, page);
+        page.shareAvailable = true;
+        page.shareAction = share;
+        app.navigateTo("https://example.org/article?page=2");
+        verify(page.menuRows.some(row => row.action === "copyLink"));
+        verify(page.menuRows.some(row => row.action === "shareLink"));
+        compare(page.shareResources.length, 1);
+        compare(page.shareResources[0].data, "https://example.org/article?page=2");
+        page.invokeMenuAction("shareLink");
+        compare(share.calls, 1);
+        app.navigateTo("https://example.org/callback?code=secret");
+        verify(!page.menuRows.some(row => row.action === "copyLink"));
+        verify(!page.menuRows.some(row => row.action === "shareLink"));
+        compare(page.shareResources.length, 0);
+        verify(!page.shareCurrentLink());
+        compare(share.calls, 1);
+        app.setPrivateMode(true);
+        verify(!page.menuRows.some(row => row.action === "copyLink"));
+        verify(!page.menuRows.some(row => row.action === "shareLink"));
+        compare(page.shareResources.length, 0);
+    }
+
     function test_menuPanelActions() {
         const app = makeApp();
         const page = app.pageStack.currentPage;
@@ -241,6 +523,18 @@ TestCase {
         mouseClick(grid.itemAtIndex(0));
         settle(app, 1);
         compare(app.currentTabIndex, 0);
+    }
+
+    function test_privateTabsRedactNamesAndImages() {
+        const app = makeApp();
+        app.setPrivateMode(true);
+        app.tabs.setProperty(0, "title", "Secret");
+        app.tabs.setProperty(0, "thumbnail", "image://theme/icon-l-browser");
+        const page = push(app, "TabsPage.qml");
+        const card = findChild(page, "tabsView").itemAtIndex(0);
+        compare(card.Accessible.name, "Private tab 1, current tab");
+        compare(findChild(card, "closeTabButton").Accessible.name, "Close tab: Private tab 1");
+        compare(findChild(card, "thumbnail").source.toString(), "");
     }
 
     function test_tabsPageClosesTabs() {

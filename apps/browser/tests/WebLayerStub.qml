@@ -5,6 +5,8 @@ Rectangle {
     id: root
 
     property var browser
+    property var searchBridge: null
+    property real recoveryHeight: 0
     property int backs: 0
     property int forwards: 0
     property int reloads: 0
@@ -12,6 +14,7 @@ Rectangle {
     property var discarded: []
     property bool clearResult: true
     property int clears: 0
+    property int privateClears: 0
 
     signal scrolled(real y)
 
@@ -32,6 +35,10 @@ Rectangle {
     }
     function clearSiteData() {
         clears++;
+        return clearResult;
+    }
+    function clearPrivateData() {
+        privateClears++;
         return clearResult;
     }
 

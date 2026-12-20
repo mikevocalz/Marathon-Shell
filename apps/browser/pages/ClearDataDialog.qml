@@ -36,7 +36,7 @@ Dialog {
                 id: cookiesSwitch
 
                 objectName: "cookiesSwitch"
-                text: qsTr("Cookies and site data")
+                text: qsTr("Cookies and cache")
                 description: qsTr("Signs you out of most websites")
                 checked: true
             }

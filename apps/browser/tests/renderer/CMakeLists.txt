@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.21)
+project(ShuriRendererTest LANGUAGES CXX)
+find_package(Qt6 REQUIRED COMPONENTS Quick WebEngineQuick)
+qt_add_executable(shuri-renderer main.cpp)
+target_link_libraries(shuri-renderer PRIVATE Qt6::Quick Qt6::WebEngineQuick)

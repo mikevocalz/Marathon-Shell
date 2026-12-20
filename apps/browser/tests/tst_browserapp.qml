@@ -61,6 +61,8 @@ TestCase {
             bookmarkStore: value(o.bookmarks || "[]"),
             historyStore: value(o.history || "[]"),
             tabStore: value(o.tabs || "[]"),
+            closedStore: value(o.closed || "[]"),
+            archiveStore: value(o.archive || "[]"),
             engineStore: value("DuckDuckGo"),
             engineUrlStore: value("https://duckduckgo.com/?q="),
             homepageStore: value("https://duckduckgo.com"),
@@ -68,7 +70,9 @@ TestCase {
             imported: value(o.imported !== false),
             legacySettings: o.legacy || null,
             permissions: o.permissions || null,
-            webLayerSource: Qt.resolvedUrl("WebLayerStub.qml")
+            webLayerSource: Qt.resolvedUrl("WebLayerStub.qml"),
+            route: o.route || "",
+            routeParams: o.routeParams || ""
         };
         const app = createTemporaryObject(appComponent, testCase, props);
         tryCompare(app.pageStack, "depth", 1);
@@ -83,6 +87,61 @@ TestCase {
         verify(app.currentTab.isLoading);
         verify(!app.editingAddress);
         compare(JSON.parse(app.tabStore.value).length, 1);
+    }
+
+    function test_recentlyClosedIsPublicBoundedPersistentAndSingleUse() {
+        const url = "https://news.example/story";
+        const app = makeApp({
+            tabs: JSON.stringify([
+                {
+                    id: 1,
+                    url: url,
+                    title: "Story"
+                }
+            ])
+        });
+        app.closeTab(1);
+        compare(app.closedUrl, url);
+        verify(!app.tabStore.value.includes(url));
+        compare(app.recentlyClosed[0].title, "Story");
+        app.reopenTab();
+        compare(app.currentTab.url, url);
+        compare(app.closedUrl, "");
+        app.reopenTab();
+        compare(app.tabs.count, 2);
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        app.closeTab(app.currentTab.tabId);
+        compare(app.closedUrl, url);
+        app.clearSiteData();
+        compare(app.closedUrl, url);
+        const saved = app.closedStore.value;
+        const restarted = makeApp({
+            closed: saved
+        });
+        compare(restarted.closedUrl, url);
+        verify(restarted.reopenClosed(0));
+        compare(restarted.currentTab.url, url);
+        app.clearHistory();
+        compare(app.closedUrl, "");
+        app.createNewTab(url, false);
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        app.closeTab(app.currentTab.tabId);
+        compare(app.closedUrl, url);
+        const publicClosed = app.closedStore.value;
+        app.setPrivateMode(true);
+        compare(app.closedStore.value, publicClosed);
+        compare(app.closedUrl, url);
+        app.createNewTab(url, false);
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        app.closeTab(app.currentTab.tabId);
+        compare(app.closedStore.value, publicClosed);
+        compare(app.closedUrl, url);
+        app.setPrivateMode(false);
+        app.createNewTab("https://example.org/callback?code=secret", false);
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        app.closeTab(app.currentTab.tabId);
+        compare(app.closedStore.value, publicClosed);
+        compare(app.closedUrl, url);
     }
 
     function test_restoresSavedTabs() {
@@ -171,11 +230,58 @@ TestCase {
         compare(app.historyStore.value, "[]");
     }
 
+    function test_archivePersistsRestoresAndClearsWithHistory() {
+        const url = "https://reading.example/article";
+        const app = makeApp();
+        app.navigateTo(url);
+        app.tabs.setProperty(app.currentTabIndex, "title", "Reading");
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        verify(app.canArchiveCurrentTab());
+        verify(app.archiveCurrentTab());
+        compare(app.closedUrl, "");
+        compare(app.archivedTabs.length, 1);
+        compare(app.archivedTabs[0].url, url);
+        compare(app.currentTab.url, app.homepageUrl);
+        const restarted = makeApp({
+            archive: app.archiveStore.value
+        });
+        compare(restarted.archivedTabs.length, 1);
+        verify(restarted.restoreArchived(0));
+        compare(restarted.currentTab.url, url);
+        compare(restarted.archivedTabs.length, 0);
+        restarted.tabs.setProperty(restarted.currentTabIndex, "isPinned", true);
+        verify(!restarted.archiveCurrentTab());
+        restarted.tabs.setProperty(restarted.currentTabIndex, "isPinned", false);
+        restarted.setPrivateMode(true);
+        verify(!restarted.archiveCurrentTab());
+        restarted.setPrivateMode(false);
+        restarted.clearHistory();
+        compare(restarted.archiveStore.value, "[]");
+    }
+
+    function test_pinnedTabPersistsAndPrivateCannotChangeIt() {
+        const app = makeApp();
+        app.navigateTo("https://reading.example/article");
+        verify(app.toggleCurrentTabPinned());
+        verify(app.currentTab.isPinned);
+        compare(JSON.parse(app.tabStore.value)[0].pinned, true);
+        app.setPrivateMode(true);
+        verify(!app.toggleCurrentTabPinned());
+        compare(JSON.parse(app.tabStore.value)[0].pinned, true);
+        app.setPrivateMode(false);
+        verify(app.currentTab.isPinned);
+        app.navigateTo("https://reading.example/callback?code=secret");
+        verify(!app.toggleCurrentTabPinned());
+        verify(app.currentTab.isPinned);
+    }
+
     function test_privateModeKeepsNothing() {
         const app = makeApp();
         app.navigateTo("https://kept.org");
         app.saveTabs();
+        compare(app.webLayer.privateClears, 0);
         app.setPrivateMode(true);
+        compare(app.webLayer.privateClears, 1);
         compare(app.tabs.count, 1);
         compare(app.currentTab.url, "https://duckduckgo.com");
         app.addToHistory("https://secret.org", "S");
@@ -185,6 +291,7 @@ TestCase {
         app.createNewTab("https://secret.org", false);
         compare(JSON.parse(app.tabStore.value)[0].url, "https://kept.org");
         app.setPrivateMode(false);
+        compare(app.webLayer.privateClears, 2);
         compare(app.tabs.count, 1);
         compare(app.currentTab.url, "https://kept.org");
     }
@@ -203,6 +310,22 @@ TestCase {
         const app = makeApp();
         app.clearSiteData();
         compare(app.webLayer.clears, 1);
+    }
+
+    function test_copyLinkExcludesPrivateAndSensitivePages() {
+        const app = makeApp();
+        app.navigateTo("https://example.org/article?page=2");
+        verify(app.canCopyCurrentLink);
+        Clipboard.text = "";
+        verify(app.copyCurrentLink());
+        compare(Clipboard.text, "https://example.org/article?page=2");
+        app.navigateTo("https://example.org/callback?code=secret");
+        verify(!app.canCopyCurrentLink);
+        verify(!app.copyCurrentLink());
+        compare(Clipboard.text, "https://example.org/article?page=2");
+        app.setPrivateMode(true);
+        verify(!app.canCopyCurrentLink);
+        verify(!app.copyCurrentLink());
     }
 
     function test_backGoesThroughPagesOverlaysThenHistory() {
@@ -234,21 +357,39 @@ TestCase {
         compare(app.webLayer.forwards, 1);
     }
 
-    function test_deepLinkOpensUrl() {
+    function test_coldAndWarmExternalLinksOpenOnlyExplicitWebUrls() {
+        const coldUrl = "https://cold.example/article?from=shell";
+        const cold = makeApp({
+            route: coldUrl
+        });
+        compare(cold.currentTab.url, coldUrl);
+
         const app = makeApp();
-        Navigation.deepLinkRequested("browser", "", {
-            url: "kde.org"
+        Navigation.deepLinkRequested("browser", "https://warm.example/story", {});
+        compare(app.currentTab.url, "https://warm.example/story");
+        Navigation.deepLinkRequested("browser", "open", {
+            url: "http://plain.example/path"
         });
-        compare(app.currentTab.url, "https://kde.org");
+        compare(app.currentTab.url, "http://plain.example/path");
         Navigation.deepLinkRequested("notes", "", {
-            url: "qt.io"
+            url: "https://ignored.example/"
         });
-        compare(app.currentTab.url, "https://kde.org");
+        compare(app.currentTab.url, "http://plain.example/path");
+
+        for (const value of ["kde.org", "javascript:alert(1)", "file:///tmp/a", "about:blank", "https://user:secret@example.org/", "https://example.org\\@other.test/", "https://example.org/\u202Eprivate", "https://example.org/\nnext"])
+            verify(!app.openExternalRoute(value, {}), value);
+        verify(!app.openExternalRoute("open", "not json"));
+        verify(!app.openExternalRoute("open", JSON.stringify({
+            url: "x".repeat(4097)
+        })));
+        compare(app.currentTab.url, "http://plain.example/path");
     }
 
     function test_thumbnailIsStoredOnTheTab() {
         const app = makeApp();
-        app.setThumbnail(app.currentTab.tabId, {
+        app.tabs.setProperty(0, "isLoading", false);
+        const publish = app.previews.begin(app.currentTab.tabId);
+        publish({
             url: "file:///thumb.png"
         });
         compare(app.currentTab.thumbnail, "file:///thumb.png");
@@ -333,6 +474,8 @@ TestCase {
         });
         compare(app.bookmarkStore.key, "/apps/browser/bookmarks");
         compare(app.historyStore.key, "/apps/browser/history");
+        compare(app.closedStore.key, "/apps/browser/recentlyClosed");
+        compare(app.archiveStore.key, "/apps/browser/archivedTabs");
         compare(app.homepageStore.key, "/apps/browser/homepage");
     }
 }
