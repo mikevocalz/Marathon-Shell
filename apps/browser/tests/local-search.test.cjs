@@ -257,3 +257,27 @@ test('private and sensitive pages stay out of system results and reopen state', 
     for (const tab of [...pages.slice(1),{...page,isLoading:true},{...page,url:page.url+'?q=search'},{...page,url:page.url+'#fragment'}])
         assert.equal(logic.reopenableUrl(tab,false),'');
 });
+
+test('address rows switch by live tab identity, restore by URL and never leak private matches', () => {
+    const tabs = [{tabId: 1, url: 'about:blank'}, page];
+    const calls = [];
+    const browser = {
+        currentTab: tabs[0], tabs: {count: 2, get: i => tabs[i]},
+        bookmarks: [page], history: [], searchEngineName: 'Bing',
+        archivedTabs: [{url: 'https://example.test/saved', title: 'Saved'}],
+        indexOfTab: id => tabs.findIndex(t => t.tabId === id),
+        switchToTab: id => calls.push(id),
+        restoreArchived: i => { calls.push(i); return true; }
+    };
+    const rows = logic.addressRows(browser, 'example');
+    assert.deepEqual(Array.from(rows, r => r.kind), ['tab', 'search', 'archive']);
+    assert.equal(logic.selectLocalRow(browser, rows[0]), true);
+    tabs[1] = {...page, url: 'https://changed.test/'};
+    assert.equal(logic.selectLocalRow(browser, rows[0]), false);
+    browser.archivedTabs.unshift({url: 'https://another.test/'});
+    assert.equal(logic.selectLocalRow(browser, rows[2]), true);
+    browser.isPrivateMode = true;
+    assert.equal(logic.selectLocalRow(browser, rows[2]), false);
+    assert.deepEqual(Array.from(logic.addressRows(browser, 'example'), r => r.kind), ['search']);
+    assert.deepEqual(calls, [21, 1]);
+});
