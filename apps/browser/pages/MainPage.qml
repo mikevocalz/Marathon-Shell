@@ -24,6 +24,9 @@ Page {
     property bool shareAvailable: KeelShareService.available()
     property var shareAction: systemShare
     property bool toolbarShown: true
+    // Snapshot ListModel eligibility when the menu opens. Reading tab roles from
+    // the menuRows binding forms a Qt dependency loop during renderer updates.
+    property bool archiveAvailable: false
     property real _lastScrollY: 0
     readonly property bool toolbarOpen: toolbarShown || loading || !!tab?.loadError || !!tab?.isCrashed || browser.editingAddress || menuPanel.open || matches.panelOpen
     readonly property alias addressField: addressField
@@ -69,7 +72,7 @@ Page {
         {
             action: "archive",
             label: qsTr("Archive tab"),
-            disabled: !browser.canArchiveCurrentTab()
+            disabled: !root.archiveAvailable
         },
         {
             action: "copyLink",
@@ -124,6 +127,8 @@ Page {
     function toggleMenu() {
         if (matches.bridge) {
             panelMode = "menu";
+            if (!matches.panelOpen)
+                archiveAvailable = browser.canArchiveCurrentTab();
             matches.panelOpen = !matches.panelOpen;
         } else if (menuPanel.open)
             menuPanel.hide();
