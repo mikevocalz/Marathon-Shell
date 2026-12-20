@@ -62,6 +62,7 @@ TestCase {
             historyStore: value(o.history || "[]"),
             tabStore: value(o.tabs || "[]"),
             closedStore: value(o.closed || "[]"),
+            archiveStore: value(o.archive || "[]"),
             engineStore: value("DuckDuckGo"),
             engineUrlStore: value("https://duckduckgo.com/?q="),
             homepageStore: value("https://duckduckgo.com"),
@@ -227,6 +228,35 @@ TestCase {
         app.addToHistory("https://a.org", "A");
         app.clearHistory();
         compare(app.historyStore.value, "[]");
+    }
+
+    function test_archivePersistsRestoresAndClearsWithHistory() {
+        const url = "https://reading.example/article";
+        const app = makeApp();
+        app.navigateTo(url);
+        app.tabs.setProperty(app.currentTabIndex, "title", "Reading");
+        app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        verify(app.canArchiveCurrentTab);
+        verify(app.archiveCurrentTab());
+        compare(app.closedUrl, "");
+        compare(app.archivedTabs.length, 1);
+        compare(app.archivedTabs[0].url, url);
+        compare(app.currentTab.url, app.homepageUrl);
+        const restarted = makeApp({
+            archive: app.archiveStore.value
+        });
+        compare(restarted.archivedTabs.length, 1);
+        verify(restarted.restoreArchived(0));
+        compare(restarted.currentTab.url, url);
+        compare(restarted.archivedTabs.length, 0);
+        restarted.tabs.setProperty(restarted.currentTabIndex, "isPinned", true);
+        verify(!restarted.archiveCurrentTab());
+        restarted.tabs.setProperty(restarted.currentTabIndex, "isPinned", false);
+        restarted.setPrivateMode(true);
+        verify(!restarted.archiveCurrentTab());
+        restarted.setPrivateMode(false);
+        restarted.clearHistory();
+        compare(restarted.archiveStore.value, "[]");
     }
 
     function test_pinnedTabPersistsAndPrivateCannotChangeIt() {
@@ -445,6 +475,7 @@ TestCase {
         compare(app.bookmarkStore.key, "/apps/browser/bookmarks");
         compare(app.historyStore.key, "/apps/browser/history");
         compare(app.closedStore.key, "/apps/browser/recentlyClosed");
+        compare(app.archiveStore.key, "/apps/browser/archivedTabs");
         compare(app.homepageStore.key, "/apps/browser/homepage");
     }
 }
