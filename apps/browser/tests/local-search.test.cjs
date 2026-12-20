@@ -87,6 +87,8 @@ test('archived tabs are bounded, private-safe and restorable from the Tron panel
     assert.equal(logic.rememberArchived(archive,{...page,url:'https://secret.test/callback?code=x'},100).length,32);
     assert.equal(logic.archivableTab(archivablePage,true),false);
     assert.equal(logic.archivableTab(page,false),false);
+    assert.equal(logic.archivableTab({...archivablePage,isPlaying:0,isDownloading:0,hasUnsavedForm:0},false),true);
+    assert.equal(logic.archivableTab({...archivablePage,isPlaying:-1,isDownloading:0,hasUnsavedForm:0},false),false);
     assert.equal(logic.archivableTab({...archivablePage,isPlaying:true},false),false);
     assert.equal(logic.archivableTab({...archivablePage,isDownloading:true},false),false);
     assert.equal(logic.archivableTab({...archivablePage,hasUnsavedForm:true},false),false);
