@@ -235,6 +235,8 @@ test('typed and untouched previews suppress credentials and authentication callb
 test('the local start page needs no loading callback and does not enter history', () => {
     const tab = logic.tabRow(17, 'about:blank', '', true);
     assert.equal(tab.isNewTab, true);
+    assert.equal(logic.archivableTab(tab, false), false);
+    assert.deepEqual([tab.isPlaying, tab.isDownloading, tab.hasUnsavedForm], [-1, -1, -1]);
     assert.equal(tab.isLoading, false);
     assert.equal(tab.loadProgress, 0);
     const history = [page];

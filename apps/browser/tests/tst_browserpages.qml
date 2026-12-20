@@ -317,6 +317,9 @@ TestCase {
         app.navigateTo("https://reading.example/article");
         app.tabs.setProperty(app.currentTabIndex, "title", "Reading");
         app.tabs.setProperty(app.currentTabIndex, "isLoading", false);
+        app.tabs.setProperty(app.currentTabIndex, "isPlaying", false);
+        app.tabs.setProperty(app.currentTabIndex, "isDownloading", false);
+        app.tabs.setProperty(app.currentTabIndex, "hasUnsavedForm", false);
         page.toggleMenu();
         tryCompare(surface, "panelActive", true);
         const archive = surface.panelRows.findIndex(row => row.action === "archive");

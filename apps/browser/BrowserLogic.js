@@ -511,9 +511,9 @@ function tabRow(id, url, title, fresh, pinned) {
         isPinned: pinned === true,
         // The WebEngine owner must explicitly publish a safe snapshot before
         // the destructive archive action is offered.
-        isPlaying: null,
-        isDownloading: null,
-        hasUnsavedForm: null,
+        isPlaying: -1,
+        isDownloading: -1,
+        hasUnsavedForm: -1,
         crashCount: 0,
         lastCrashAt: 0,
         loadError: "",
