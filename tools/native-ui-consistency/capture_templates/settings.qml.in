@@ -18,6 +18,11 @@ TestCase {
 @HELPERS@
 
     function checkCompactHub(page) {
+        // The hub must fit at the template's own sizes at Keel's desktop ratio.
+        // A profile run renders at the profile device's ratio and only passes
+        // through these sizes on the way to its own, so it skips the check.
+        if (profileSizes.length > 0)
+            return;
         for (const name of ["developerAccess", "developerRuntime", "developerInput", "developerPerformance", "developerLogs"]) {
             const row = findChild(page, name);
             verify(row && row.visible, name);

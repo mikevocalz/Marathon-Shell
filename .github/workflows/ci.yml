@@ -59,6 +59,25 @@ jobs:
           path: ${{ runner.temp }}/native-review
           retention-days: 14
 
+  # The Rabbit R1 QNX shell as a Linux host build: link, ctest and F1 captures.
+  r1-host:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Build, test and capture the R1 shell in alpine:edge
+        run: |
+          mkdir -p "$RUNNER_TEMP/r1-review"
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/r1-review:/r1-review" docker.io/library/alpine:edge \
+            /src/scripts/ci/r1-host.sh
+      - name: Save R1 captures and manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r1-native-review
+          path: ${{ runner.temp }}/r1-review
+          retention-days: 14
+
   # Release notes are generated from commit subjects (cliff.toml), so every
   # commit a pull request adds must be a Conventional Commit of a known type.
   # Locally: git cliff origin/main..HEAD

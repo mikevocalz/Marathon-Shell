@@ -3,10 +3,10 @@ project(MarathonScreen LANGUAGES CXX ASM)
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "QNX" AND NOT MARATHON_HOST_TEST)
     message(FATAL_ERROR "Use the QNX Qt kit or explicitly enable MARATHON_HOST_TEST.")
 endif()
-find_package(Qt6 6.4 REQUIRED COMPONENTS Quick Network)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick Network)
 option(R1_WEBENGINE "Use Qt WebEngine Quick for the Marathon browser" OFF)
 if(R1_WEBENGINE)
-    find_package(Qt6 6.4 REQUIRED COMPONENTS WebEngineQuick)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS WebEngineQuick)
 endif()
 set(CMAKE_AUTOMOC ON)
 add_subdirectory(storage)
@@ -19,7 +19,7 @@ endif()
 get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(files devices/qnx/storage/rn/createMMKV.mjs devices/qnx/storage/rn/platform.mjs
     devices/qnx/storage/rn/addMemoryWarningListener.mjs devices/qnx/storage/rn/addContentChangedListener.mjs
-    devices/qnx/Home.qml devices/qnx/TaskTiles.qml devices/qnx/Alarms.js devices/qnx/Alarms.qml devices/qnx/Intervals.qml devices/qnx/Action.qml devices/qnx/Keyboard.qml
+    devices/qnx/Home.qml devices/qnx/qmldir devices/qnx/R1Theme.qml devices/qnx/TaskTiles.qml devices/qnx/Alarms.js devices/qnx/Alarms.qml devices/qnx/Intervals.qml devices/qnx/Action.qml devices/qnx/Keyboard.qml
     shell/qml/keyboard/Layouts/languages/en_US.json
     shell/qml/core/FoldLayout.js apps/clock/ClockLogic.js apps/clock/Cities.js shell/qml/core/Clock.js shell/qml/core/LauncherGrid.js shell/qml/core/OverviewGrid.js
     shell/qml/ui/MLightField.qml shell/qml/ui/MFocusPlate.qml

@@ -30,6 +30,8 @@ Item {
     property bool ethernetConnected: false
     property Component activityChip: null
 
+    // Colours and padding come from the target's theme: Silica and MColors
+    // in the shell, the R1 Home on QNX.
     required property color leftColor
     required property color centerColor
     required property color rightColor

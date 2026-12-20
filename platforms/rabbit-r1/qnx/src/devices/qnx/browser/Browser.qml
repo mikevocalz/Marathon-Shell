@@ -203,7 +203,7 @@ Rectangle {
     }
     function labelTile() {
         const publicPage = !tab.privateMode && location && Session.safe(location);
-        shell.browserTitle = tab.privateMode ? "Private tab" : publicPage ? tab.title : "Shuri Browser";
+        shell.browserTitle = tab.privateMode ? qsTr("Private tab") : publicPage ? tab.title : qsTranslate("R1Apps", "Browser");
         shell.browserAddress = publicPage ? Session.origin(location) : "";
     }
     function activate() {

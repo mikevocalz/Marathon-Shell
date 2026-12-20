@@ -113,6 +113,12 @@ class Reachability(unittest.TestCase):
                           "apps/clock/tests/tst_clock.qml": "TestCase {}\n"},
                          "apps/clock/tests/tst_clock.qml")
 
+    def test_directory_symlink_is_not_walked_twice(self):
+        root = self.tree()
+        (root / "platforms/board/src").mkdir(parents=True)
+        (root / "platforms/board/src/apps").symlink_to("../../../apps", target_is_directory=True)
+        self.assertEqual(reachability.check(root.resolve()), [])
+
     def test_qml_function_qtquicktest_skips(self):
         self.assertFlags({"tests/ui/tst_a.qml": "TestCase { function testA() {} }\n"}, "testA() never runs")
 

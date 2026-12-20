@@ -56,6 +56,12 @@ jobs:
           cargo fmt --manifest-path crates/Cargo.toml --all -- --check
 
           if [[ -n $(git status --porcelain) ]]; then
+            # Name the files and lines so a failure can be fixed without
+            # matching the runner's formatter versions locally.
+            clang-format --version
+            /usr/lib/qt6/bin/qmlformat --version || true
+            git --no-pager diff --stat
+            git --no-pager diff | head -300
             echo "needs_formatting=true" >> $GITHUB_OUTPUT
           else
             echo "needs_formatting=false" >> $GITHUB_OUTPUT

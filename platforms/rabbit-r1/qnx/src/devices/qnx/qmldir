@@ -1,0 +1,6 @@
+singleton R1Theme 1.0 R1Theme.qml
+Action 1.0 Action.qml
+Alarms 1.0 Alarms.qml
+Intervals 1.0 Intervals.qml
+Keyboard 1.0 Keyboard.qml
+TaskTiles 1.0 TaskTiles.qml
