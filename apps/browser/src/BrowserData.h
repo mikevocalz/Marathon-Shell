@@ -20,6 +20,7 @@ class BrowserData : public QObject {
 
     bool                 searchAvailable() const;
     Q_INVOKABLE QObject *mountSearch(QQuickItem *root);
+    Q_INVOKABLE void     releaseSearch(QObject *surface);
     Q_INVOKABLE bool     updateSearch(QObject *surface, const QVariantMap &snapshot);
     Q_INVOKABLE bool     clearCookiesAndCache(QObject *webEngineProfileObject);
 };

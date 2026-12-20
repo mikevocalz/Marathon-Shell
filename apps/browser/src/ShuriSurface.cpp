@@ -213,6 +213,9 @@ QObject *mountMarathonBrowser(QQuickItem *root) {
         return nullptr;
     }
 }
+void releaseMarathonBrowser(QObject *bar) {
+    delete dynamic_cast<BrowserBar *>(bar);
+}
 bool syncMarathonBrowser(QObject *bar, const QVariantMap &model) {
     if (!dynamic_cast<BrowserBar *>(bar))
         return false;
