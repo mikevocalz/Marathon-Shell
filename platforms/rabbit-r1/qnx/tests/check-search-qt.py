@@ -24,9 +24,12 @@ def check_webengine_privacy_profiles():
     assert 'offTheRecord = true' in profiles
     assert 'httpCacheType = WebEngineProfile.MemoryHttpCache' in profiles
     assert 'persistentCookiesPolicy = WebEngineProfile.NoPersistentCookies' in profiles
-    assert profiles.count('deleteAllCookies()') == 2
-    assert profiles.count('clearHttpCache()') == 2
+    assert profiles.count('deleteAllCookies()') == 1
+    assert profiles.count('clearHttpCache()') == 1
     assert 'function clearPrivateData()' in profiles
+    assert 'privateProfileComponent.createObject(profiles)' in profiles
+    assert 'previous.destroy()' in profiles
+    assert 'Component.onCompleted: clearPrivateData()' in profiles
     assert 'page.setSource(Qt.resolvedUrl(board.webEngine ? "WebEngineSurface.qml"' in owner
     assert 'privateMode: tab.privateMode' in owner
     assert 'normalProfile: profiles.item.normalProfile' in owner
