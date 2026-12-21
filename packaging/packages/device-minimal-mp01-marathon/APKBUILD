@@ -5,52 +5,54 @@
 # layout are separate.
 pkgname=device-minimal-mp01-marathon
 pkgver=1.0.0
-pkgrel=20
+pkgrel=23
 pkgdesc="Minimal Phone MP01 Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
 license="Apache-2.0"
 options="!check"
 # Marathon's Mesa, as the Q25's: Panfrost without importing every client
-# buffer into mediatek-drm. UPower and ModemManager are the Q25's too, so
-# the MP01 runs the system image the Q25 builds; both behave as upstream's
-# here (no UPOWER_IGNORE tags, no modem).
+# buffer into mediatek-drm.
 depends="device-minimal-mp01 marathon-android marathon-phone>=1.0.0-r3 marathon-carrier mp01-kernel-modules
- q25-connsys-firmware mt6789-platform mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100
- upower-q25 modemmanager-mtk-ccci"
+ q25-connsys-firmware mt6789-platform>=1.0.0-r3 mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100"
 source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.conf eglfs-kms.json eglfs-kms-direct.json
  60-mp01-display.rules 60-mp01-keyboard.rules 61-mp01-sensors.rules mp01-mt6366.conf HiFi.conf
  50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env
- mp01.preset mp01-vconsole.conf mp01-plymouth-keyboard.conf mp01-plymouth.files
- deckard.cfg mp01-deckard-keyboard.conf stock-firmware.list
- mp01-fprint.modules-load.conf fprintd-gpio.conf fprintd-resident.conf fprintd-home.conf mp01-fprint-home.service mp01-boot-check.conf mp01-cpld-slot mp01-cpld-slot.service"
+ mp01-boot-check.conf mp01.preset mp01-vconsole.conf mp01-plymouth-keyboard.conf mp01-plymouth.files
+ deckard.cfg deckard.tmpfiles mp01-deckard-keyboard.conf stock-firmware.list mp01-cpld-slot mp01-cpld-slot.service mp01-fprint.modules-load.conf fprintd-gpio.conf fprintd-resident.conf fprintd-home.conf mp01-fprint-home.service"
 package() {
-    install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
+    # The board's own files; mt6789-platform's mt6789-board links them on an
+    # MP01, by its DT compatible, and the shared paths point at them.
+    local board="$pkgdir/usr/share/marathon/devices/minimal-mp01"
+    install -Dm644 "$srcdir/device-profile.conf" "$board/device-profile.conf"
     install -Dm755 "$srcdir/mp01-shell-session" "$pkgdir/usr/libexec/marathon/mp01-shell-session"
     install -Dm644 "$srcdir/greetd-mp01.toml" "$pkgdir/etc/greetd/mp01-config.toml"
-    install -Dm644 "$srcdir/50-mp01-session.conf" "$pkgdir/usr/lib/systemd/system/greetd.service.d/50-mp01-session.conf"
+    install -Dm644 "$srcdir/50-mp01-session.conf" "$board/systemd/greetd.service.d/50-mp01-session.conf"
     install -Dm644 "$srcdir/eglfs-kms.json" "$pkgdir/etc/mp01/eglfs-kms.json"
     install -Dm644 "$srcdir/eglfs-kms-direct.json" "$pkgdir/etc/mp01/eglfs-kms-direct.json"
-    install -Dm644 "$srcdir/60-mp01-display.rules" "$pkgdir/usr/lib/udev/rules.d/60-mp01-display.rules"
+    install -Dm644 "$srcdir/60-mp01-display.rules" "$board/udev/60-mp01-display.rules"
     install -Dm644 "$srcdir/60-mp01-keyboard.rules" "$pkgdir/usr/lib/udev/rules.d/60-mp01-keyboard.rules"
-    install -Dm644 "$srcdir/61-mp01-sensors.rules" "$pkgdir/usr/lib/udev/rules.d/61-mp01-sensors.rules"
+    install -Dm644 "$srcdir/61-mp01-sensors.rules" "$board/udev/61-mp01-sensors.rules"
     install -Dm644 "$srcdir/mp01.xkb-symbols" "$pkgdir/usr/share/mp01-keyboard/xkb/symbols/mp01"
     install -Dm644 "$srcdir/mp01-keyboard-layout.env" "$pkgdir/etc/mp01/keyboard-layout.env"
     # The same layout for Plymouth's PIN prompt, and for the initramfs's
     # Plymouth, which stays up to ask for the PIN; its e-paper theme too.
-    install -Dm644 "$srcdir/mp01-vconsole.conf" "$pkgdir/etc/vconsole.conf"
-    install -Dm644 "$srcdir/mp01-plymouth-keyboard.conf" "$pkgdir/usr/lib/systemd/system/plymouth-start.service.d/50-mp01-keyboard.conf"
+    install -Dm644 "$srcdir/mp01-vconsole.conf" "$board/vconsole.conf"
+    install -Dm644 "$srcdir/mp01-plymouth-keyboard.conf" "$board/systemd/plymouth-start.service.d/50-mp01-keyboard.conf"
     install -Dm644 "$srcdir/mp01-plymouth.files" "$pkgdir/usr/share/mkinitfs/files/50-mp01-plymouth.files"
     install -Dm644 "$srcdir/mp01.preset" "$pkgdir/usr/lib/systemd/system-preset/05-mp01.preset"
     install -Dm644 "$srcdir/mp01-mt6366.conf" "$pkgdir/usr/share/alsa/ucm2/conf.d/mp01-mt6366/mp01-mt6366.conf"
     install -Dm644 "$srcdir/HiFi.conf" "$pkgdir/usr/share/alsa/ucm2/Minimal/MP01/HiFi.conf"
-    install -Dm644 "$srcdir/mp01-audio.modprobe.conf" "$pkgdir/usr/lib/modprobe.d/mp01-audio.conf"
+    install -Dm644 "$srcdir/mp01-audio.modprobe.conf" "$board/modprobe.d/mp01-audio.conf"
     # Android's density, and its hardware keyboard in the shell's layout.
-    install -Dm644 "$srcdir/deckard.cfg" "$pkgdir/usr/share/marathon/deckard.cfg"
-    install -Dm644 "$srcdir/mp01-deckard-keyboard.conf" "$pkgdir/usr/lib/systemd/system/deckard-container.service.d/50-mp01-keyboard.conf"
+    install -Dm644 "$srcdir/deckard.cfg" "$board/deckard.cfg"
+    install -Dm644 "$srcdir/deckard.tmpfiles" "$board/tmpfiles.d/marathon-deckard.conf"
+    install -Dm644 "$srcdir/mp01-deckard-keyboard.conf" "$board/systemd/deckard-container.service.d/50-mp01-keyboard.conf"
     # The phone's own CONNSYS firmware, where it is the pinned build
     # (marathon-phone's marathon-stock-firmware).
-    install -Dm644 "$srcdir/stock-firmware.list" "$pkgdir/usr/lib/marathon/stock-firmware.list"
+    install -Dm644 "$srcdir/stock-firmware.list" "$board/stock-firmware.list"
+    # A boot whose panel never finished a page flip is not good.
+    install -Dm644 "$srcdir/mp01-boot-check.conf" "$board/systemd/marathon-carrier-boot-check.service.d/50-mp01-display.conf"
     # Fingerprint: the side key's FT9392, on a bit-banged bus. fprintd may
     # open the sensor's GPIO lines, runs from boot for the lock screen, and
     # keeps its prints on the encrypted home.
@@ -64,11 +66,9 @@ package() {
     # The e-paper image in the CPLD's slot, before the shell starts.
     install -Dm755 "$srcdir/mp01-cpld-slot" "$pkgdir/usr/libexec/marathon/mp01-cpld-slot"
     install -Dm644 "$srcdir/mp01-cpld-slot.service" "$pkgdir/usr/lib/systemd/system/mp01-cpld-slot.service"
-    # A boot whose panel never finished a page flip is not good.
-    install -Dm644 "$srcdir/mp01-boot-check.conf" "$pkgdir/usr/lib/systemd/system/marathon-carrier-boot-check.service.d/50-mp01-display.conf"
     local t
     for t in reboot poweroff halt; do
-        install -Dm644 "$srcdir/50-mp01-shutdown.conf" "$pkgdir/usr/lib/systemd/system/$t.target.d/50-mp01-shutdown.conf"
+        install -Dm644 "$srcdir/50-mp01-shutdown.conf" "$board/systemd/$t.target.d/50-mp01-shutdown.conf"
     done
 }
 sha512sums="
@@ -87,18 +87,21 @@ a1bc3bd426b8500d5050a53e05f6b18a20a355f138718e6978cbacfb61f393ae8115dd7489358f9b
 6c02885180c51f5e735aa48b67fe5e79b519a00f490ed57ca3a3ef10ec8440d82a90277e27f58c0804fd038d056257bce13d2cbc2b08df81dd341360ea50061d  mp01-audio.modprobe.conf
 a91b81744fe34ecbda444273e1db11070f455b1da45c7be7d4ef22f92c9cdd2b16f3d2aa1957b95551612b8b4142f8e584c8d517c95ef8bb3780d4e5bf5a2d2a  mp01.xkb-symbols
 ead97bdad03ac1f3628a9728308844babf7de176760524a7d985172fb366fd0a65dceaf2aa310001b0cfb70dc3f96139e8cc6574180d2d93145c3f348a16b576  mp01-keyboard-layout.env
+1dcf79301ac0575b661ccad7094e656b338d63c3fef7e9e5eb8441c9ddab439cb8899def304991454facb1083ad5cfb7789ed28c7b83dab6ca100fa84b22529d  mp01-boot-check.conf
+dfec66ccbca4656be2765e2547e44aff93f267179876f84b10c962c07331c1849e0effafc56a767c4674d422468b71e16973873a9f847ace6d12e55f53bb6f03  mp01.preset
 dfec66ccbca4656be2765e2547e44aff93f267179876f84b10c962c07331c1849e0effafc56a767c4674d422468b71e16973873a9f847ace6d12e55f53bb6f03  mp01.preset
 7d340c76e1802f068b5f10a0d558d86b6be810dd057edd4eca183dd29fa3b5a5aad81d08c4c8d591f9c3ff8d37989b5aae9eb0fe7c2ae766f30be97aeb8bd7b5  mp01-vconsole.conf
 b5c6e65788a2bddc04747826d8a637f0f4b1ff7f70e2816eac502e672cb78e2bbabc5cb90574e3a17222783672c77418583ab2f026e30410131e8fa78ca5c762  mp01-plymouth-keyboard.conf
-bdb6c80d161bc1f01153742c0b4f90d5f02ca7391cf3453ec7314f39e44e948d773f9684c9d675490a330d2f9d80024e2bf5271c70c81821ab3c47d9f0fd4421  mp01-plymouth.files
+0b542fe77f89c2017c21820096c5d0a307a31fd864b8ae11f10a07ae7052022475ef9d860154878873dd1fa8423ea50dec9faefb279135044f16ead84fdbb45e  mp01-plymouth.files
 22b135c74daf5f99ecb4574676d16945a468aed902b49272b6ca9147af903ed40ed4b8c74db7b80cad6de4eb4cd5b05e5435327674b6483bc389eb7ba48794a3  deckard.cfg
+8c91576d641d1a63e82f0a7f26a7739cdc2bc76de0f52e21f8dafc3a3fad61a139ef693008831336aeb2294e6387996615097c6b3ba4a53f33c631fd90cbff8d  deckard.tmpfiles
 9dd8fe561453fa8f098348b19d415e6b4ad984cee7edebf3841b707501e055c64e2313adf683f39d4f3d1cb7e9adcd1e0f876c7d0649bbac31c262615da10b06  mp01-deckard-keyboard.conf
 34760a12f8e606529079c505e7d1ecd42a30ebdbf8f465995aa4ef09b880d80fe92c1df3095eed9de2d3db3731cfb78a03a24466c090f12fa66af51c42006f4b  stock-firmware.list
 718047e87e3c5378dc4a258610a6378b96a64a43de48c59af0e00b408f9657dedd5a94aa04d96801315d9a419ec684cb70480522382843852163993db80d702e  mp01-fprint.modules-load.conf
 3b99a1c3846b207b286cd5f72dcff6c08fbdd8cf5f77964167a96f0a7e302f3bfdfb1238ea5bb0d26c9249276314a561d09aa33bdbc778cf8fb870883303a537  fprintd-gpio.conf
 807b64794b18f74aca86823a8c1589b398d9a19425675010ea17a9f5d3097e45de124afedfab64572f7b5dde94c47064c479771e7051e755a78863f910c2c7cc  fprintd-resident.conf
 588fe5b0b095ef29c905894bb376fcbbe0cf8c48f210d22f6a0230e992687587a388f241e05e77aef47870a29536133ec68e8fffc4e59a06a59ef950785420f8  fprintd-home.conf
-9b21397a2a40d972a2587b7a1cca2a0e7c6fe53bd5d85fcf30edcc93242a323ee57154e2fe6b75b5b08c59904128a3da6e1a17e5912236e67971a5fbc3ebfc8b  mp01-fprint-home.service
+558f7d2d4566d5840af0a718a47f6e15028264bc51ef3dda5c9a1fb519ffc7d335771b056d985b7741bb7b9e28107d5f9f61fae03fb6971256c0fc40cc48136f  mp01-fprint-home.service
 ba8484fc79ce486c37d4b66d6a0cc68244ae7c3408fa5549959a05a4bd8a451d77ad4ad86edbb0be7a98d5bbfd9722b346ff0f47319d1d0cee628695acd0d5a7  mp01-cpld-slot
-ed8d92dbfdbec54d4619f9f840b8a1fc820363e1ab89ed8a39e53bf9888e611d54239f92bd64282542ee1f02c34e869d6ee56c52d6f02ea84443431d48c4c744  mp01-cpld-slot.service
+a49bb5304aa187af2864fdeac91de504506969fb028376279c172b5307b84d25b63da108a703c49d7441904c22cf075e466c0271914faf3906ba1d9850167815  mp01-cpld-slot.service
 "

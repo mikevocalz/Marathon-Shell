@@ -1,4 +1,5 @@
 [Unit]
+ConditionFirmware=device-tree-compatible(minimal,mp01)
 Description=Fingerprint store on the encrypted home
 RequiresMountsFor=/home
 Before=fprintd.service
