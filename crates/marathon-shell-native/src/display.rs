@@ -2307,12 +2307,15 @@ mod tests {
                     .spawn()
                     .unwrap(),
             );
-            for _ in 0..100 {
-                if dir.join("socket").exists() {
-                    break;
+            // The socket path can exist before dbus-daemon starts listening.
+            let ready = (0..250).any(|_| {
+                if std::os::unix::net::UnixStream::connect(dir.join("socket")).is_ok() {
+                    return true;
                 }
                 std::thread::sleep(Duration::from_millis(20));
-            }
+                false
+            });
+            assert!(ready, "dbus-daemon did not start listening");
             (daemon, address)
         }
 
