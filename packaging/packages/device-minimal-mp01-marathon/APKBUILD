@@ -5,7 +5,7 @@
 # layout are separate.
 pkgname=device-minimal-mp01-marathon
 pkgver=1.0.0
-pkgrel=21
+pkgrel=23
 pkgdesc="Minimal Phone MP01 Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -19,7 +19,7 @@ source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.
  60-mp01-display.rules 60-mp01-keyboard.rules 61-mp01-sensors.rules mp01-mt6366.conf HiFi.conf
  50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env
  mp01-boot-check.conf mp01.preset mp01-vconsole.conf mp01-plymouth-keyboard.conf mp01-plymouth.files
- deckard.cfg deckard.tmpfiles mp01-deckard-keyboard.conf stock-firmware.list mp01-cpld-slot mp01-cpld-slot.service"
+ deckard.cfg deckard.tmpfiles mp01-deckard-keyboard.conf stock-firmware.list mp01-cpld-slot mp01-cpld-slot.service mp01-fprint.modules-load.conf fprintd-gpio.conf fprintd-resident.conf fprintd-home.conf mp01-fprint-home.service"
 package() {
     # The board's own files; mt6789-platform's mt6789-board links them on an
     # MP01, by its DT compatible, and the shared paths point at them.
@@ -53,6 +53,16 @@ package() {
     install -Dm644 "$srcdir/stock-firmware.list" "$board/stock-firmware.list"
     # A boot whose panel never finished a page flip is not good.
     install -Dm644 "$srcdir/mp01-boot-check.conf" "$board/systemd/marathon-carrier-boot-check.service.d/50-mp01-display.conf"
+    # Fingerprint: the side key's FT9392, on a bit-banged bus. fprintd may
+    # open the sensor's GPIO lines, runs from boot for the lock screen, and
+    # keeps its prints on the encrypted home.
+    install -Dm644 "$srcdir/mp01-fprint.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/mp01-fprint.conf"
+    install -Dm644 "$srcdir/fprintd-gpio.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/50-mp01-gpio.conf"
+    install -Dm644 "$srcdir/fprintd-resident.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/50-mp01-resident.conf"
+    install -Dm644 "$srcdir/fprintd-home.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/50-mp01-home.conf"
+    install -Dm644 "$srcdir/mp01-fprint-home.service" "$pkgdir/usr/lib/systemd/system/mp01-fprint-home.service"
+    install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+    ln -s ../fprintd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/fprintd.service"
     # The e-paper image in the CPLD's slot, before the shell starts.
     install -Dm755 "$srcdir/mp01-cpld-slot" "$pkgdir/usr/libexec/marathon/mp01-cpld-slot"
     install -Dm644 "$srcdir/mp01-cpld-slot.service" "$pkgdir/usr/lib/systemd/system/mp01-cpld-slot.service"
@@ -87,6 +97,11 @@ b5c6e65788a2bddc04747826d8a637f0f4b1ff7f70e2816eac502e672cb78e2bbabc5cb90574e3a1
 8c91576d641d1a63e82f0a7f26a7739cdc2bc76de0f52e21f8dafc3a3fad61a139ef693008831336aeb2294e6387996615097c6b3ba4a53f33c631fd90cbff8d  deckard.tmpfiles
 9dd8fe561453fa8f098348b19d415e6b4ad984cee7edebf3841b707501e055c64e2313adf683f39d4f3d1cb7e9adcd1e0f876c7d0649bbac31c262615da10b06  mp01-deckard-keyboard.conf
 34760a12f8e606529079c505e7d1ecd42a30ebdbf8f465995aa4ef09b880d80fe92c1df3095eed9de2d3db3731cfb78a03a24466c090f12fa66af51c42006f4b  stock-firmware.list
+718047e87e3c5378dc4a258610a6378b96a64a43de48c59af0e00b408f9657dedd5a94aa04d96801315d9a419ec684cb70480522382843852163993db80d702e  mp01-fprint.modules-load.conf
+3b99a1c3846b207b286cd5f72dcff6c08fbdd8cf5f77964167a96f0a7e302f3bfdfb1238ea5bb0d26c9249276314a561d09aa33bdbc778cf8fb870883303a537  fprintd-gpio.conf
+807b64794b18f74aca86823a8c1589b398d9a19425675010ea17a9f5d3097e45de124afedfab64572f7b5dde94c47064c479771e7051e755a78863f910c2c7cc  fprintd-resident.conf
+588fe5b0b095ef29c905894bb376fcbbe0cf8c48f210d22f6a0230e992687587a388f241e05e77aef47870a29536133ec68e8fffc4e59a06a59ef950785420f8  fprintd-home.conf
+558f7d2d4566d5840af0a718a47f6e15028264bc51ef3dda5c9a1fb519ffc7d335771b056d985b7741bb7b9e28107d5f9f61fae03fb6971256c0fc40cc48136f  mp01-fprint-home.service
 ba8484fc79ce486c37d4b66d6a0cc68244ae7c3408fa5549959a05a4bd8a451d77ad4ad86edbb0be7a98d5bbfd9722b346ff0f47319d1d0cee628695acd0d5a7  mp01-cpld-slot
 a49bb5304aa187af2864fdeac91de504506969fb028376279c172b5307b84d25b63da108a703c49d7441904c22cf075e466c0271914faf3906ba1d9850167815  mp01-cpld-slot.service
 "
