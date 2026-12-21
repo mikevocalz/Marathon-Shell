@@ -4,8 +4,10 @@
   devices.py check              validate the manifests against their schemas,
                                 the overlay aports and the shell
   devices.py profile <package>  print the package's device-profile.conf
-  devices.py carrier <target>   print the target's carrier.conf, nothing when
-                                its root does not boot from a userdata carrier
+  devices.py carrier [--layers] <target>
+                                print the target's carrier.conf, nothing when
+                                its root does not boot from a userdata carrier;
+                                --layers names its device layer
   devices.py caps <target>      print the target's capabilities as KEY=value
                                 lines for build-image.sh (CAP_DECKARD=1, ...)
   devices.py ota <target>       print the target's update templates directory
@@ -66,7 +68,7 @@ class Tree:
         lines += [f"{key.upper()}={_conf_value(merged[key])}" for key in self.profile_keys if key in merged]
         return "\n".join(lines) + "\n"
 
-    def render_carrier(self, target: str) -> str:
+    def render_carrier(self, target: str, layers: bool = False) -> str:
         found = [(where, d) for where, d in self.devices.items()
                  if d["build"]["target"] == target and "carrier" in d["boot"]]
         if not found:
@@ -81,6 +83,7 @@ class Tree:
             f"CARRIER_DTB={carrier['dtb']}",
             f"CARRIER_CMDLINE=/usr/lib/kernel-cmdline.d/50-device-{device['id']}.conf",
             *(["CARRIER_BOOT_BEHIND_PIN=1"] if carrier.get("boot_behind_pin") else []),
+            *([f"CARRIER_LAYER={device['id']}-device"] if layers else []),
         ]) + "\n"
 
     def capabilities(self, device: dict) -> dict:
@@ -478,6 +481,20 @@ class Checker:
         self.check_scale_dpi(at, device, profile)
         self.check_splash_scale(at, device)
         self.check_pinned_versions(at, device)
+        self.check_layer(at, device)
+
+    def check_layer(self, at: str, device: dict) -> None:
+        if "layer" not in device:
+            return
+        own = [device["kernel"]["package"], device.get("package"), *(f["package"] for f in device.get("firmware", []))]
+        missing = [p for p in own if p and p not in device["layer"]["packages"]]
+        if missing:
+            self.error(at, f"layer.packages must carry the device's own packages: {missing}")
+        for package in device["layer"]["packages"]:
+            if not (self.root / PACKAGES / package).is_dir() and not any(
+                    re.search(rf'^subpackages="[^"]*\b{re.escape(package)}:', a.read_text(), re.M)
+                    for a in (self.root / PACKAGES).glob("*/APKBUILD")):
+                self.error(at, f"layer.packages: {package} is no aport or subpackage in {PACKAGES}")
 
     def check_overlay(self, tree: Tree, where: str, device: dict, apkbuild: Apkbuild) -> None:
         at = f"devices/{where}/device.toml"
@@ -578,7 +595,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check")
     sub.add_parser("profile").add_argument("package")
-    sub.add_parser("carrier").add_argument("target")
+    carrier = sub.add_parser("carrier")
+    carrier.add_argument("target")
+    carrier.add_argument("--layers", action="store_true", help="the root is a system image and a device layer")
     sub.add_parser("caps").add_argument("target")
     sub.add_parser("ota").add_argument("target")
     sub.add_parser("overlay").add_argument("id")
@@ -621,7 +640,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "carrier":
-        sys.stdout.write(Tree(root).render_carrier(args.target))
+        tree = Tree(root)
+        if args.layers and not any("layer" in d for d in tree.devices.values() if d["build"]["target"] == args.target):
+            print(f"devices.py carrier: no manifest of {args.target} has a [layer]", file=sys.stderr)
+            return 1
+        sys.stdout.write(tree.render_carrier(args.target, args.layers))
         return 0
 
     if args.command == "profile":

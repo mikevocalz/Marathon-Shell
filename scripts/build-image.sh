@@ -385,8 +385,18 @@ fi
 # whose root is a file on a userdata carrier (the Q25's, the Jolla Phone's)
 # with room for the next one.
 export MARATHON_IMAGE_LAYOUT="${MARATHON_IMAGE_LAYOUT:-single}"
-CARRIER="$(python3 "$MARATHON_SHELL_SRC/tools/devices/devices.py" carrier "$MARATHON_TARGET_DEVICE")"
+# MARATHON_LAYERS=1: the root is split afterwards into the system image and
+# this device's layer (docs/design/SYSTEM_DEVICE_SPLIT.md), which carries
+# the transfers for both.
+MARATHON_LAYERS="${MARATHON_LAYERS:-0}"
+if [ "$MARATHON_LAYERS" = 1 ]; then
+    CARRIER="$(python3 "$MARATHON_SHELL_SRC/tools/devices/devices.py" carrier --layers "$MARATHON_TARGET_DEVICE")"
+    [ -n "$CARRIER" ] || { echo "error: MARATHON_LAYERS=1 needs a carrier device" >&2; exit 1; }
+else
+    CARRIER="$(python3 "$MARATHON_SHELL_SRC/tools/devices/devices.py" carrier "$MARATHON_TARGET_DEVICE")"
+fi
 CARRIER_NAME="$(printf '%s\n' "$CARRIER" | sed -n 's/^CARRIER_NAME=//p')"
+CARRIER_LAYER="$(printf '%s\n' "$CARRIER" | sed -n 's/^CARRIER_LAYER=//p')"
 OTA=0
 if [ "$MARATHON_IMAGE_LAYOUT" = "ab" ] || [ -n "$CARRIER" ]; then
     OTA=1
@@ -395,6 +405,7 @@ export MARATHON_DEV_SSH_KEY="${MARATHON_DEV_SSH_KEY:-}"
 [ -z "$MARATHON_DEV_SSH_KEY" ] ||
     echo "==> developer image: SSH as root and user with $MARATHON_DEV_SSH_KEY; not for other people" >&2
 OTA_TRANSFERS="$DURANIUM_DIR/mkosi.extra/usr/lib/sysupdate.d"
+OTA_DEVICE_TRANSFERS="$DURANIUM_DIR/mkosi.extra/usr/lib/sysupdate.device.d"
 OTA_KEYRING="$DURANIUM_DIR/mkosi.extra/usr/lib/systemd/import-pubring.pgp"
 # Raspberry Pi A/B (mkosi.repart.ab-pi): autoboot.txt for partition 1, the
 # initramfs hooks that mount the shared data partition, a watchdog, no
@@ -402,10 +413,11 @@ OTA_KEYRING="$DURANIUM_DIR/mkosi.extra/usr/lib/systemd/import-pubring.pgp"
 # "Erase all content" (docs/FACTORY_RESET.md).
 FACTORY_RESET_UNITS="usr/lib/systemd/system/marathon-factory-reset.socket usr/lib/systemd/system/marathon-factory-reset@.service usr/lib/systemd/system/sockets.target.wants/marathon-factory-reset.socket"
 PI_AB_EXTRA="usr/share/marathon/ab usr/share/mkinitfs usr/lib/systemd/system.conf.d usr/lib/systemd/system/systemd-repart.service.d usr/libexec/marathon-factory-reset usr/libexec/marathon-wipe-data $FACTORY_RESET_UNITS"
-rm -rf "$OTA_TRANSFERS" "$OTA_KEYRING"
+rm -rf "$OTA_TRANSFERS" "$OTA_DEVICE_TRANSFERS" "$OTA_KEYRING"
 for d in $PI_AB_EXTRA; do rm -rf "${DURANIUM_DIR:?}/mkosi.extra/$d"; done
 # The device's manifest names its update templates (devices.py ota).
 OTA_TEMPLATES="$MARATHON_IMAGE_SRC/ota/$(python3 "$MARATHON_SHELL_SRC/tools/devices/devices.py" ota "$MARATHON_TARGET_DEVICE")"
+[ "$MARATHON_LAYERS" = 0 ] || OTA_TEMPLATES="$MARATHON_IMAGE_SRC/ota/layers/sysupdate.d"
 if [ "$OTA" = 1 ]; then
     OTA_URL="${MARATHON_OTA_URL:-https://github.com/patrickjquinn/marathon-updates/releases/download/${MARATHON_OTA_CHANNEL:-stable}}"
     OTA_PUBKEY="${MARATHON_OTA_PUBKEY:-$MARATHON_IMAGE_SRC/ota/marathon-ota.asc}"
@@ -415,8 +427,13 @@ if [ "$OTA" = 1 ]; then
         exit 1
     fi
     mkdir -p "$OTA_TRANSFERS" "$(dirname "$OTA_KEYRING")"
-    for t in "$OTA_TEMPLATES"/*.transfer.in; do
-        sed -e "s|@MARATHON_OTA_URL@|${OTA_URL%/}|g" -e "s|@CARRIER_NAME@|$CARRIER_NAME|g" "$t" > "$OTA_TRANSFERS/$(basename "$t" .in)"
+    for t in "$OTA_TEMPLATES"/*.transfer.in "${OTA_TEMPLATES%.d}.device.d"/*.transfer.in; do
+        [ -e "$t" ] || continue
+        out="$OTA_TRANSFERS"
+        case "$t" in */sysupdate.device.d/*) out="$OTA_DEVICE_TRANSFERS"; mkdir -p "$out" ;; esac
+        # @LAYER_VERSION@ is the build's version, known after the bump below.
+        sed -e "s|@MARATHON_OTA_URL@|${OTA_URL%/}|g" -e "s|@CARRIER_NAME@|$CARRIER_NAME|g" \
+            -e "s|@CARRIER_LAYER@|$CARRIER_LAYER|g" "$t" > "$out/$(basename "$t" .in)"
     done
     gpg --dearmor < "$OTA_PUBKEY" > "$OTA_KEYRING"
     case "$MARATHON_TARGET_DEVICE" in
@@ -448,7 +465,8 @@ fi
 EXTRA="$DURANIUM_DIR/mkosi.extra"
 CARRIER_CONF="$EXTRA/usr/share/marathon/carrier.conf"
 rm -f "$CARRIER_CONF" "$EXTRA/usr/share/mkinitfs/hooks-cleanup/50-marathon-carrier.sh" \
-    "$EXTRA/usr/share/mkinitfs/files/50-marathon-carrier.files"
+    "$EXTRA/usr/share/mkinitfs/files/50-marathon-carrier.files" \
+    "$EXTRA/usr/share/mkinitfs/modules/50-marathon-carrier.modules"
 if [ -n "$CARRIER" ]; then
     if [ "$MARATHON_IMAGE_LAYOUT" != single ]; then
         echo "error: $MARATHON_TARGET_DEVICE boots its root from a userdata carrier, not MARATHON_IMAGE_LAYOUT=$MARATHON_IMAGE_LAYOUT" >&2
@@ -460,11 +478,18 @@ if [ -n "$CARRIER" ]; then
         "$MARATHON_IMAGE_SRC/carrier/mkinitfs/hooks-cleanup/50-marathon-carrier.sh"
     install -Dm644 -t "$EXTRA/usr/share/mkinitfs/files" \
         "$MARATHON_IMAGE_SRC/carrier/mkinitfs/files/50-marathon-carrier.files"
+    install -Dm644 -t "$EXTRA/usr/share/mkinitfs/modules" \
+        "$MARATHON_IMAGE_SRC/carrier/mkinitfs/modules/50-marathon-carrier.modules"
     echo "==> userdata carrier: $(sed -n 's/^CARRIER_NAME=//p' "$CARRIER_CONF").rootfs_file="
 fi
 
 if [ "$BUMP" -eq 1 ]; then
     (cd "$DURANIUM_DIR" && PATH="$(dirname "$MKOSI_BIN"):$PATH" "$MKOSI_BIN" bump)
+fi
+# A layered build's whole root is a bridge release (docs/RELEASING.md), so
+# its device transfer needs a version too: this build's.
+if [ "$OTA" = 1 ] && [ -d "$OTA_DEVICE_TRANSFERS" ]; then
+    sed -i "s|@LAYER_VERSION@|$(cat "$DURANIUM_DIR/mkosi.version")|g" "$OTA_DEVICE_TRANSFERS"/*.transfer
 fi
 
 # A Pi 5 image with the HackberryPi overlay (mkosi-configure.py installs it

@@ -58,6 +58,7 @@
         "writes_per_session": {"description": "How many writes the device takes before it must be restarted into download mode or fastboot. Absent: no limit.", "type": "integer", "minimum": 1},
         "session_gap_secs": {"description": "How long the device stays off between two sessions.", "type": "integer", "minimum": 0},
         "backup": {"description": "Saved from the device before the first write: partition names, \"gpt\" for both copies of the partition table and \"preloader\" for the first boot area.", "$ref": "#/$defs/strings"},
+        "check_stock": {"description": "mtk-da: before the first write, check that one Android slot still holds the modem image (md1img) and the system and vendor in super that Marathon copies on its first start; if neither does, the install asks first (q25-install's check_stock).", "type": "boolean"},
         "write": {
           "type": "array",
           "minItems": 1,
@@ -174,6 +175,16 @@
         "quirks": {"$ref": "#/$defs/strings"}
       }
     },
+    "layer": {
+      "description": "The device layer (docs/design/SYSTEM_DEVICE_SPLIT.md): packages whose files leave the system image for it, besides /boot and the kernel's modules.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["packages"],
+      "properties": {
+        "packages": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "paths": {"description": "Files or trees no package owns that belong to the device.", "$ref": "#/$defs/strings"}
+      }
+    },
     "firmware": {
       "type": "array",
       "items": {
@@ -245,6 +256,7 @@
         "wake_on_key": {"type": "boolean"},
         "haptics_strength": {"description": "The vibrator's strength, in percent of full magnitude; 0 = off (the shell reports no vibrator).", "type": "integer", "minimum": 0, "maximum": 100},
         "eink_idle_clear_ms": {"description": "E-paper: after a touch, a scroll or typing that drew something, the screen clears its ghosts once nothing has been touched or drawn for this long, in ms; 0 = never. Default 4000.", "type": "integer", "minimum": 0, "maximum": 600000},
+        "eink_nudge_ms": {"description": "E-paper: when the screen settles from fast drawing back to quality, it first draws every pixel one grey level off for this long, in ms, then the true frame, so the controller redrives the whole image; 0 = off. Default 0.", "type": "integer", "minimum": 0, "maximum": 5000},
         "haptics_max_ms": {"description": "The longest a touch-feedback pulse (light, medium, heavy, tick) plays, in ms; 0 = no limit. Calls, alarms and patterns keep their lengths.", "type": "integer", "minimum": 0, "maximum": 65535},
         "speed_key": {"description": "What a letter is pressed with to open its app from anywhere: assist (hold the convenience key, KEY_ASSISTANT) or super (the default, an external keyboard's Super).", "enum": ["assist", "super"]},
         "navigation_keys": {"description": "Back, home and app-switcher keys: the shell's navigation bar may be hidden, and starts hidden.", "type": "boolean"},

@@ -46,6 +46,10 @@ backup = [
   "vbmeta_system_b", "vbmeta_vendor_a", "vbmeta_vendor_b", "seccfg", "proinfo", "nvram", "nvdata",
   "nvcfg", "protect1", "protect2", "persist",
 ]
+# Marathon copies the modem software from one Android slot on its first
+# start (q25-modem's q25-stock-copy): the install asks first when neither
+# slot holds it.
+check_stock = true
 
 # U-Boot goes into both slots before userdata: only then can Android no
 # longer start and claim userdata.
@@ -79,6 +83,21 @@ dtb = "mediatek/mt8781-zinwa-q25.dtb"
 [kernel]
 package = "linux-zinwa-q25"
 version = "7.0.0"
+
+[layer]
+packages = [
+    "linux-zinwa-q25",
+    "q25-kernel-modules",
+    "q25-connsys-firmware",
+    "q25-gnss-firmware",
+    "q25-modem",
+    "q25-gpu-render",
+    "mt6789-platform",
+    "device-zinwa-q25",
+    "device-zinwa-q25-marathon",
+]
+# U-Boot for lk_a, which build-zinwa-q25-image.sh writes into the root.
+paths = ["/usr/lib/q25"]
 
 [display]
 interface = "dsi"

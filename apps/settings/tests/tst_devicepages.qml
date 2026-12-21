@@ -121,6 +121,60 @@ TestCase {
         compare(findChild(s.page, "wallpaperButton"), null);
     }
 
+    // A drag along a slider's groove, as a finger does it.
+    function drag(slider, from, to) {
+        const x = f => slider.leftMargin + f * slider._grooveWidth;
+        const y = slider.height / 2;
+        waitForRendering(slider);
+        mousePress(slider, x(from), y);
+        wait(20);
+        for (let i = 1; i <= 10; ++i) {
+            mouseMove(slider, x(from + (to - from) * i / 10), y);
+            wait(20);
+        }
+        mouseRelease(slider, x(to), y);
+        wait(20);
+    }
+
+    // A slider the user has dragged still follows the system: the volume
+    // keys, Quick Settings, automatic brightness.
+    function test_slidersFollowTheSystemAfterADrag() {
+        let s = open("display");
+        const brightness = child(s.page, "brightnessSlider");
+        drag(brightness, 0.2, 0.7);
+        verify(Display.brightness > 0.6, "dragged to " + Display.brightness);
+        Display.brightness = 0.1;
+        compare(brightness.value, 10);
+        child(s.page, "nightLightSwitch").clicked(null);
+        const warmth = child(s.page, "nightLightWarmth");
+        drag(warmth, 0.2, 0.7);
+        Display.nightLightTemperature = 2700;
+        compare(warmth.value, 100);
+
+        s = open("sound");
+        const volume = child(s.page, "volumeSlider");
+        drag(volume, 0.2, 0.7);
+        verify(Audio.volume > 0.6, "dragged to " + Audio.volume);
+        Audio.volume = 0.1;
+        compare(volume.value, 10);
+        Audio.streams.append({
+            streamId: 7,
+            appName: "Music",
+            volume: 0.5,
+            muted: false
+        });
+        const stream = child(s.page, "streamVolumeSlider");
+        let flick = stream.parent;
+        while (flick.contentY === undefined)
+            flick = flick.parent;
+        waitForRendering(s.page);
+        flick.contentY = flick.contentHeight - flick.height;
+        drag(stream, 0.2, 0.7);
+        verify(Audio.streams.get(0).volume > 0.6, "dragged to " + Audio.streams.get(0).volume);
+        Audio.streams.setProperty(0, "volume", 0.1);
+        compare(stream.value, 10);
+    }
+
     function test_nightLight() {
         const s = open("display");
         verify(!child(s.page, "nightLightWarmth").enabled);
@@ -344,6 +398,18 @@ TestCase {
         child(picker, "sound-Bell").clicked(null);
         compare(Settings.alarmSound, "/sounds/alarm_bell.wav");
         compare(Settings.ringtone, "/sounds/ring_classic.wav");
+    }
+
+    function test_timerSoundPicker() {
+        const s = open("sound");
+        compare(child(s.page, "timerSoundButton").value, "Hourglass");
+        child(s.page, "timerSoundButton").clicked(null);
+        const picker = pushed(s.app, s.page);
+        compare(picker.title, "Timer sound");
+        compare(child(picker, "soundList").count, 2);
+        child(picker, "sound-Finish").clicked(null);
+        compare(Settings.timerSound, "/sounds/timer_finish.ogg");
+        compare(Settings.alarmSound, "/sounds/alarm_dawn.wav");
     }
 
     function test_notifications() {
