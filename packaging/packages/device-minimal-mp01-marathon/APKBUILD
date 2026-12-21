@@ -5,7 +5,7 @@
 # layout are separate.
 pkgname=device-minimal-mp01-marathon
 pkgver=1.0.0
-pkgrel=18
+pkgrel=19
 pkgdesc="Minimal Phone MP01 Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -61,6 +61,7 @@ package() {
     done
 }
 sha512sums="
+3c5c884086c849241f1f1a33728bf82dca086a6853ea6b678318785b9b0c4f96cbe67bf546faff8145f4313cb301d96bc457fbe9a48a86b4937a400b632aed6f  device-profile.conf
 803cab074d94528e2ccab6266ea9b9df66246e166878c5273e9192a49bff79674661afd8ca4857036d5ea55a8a18ff43841b71bc7dd12c16db2ad48562aefd4a  mp01-shell-session
 506c8a4ea8cccb9c73279f6ccaa54896afb9400ab9fb4d7e1fc2be52f0abcd18641fc2cc51de64e25de6c21bc1e909f7a22e3b9e8b35f668fde853df942d83a0  greetd-mp01.toml
 a61995c47c5ca8457ab7fbfb7ca3e000a6f2f72575ba4497f02518b94e67d5b0d58c49cc79e90e7ef20a85f7521bcb66fd5f9a08dbee5fe181d25fdc20c58ec1  50-mp01-session.conf
