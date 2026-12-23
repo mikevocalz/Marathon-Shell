@@ -512,19 +512,7 @@ impl Display {
         ) {
             let (tx, rx) = async_channel::bounded(64);
             io::spawn(backlight(dir.clone(), followers.clone(), rx));
-            let warm = crate::device::VALUES.frontlight_warm().and_then(|dir| {
-                let warm_max = read(dir.join("max_brightness")).filter(|m: &i32| *m > 0)?;
-                let lit = read(dir.join("brightness")).unwrap_or(0);
-                let (tx, rx) = async_channel::bounded(16);
-                io::spawn(warm_light(dir, rx));
-                Some((
-                    WarmLight {
-                        max: warm_max,
-                        actor: tx,
-                    },
-                    lit,
-                ))
-            });
+            let warm = find_warm_light();
             let warm_lit = warm
                 .as_ref()
                 .map_or(0.0, |(w, lit)| f64::from(*lit) / f64::from(w.max));
@@ -1247,8 +1235,8 @@ fn find_backlight(root: &Path, primary: Option<&str>) -> Option<Backlight> {
         .map(|e| e.file_name())
         .collect();
     names.sort();
-    let named = primary.and_then(|p| names.iter().find(|n| *n == p));
-    let name = named
+    let wanted = primary.and_then(|p| names.iter().find(|n| *n == p));
+    let name = wanted
         .or_else(|| {
             ["apple-panel-bl", "intel_backlight"]
                 .iter()
@@ -1258,7 +1246,7 @@ fn find_backlight(root: &Path, primary: Option<&str>) -> Option<Backlight> {
     let dir = root.join(name);
     let max = read(dir.join("max_brightness")).filter(|m| *m > 0)?;
     let level = read(dir.join("brightness"));
-    let followers = if named.is_some() {
+    let followers = if wanted.is_some() {
         names
             .iter()
             .filter(|n| *n != name)
@@ -1273,6 +1261,16 @@ fn find_backlight(root: &Path, primary: Option<&str>) -> Option<Backlight> {
         level,
         followers,
     })
+}
+
+/// The front light's warm LEDs, when the profile names them, and their level.
+fn find_warm_light() -> Option<(WarmLight, i32)> {
+    let dir = crate::device::VALUES.frontlight_warm()?;
+    let max = read(dir.join("max_brightness")).filter(|m: &i32| *m > 0)?;
+    let lit = read(dir.join("brightness")).unwrap_or(0);
+    let (actor, rx) = async_channel::bounded(16);
+    io::spawn(warm_light(dir, rx));
+    Some((WarmLight { max, actor }, lit))
 }
 
 /// Writes `value` to `file` of each of `dirs`. A screen that is off refuses it
@@ -2155,6 +2153,7 @@ async fn measure(path: PathBuf) -> Option<i32> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{
         boot_duty, collapse, find_backlight, front_light, kelvin, needs_power_down, read,
