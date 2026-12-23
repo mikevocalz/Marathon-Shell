@@ -1,0 +1,38 @@
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 12:00:00 +0000
+Subject: [PATCH] power: reset: msm: restart the Surface Duo through PS_HOLD
+
+Linux Duo Bench reports that `reboot` hangs the Duo: PSCI's restart
+handler (priority 129) runs before this driver's (128), and a SYSTEM_RESET
+call that does not come back leaves nothing after it. Dropping PS_HOLD,
+which stock Android does and this driver writes, resets the phone; that
+port does it by hand, through /dev/mem. Put this handler first on that
+board only.
+
+Power-off stays with PSCI.
+---
+ drivers/power/reset/msm-poweroff.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+--- a/drivers/power/reset/msm-poweroff.c
++++ b/drivers/power/reset/msm-poweroff.c
+@@ -25,12 +25,18 @@
+ 
+ static int msm_restart_probe(struct platform_device *pdev)
+ {
++	int restart_prio = 128;
++
+ 	msm_ps_hold = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(msm_ps_hold))
+ 		return PTR_ERR(msm_ps_hold);
+ 
++	/* The Surface Duo's PSCI SYSTEM_RESET can hang: go before it. */
++	if (of_machine_is_compatible("microsoft,surface-duo"))
++		restart_prio = 130;
++
+ 	devm_register_sys_off_handler(&pdev->dev, SYS_OFF_MODE_RESTART,
+-				      128, do_msm_poweroff, NULL);
++				      restart_prio, do_msm_poweroff, NULL);
+ 
+ 	devm_register_sys_off_handler(&pdev->dev, SYS_OFF_MODE_POWER_OFF,
+ 				      SYS_OFF_PRIO_DEFAULT, do_msm_poweroff,

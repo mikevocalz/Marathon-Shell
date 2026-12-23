@@ -4,7 +4,8 @@
 # https://github.com/atzandrew/SurfaceDuoLinux at
 # 09587efdd13b7c6bba6903d7752e3d3b3040e121, unchanged and under the same
 # numbers; 0005, its boot logo, is left out. config-surface-duo.aarch64 is
-# that revision's kernel/duo1-738.config. README.md lists where each comes from.
+# that revision's kernel/duo1-738.config. 0030 is Marathon's: a restart that
+# does not go through PSCI. README.md lists where each comes from.
 # 0007 and 0026 go together: with 0007 alone the charger driver uses another
 # PMIC's register scales and overcharges the battery.
 pkgname=linux-surface-duo
@@ -65,6 +66,7 @@ source="https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
 	0027-power-supply-bq27xxx-report-the-BQ27742-cell-protect.patch
 	0028-power-supply-add-the-Surface-Duo-battery-pack-manage.patch
 	0029-misc-fastrpc-Allocate-message-buffer-from-remote-hea.patch
+	0030-power-reset-msm-restart-the-Surface-Duo-through-PS_H.patch
 "
 builddir="$srcdir/linux-$pkgver"
 
@@ -108,7 +110,7 @@ package() {
 sha512sums="
 0cd5712702e22cd123864b41c585f70f20ad02c3439b0a35fb29097b8b54e9426f8431ce254ffefcf6a67f0a82c4916267dac587fca595d0c5675017cd271f4d  linux-7.3.8.tar.xz
 29adb402d3789cc30d15902a856fd03b24460ddaf2cf01808bbcda05e6c98eb18d26fc901548760c8531f4ae7765c2d8c6f0914a0bade38cb3d2782338b2a3dc  config-surface-duo.aarch64
-a17e08c43fc34c8fb71b7b679dd9e8f703d7b566ce4cfc43ac0733e6c6b958298e6502789e26f8e1a8f084b0266d258e01c2e7daabafcbfa7909b1fadc84f26e  marathon.config
+cc8dd13ec862cea6d156c18f6183ad49eab8372ae86823b8d2722457a26ec7abf8c86a10dbd04b66e8c192c17cedf712226eef20a15f039109005c7f3e3cfbab  marathon.config
 146abbcbdf1d8004c92bf834da574dbe293fdac040165a4c59087d2a19b5a6546cdc720930d97340eadb305357353ea8354b68e65a38396b2d9a6ac4d70a9750  0001-drm-panel-add-Microsoft-Surface-Duo-panels.patch
 b965686cd1c4b4e77c962233176affc08c516c848492768e329fc5211e2bba5cbbb67342b72f7500c3182d2afe7a609c81b345fe483c848450e5dae4f0b82f5a  0002-drm-msm-dsi-apply-the-source-PLL-parents-again-at-po.patch
 979437e0710ad1dafb0766c54bbdbf87511b18df71cb752cabe4813c585b4ba27ac8aec2c90c081af2889a078457bf7828044b93281613a10ed80b12da1ce458  0003-drm-msm-dsi-let-a-panel-turn-off-command-mode-MDP-bu.patch
@@ -137,4 +139,5 @@ b77a22fb7ffa7ee5a36c160f4512dd8a89ff2cf72f47dca5b50a2fa5652d4d2a578dd2cca2965d19
 d17fa5d34c82c0df34fc881507d0f98799449a77c91fc5f70c3d5c1e727ae0ff7266a06779125a7338319833776292e596b45f333caf9c1b67103f999f72312d  0027-power-supply-bq27xxx-report-the-BQ27742-cell-protect.patch
 53b6c87df6b941d5bf7ece37f8594967f50335476a4ebb252e9edc70433090da9721418b5a1e4a37f339cf7d09c21ff3e735ae496781156ea3a0cc85998ca27a  0028-power-supply-add-the-Surface-Duo-battery-pack-manage.patch
 89b17fe76659837603f0dc56a5610b6b3647ece5264bca7d70a516cee9d8d63097b3af8f5d906cfb8db81b0b81d8549af6562357b7b64c0ca4f540af5d8ac0f8  0029-misc-fastrpc-Allocate-message-buffer-from-remote-hea.patch
+3fee78772519198fce368ca3293efcb340ddd8bf35ea83bcb3494e326cd9c1c7e01c5adb1a60fb241e55c9315e4c2e47e029437cc2c3b5e5211945fdccac9494  0030-power-reset-msm-restart-the-Surface-Duo-through-PS_H.patch
 "

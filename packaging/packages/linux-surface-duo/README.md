@@ -5,7 +5,8 @@ Linux 7.3.8 for the first Surface Duo. The patches and base config come from
 at `09587efdd13b7c6bba6903d7752e3d3b3040e121`, unchanged. Its author reports booting this set on a Duo with GCC.
 Marathon builds it with clang and `marathon.config`. Built on 2026-12-23 with
 clang 18 on x86_64: the image needs 50 MiB in memory, under the bootloader's
-limit of about 60 MiB. It has not been booted.
+limit of about 60 MiB. It boots in QEMU's `virt` machine with the RAM-boot image
+(`scripts/duo`). It has not been booted on a phone.
 
 | File | Role |
 | --- | --- |
@@ -48,6 +49,7 @@ anyone submits them upstream.
 | 0027 | power: supply: bq27xxx: report the BQ27742 cell protector in health | atzero | SurfaceDuoLinux | no |
 | 0028 | power: supply: add the Surface Duo battery pack manager | atzero | SurfaceDuoLinux | no |
 | 0029 | misc: fastrpc: Allocate message buffer from remote heap for sensors PD | Robin Snyders | upstream submission (Robin Snyders) | yes |
+| 0030 | power: reset: msm: restart the Surface Duo through PS_HOLD | Marathon | this package | no |
 
 ## Before charging a phone
 
