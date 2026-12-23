@@ -21,8 +21,6 @@ has run on a Duo under Marathon.
 4. **RAM boot needs slot A selected first.** Three projects report that
    `fastboot boot` is refused until `fastboot --set-active=a` runs in the same
    session. They report the selection is lost at the next reboot.
-5. **QNX has run on this silicon family.** QNX's SDP 7.1 Screen update lists the
-   SA8155P with Adreno 640. That is a supplier board package, not a Duo BSP.
 
 ## Patch sets checked against real kernel trees
 
@@ -71,7 +69,7 @@ The panel and touch drivers are absent from v7.3.8, so those must be carried.
 | [postmarketOS-style port](https://github.com/collaboratetech/PostMarketOS-Surface-DUO) | `206ebb77`, 2026-11-14 | GPL-3.0 | Vendor 4.14; Phosh on both screens. `kygol304` is the same commit |
 | [Droidian](https://github.com/agentsco-lab/surfaceduo-droidian) | page only; clone refused | Mixed | Android 11 vendor drivers. Broadest feature list, different architecture |
 | [Hingeboard](https://github.com/brysonwf/hingeboard) | `00f1aa94`, 2026-12-22 | GPL-2.0 | Keyboard-on-one-panel behaviour |
-| [Mu UEFI for Duo](https://github.com/WOA-Project/mu_andromeda_platforms) | search listing | BSD-2-Clause | UEFI. [MU-sm8150pkg](https://github.com/map220v/MU-sm8150pkg) is derived from its predecessor |
+| [Mu UEFI for Duo](https://github.com/WOA-Project/mu_andromeda_platforms) | README and Epsilon build scripts inspected 2026-12-23 | BSD-2-Clause (README claim; verify submodules/artifacts) | Exact-device Epsilon UEFI and BootShim reference; see [dedicated audit](../SURFACE_DUO_PROJECT_MU_UEFI.md) |
 | [UniXNU-epsilon](https://github.com/SE-Terry/UniXNU-epsilon) | `1697218b`, 2026-11-17 | none stated | Measured memory map, interrupt and timer facts for non-Linux kernels |
 | [U-Boot](https://github.com/u-boot/u-boot) | `904d52b`, 2026-12-21 | GPL-2.0 | Has SM8150 clock and pinctrl drivers and the Duo device tree. No one here has shown it booting a Duo |
 
@@ -112,20 +110,6 @@ done, not a reason to do it here.
 | `packaging/packages/linux-marathon` | Kernel package pattern. It pins an SDM845 6.14-rc5 tree, so the Duo needs its own package |
 | `scripts/flash/flash-minimal-mp01.sh` | Slot selection handling only. Do not reuse its writes |
 | Branch [`local/marathon-qnx`](https://github.com/mikevocalz/Marathon-Shell/tree/local/marathon-qnx/platforms/rabbit-r1/qnx) | QNX startup, framebuffer handoff, USB console and storage patterns. The drivers are MediaTek-specific |
-
-## QNX
-
-- QNX's [SDP 7.1 Screen update](https://www.qnx.com/developers/articles/rel_6934_0.html)
-  lists "Qualcomm Hanna (QC8155)", an SA8155P with Adreno 640. Linux's
-  `sa8155p.dtsi` includes `sm8150.dtsi`, so the two share a SoC description.
-- The [public BSP page](https://qnx.software/en/developers/get-started/board-support-packages)
-  has no Qualcomm board. Ask QNX or Qualcomm whether the SA8155P package can be
-  licensed, and whether an SDP 8.0 version exists.
-- [UniXNU-epsilon](https://github.com/SE-Terry/UniXNU-epsilon/blob/1697218b076d4c00d106d7f19caee82c4f265f2e/README.md)
-  measured what a startup program needs: DRAM banks, GICv3 at `0x17A00000` and
-  `0x17A60000`, virtual timer INTID 19 and a 19.2 MHz counter. It reports a UEFI
-  framebuffer at `0x80600000` for the left panel only.
-- It also found the Duo UEFI drops the bootloader's device-tree pointer.
 
 ## What is left to write
 
