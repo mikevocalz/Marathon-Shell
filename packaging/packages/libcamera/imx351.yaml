@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: CC0-1.0
+%YAML 1.1
+---
+# The first Surface Duo's camera, from SurfaceDuoLinux: the matrix was fitted
+# to a photo of a home printed 24 patch chart in room light. Average colour
+# error (a*b*) 19 without and 8 with it.
+version: 1
+algorithms:
+  - BlackLevel:
+  - Awb:
+  - Ccm:
+      ccms:
+        - ct: 5000
+          ccm: [  2.04, -0.96, -0.08,
+                 -0.24,  1.43, -0.19,
+                 -0.02, -0.88,  1.90 ]
+  - Adjust:
+  - Agc:
+...
