@@ -1,0 +1,30 @@
+From 53869259002984bb65e8fecbd08af617e9b0f4a7 Mon Sep 17 00:00:00 2001
+From: atzero <atzandrew@gmail.com>
+Date: Fri, 11 Dec 2026 17:24:16 -0800
+Subject: [PATCH 25/25] ASoC: codecs: wsa881x: unmute when the stream starts
+
+The amplifier was switched on in prepare, before the codec's SLIMbus
+stream runs. Opening the device without playing, as PipeWire does when it
+starts, gave loud crackling on the Surface Duo. Unmute on trigger instead,
+like wsa883x and wsa884x.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sound/soc/codecs/wsa881x.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/sound/soc/codecs/wsa881x.c b/sound/soc/codecs/wsa881x.c
+index 4f3e6bc29..438d5d7ad 100644
+--- a/sound/soc/codecs/wsa881x.c
++++ b/sound/soc/codecs/wsa881x.c
+@@ -1031,6 +1031,7 @@ static const struct snd_soc_dai_ops wsa881x_dai_ops = {
+ 	.hw_free = wsa881x_hw_free,
+ 	.mute_stream = wsa881x_digital_mute,
+ 	.set_stream = wsa881x_set_sdw_stream,
++	.mute_unmute_on_trigger = true,
+ };
+ 
+ static struct snd_soc_dai_driver wsa881x_dais[] = {
+-- 
+2.56.1
+

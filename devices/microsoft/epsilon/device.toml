@@ -39,6 +39,10 @@ bootloader = "none"
 method = "fastboot-ramboot"
 partition_table = "gpt"
 
+[kernel]
+package = "linux-surface-duo"
+version = "7.3.8"
+
 [display]
 panel = "Dual Microsoft Surface Duo OLED (two independent 1350x1800 panels)"
 interface = "dsi"
@@ -48,7 +52,7 @@ diagonal_in = 5.6
 depth_bits = 8
 
 [input]
-touch = "One SPI controller for both screens (045E:0C01; surface-duo-touch driver not yet packaged)"
+touch = "One SPI controller for both screens (045E:0C01; surface-duo-touch driver)"
 keyboard = "none"
 
 [hardware]

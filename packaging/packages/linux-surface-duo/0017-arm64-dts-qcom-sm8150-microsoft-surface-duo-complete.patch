@@ -1,0 +1,97 @@
+From 1ffbcdee8fe7571a6301960d6b42a0e97a2d07d6 Mon Sep 17 00:00:00 2001
+From: atzero <atzandrew@gmail.com>
+Date: Fri, 11 Dec 2026 15:51:56 -0800
+Subject: [PATCH 17/17] arm64: dts: qcom: sm8150-microsoft-surface-duo:
+ complete the I2C devices
+
+Add the SMB1381 charger and the calibration EEPROM of the camera module.
+
+Put the camera sensor in the TITAN_TOP power domain. Its clock cannot run
+without it, so powering up the sensor alone failed with
+"cam_cc_mclk1_clk status stuck at 'off'".
+
+Remove what is not there. SMB1355, SMB1390 and the MAX34417 power monitors
+do not answer on this phone, and Android's overlay for it disables them.
+i2c19 only had such monitors, is not enabled by Android either, and every
+transfer on it times out.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../sm8150-microsoft-surface-duo-imx351.dtsi  | 11 +++++++++++
+ .../dts/qcom/sm8150-microsoft-surface-duo.dts | 19 +++++--------------
+ 2 files changed, 16 insertions(+), 14 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo-imx351.dtsi b/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo-imx351.dtsi
+index 91705091f..102aa5a69 100644
+--- a/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo-imx351.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo-imx351.dtsi
+@@ -25,6 +25,8 @@ duo_imx351: camera@1a {
+ 		clocks = <&camcc CAM_CC_MCLK1_CLK>;
+ 		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
+ 		assigned-clock-rates = <19200000>;
++		/* MCLK1 only runs while this is on */
++		power-domains = <&camcc TITAN_TOP_GDSC>;
+ 		vio-supply = <&vreg_l1c_1p8>;
+ 		/* CAM_POWER_GPIO1 switches the module's vana 2.8 V + vdig 1.05 V + the AF vaf 2.8 V: modelled as one
+ 		 * regulator so the sensor and the lens can both power the module (2026-11-05; power-gpios = old form) */
+@@ -72,6 +74,15 @@ duo_cam_lens: lens@c {
+ 		reg = <0x0c>;
+ 		vdd-supply = <&duo_cam_module_pwr>;
+ 	};
++
++	/* Calibration data of the camera module (M24C64) */
++	eeprom@50 {
++		compatible = "atmel,24c64";
++		reg = <0x50>;
++		vcc-supply = <&vreg_l1c_1p8>;
++		pagesize = <32>;
++		read-only;
++	};
+ };
+ 
+ / {
+diff --git a/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo.dts b/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo.dts
+index f1d7b6dd1..608c98c63 100644
+--- a/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo.dts
++++ b/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo.dts
+@@ -399,16 +399,16 @@ da7280@4a {
+ 		>;
+ 	};
+ 
+-	/* SMB1381 @ 0x44 */
+-	/* MAX34417 @ 0x1c */
++	/* Second battery charger, next to the one in PM8150B */
++	charger@44 {
++		compatible = "qcom,smb1381";
++		reg = <0x44>;
++	};
+ };
+ 
+ &i2c4 {
+ 	status = "okay";
+ 	clock-frequency = <400000>;
+-
+-	/* SMB1355 @ 0x0c */
+-	/* SMB1390 @ 0x10 */
+ };
+ 
+ &i2c17 {
+@@ -421,15 +421,6 @@ bq27742@55 {
+ 	};
+ };
+ 
+-&i2c19 {
+-	status = "okay";
+-	clock-frequency = <400000>;
+-
+-	/* MAX34417 @ 0x12 */
+-	/* MAX34417 @ 0x1a */
+-	/* MAX34417 @ 0x1e */
+-};
+-
+ &pon {
+ 	mode-bootloader = <0x2>;
+ 	mode-recovery = <0x1>;
+-- 
+2.56.1
+

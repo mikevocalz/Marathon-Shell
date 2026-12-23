@@ -12,7 +12,7 @@
 
 ## Prior art
 
-[SURFACE_DUO_1_PRIOR_ART.md](research/SURFACE_DUO_1_PRIOR_ART.md) lists Linux and Android prior art, revisions, licenses and subsystem gaps. [SURFACE_DUO_PROJECT_MU_UEFI.md](research/SURFACE_DUO_PROJECT_MU_UEFI.md) audits the exact-device Project Mu / Andromeda UEFI work, BootShim, build scripts, hardware initialization, licensing and safe boot strategy. Check both before starting any driver, boot target or service.
+[SURFACE_DUO_1_PRIOR_ART.md](research/SURFACE_DUO_1_PRIOR_ART.md) lists Linux and Android prior art, revisions, licenses and subsystem gaps. [SURFACE_DUO_PROJECT_MU_UEFI.md](../research/SURFACE_DUO_PROJECT_MU_UEFI.md) audits the exact-device Project Mu / Andromeda UEFI work, BootShim, build scripts, hardware initialization, licensing and safe boot strategy. Check both before starting any driver, boot target or service.
 
 ## Existing Marathon work
 
@@ -24,7 +24,7 @@
 
 ## Required Marathon work
 
-1. **Kernel backend:** package Linux 7.3 longterm with the SurfaceDuoLinux 29-patch series as the base. Add call-audio and modem patches from Linux-duo one group at a time. Record base commit, patch order, hashes, authorship and SPDX/license for every imported patch.
+1. **Kernel backend:** `packaging/packages/linux-surface-duo` packages Linux 7.3.8 longterm with 28 of the 29 SurfaceDuoLinux patches (not its boot logo). Boot it from RAM on a phone next. Then add call-audio and modem patches from Linux-duo one group at a time. Record base commit, patch order, hashes, authorship and SPDX/license for every imported patch.
 2. **Board boot:** add an ABL `fastboot boot` RAM-boot image builder and validation. The manifest's `fastboot-ramboot` method is intentionally non-installing. No `fastboot flash`, vbmeta changes, persistent slot changes, GPT writes, bootloader relock or partition installer.
 3. **Physical displays:** implement and validate two DRM/KMS connectors/CRTCs, per-panel modes, independent backlight/power/DPMS, hotplug/resume and compositor output mapping. The device-tree and panel drivers are kernel work; Marathon must consume the resulting outputs.
 4. **Touch:** use the in-kernel `surface-duo-touch` driver, map each of its two input devices to the correct output, transform for rotation and folded postures, and test simultaneous touch.
@@ -45,7 +45,7 @@ Do not combine patches from different kernel bases without rebasing and testing.
 
 ## Boot-chain research — Project Mu / Andromeda UEFI
 
-[Project Mu Epsilon UEFI research](research/SURFACE_DUO_PROJECT_MU_UEFI.md) documents the exact-device UEFI implementation, its published hardware support, Epsilon build and BootShim scripts, boot-image wrapping, license/provenance checks and possible lessons for Linux bring-up.
+[Project Mu Epsilon UEFI research](../research/SURFACE_DUO_PROJECT_MU_UEFI.md) documents the exact-device UEFI implementation, its published hardware support, Epsilon build and BootShim scripts, boot-image wrapping, license/provenance checks and possible lessons for Linux bring-up.
 
 **Decision:** use Project Mu as a read-only hardware-initialization and boot-chain reference. It is not a ready-made Linux bootloader, Linux drivers, accelerated graphics stack or dual-output compositor. Keep stock-bootloader `fastboot boot` RAM boot as the default first bring-up path. Any optional UEFI experiment must be separately gated, disposable and recovery-tested; no persistent UEFI installation or flashing is part of this PR.
 

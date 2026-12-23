@@ -1,0 +1,989 @@
+From 859eb60ceaa9e56fdc89219e334873cf6a4eefb6 Mon Sep 17 00:00:00 2001
+From: atzero <atzandrew@gmail.com>
+Date: Mon, 21 Dec 2026 11:07:28 -0800
+Subject: [PATCH 28/28] power: supply: add the Surface Duo battery pack manager
+
+The Surface Duo has two packs with a BQ27742 gauge each. The small pack
+charges through a current limiter set by six PM8150L GPIOs, and two more
+GPIOs disconnect either pack. Nothing drove them, so the limiter stayed
+at the 42 mA the bootloader leaves and the small pack fell behind and ran
+flat.
+
+Port the balancing of Microsoft's charger code (ms-chg.c, GPL-2.0): pack
+selection, charge rate by state of charge, per-pack JEITA, the pack1
+current limit loop from the gauge currents, full-pack disconnect,
+auto-recharge, and the weak-supply and discharge rules that keep the
+limiter at its hardware default. It sets the charger's fast charge
+current, float voltage and enable. A gauge fault or a persistent
+imbalance stops charging and is logged instead of restarting the phone;
+shutdown and remove leave the limiter at its default with both packs
+connected. State in debugfs, dry_run module option for testing.
+
+Device tree: gauge labels, the pack manager node, and a default state on
+the PM8150L pins (limit code 0x23, both packs connected) so the pins are
+safe without the driver.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ...0-microsoft-surface-duo-battery-packs.dtsi |  56 ++
+ .../dts/qcom/sm8150-microsoft-surface-duo.dts |   7 +-
+ drivers/power/supply/Kconfig                  |  11 +
+ drivers/power/supply/Makefile                 |   1 +
+ .../power/supply/surface_duo_battery_packs.c  | 816 ++++++++++++++++++
+ 5 files changed, 889 insertions(+), 2 deletions(-)
+ create mode 100644 arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo-battery-packs.dtsi
+ create mode 100644 drivers/power/supply/surface_duo_battery_packs.c
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo-battery-packs.dtsi b/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo-battery-packs.dtsi
+new file mode 100644
+index 000000000..91421b02b
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo-battery-packs.dtsi
+@@ -0,0 +1,56 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * Surface Duo (1st gen) battery packs: the small pack (pack1) charges through a current limiter
++ * set by six PM8150L GPIOs (bits 0-5 = gpio11 BYPASS_SHDN_N, gpio10 RSHARE_CTRL, gpio1-4 VREF_CTRL1-4),
++ * gpio8 and gpio5 disconnect pack1 and pack2 (high = disconnected). Pins, roles and the limit codes
++ * are from Microsoft's stock device tree and charger code.
++ *
++ * Default state, applied when the pin controller registers: limit code 0x23 (no balancing, the
++ * hardware default) and both packs connected, so the pins are safe even without the pack manager.
++ */
++
++#include <dt-bindings/gpio/gpio.h>
++
++&pm8150l_gpios {
++	pinctrl-names = "default";
++	pinctrl-0 = <&duo_packs_default>;
++
++	duo_packs_default: duo-packs-default-state {
++		high-pins {
++			pins = "gpio4", "gpio10", "gpio11";
++			function = "normal";
++			power-source = <0>;
++			bias-pull-down;
++			output-high;
++		};
++
++		low-pins {
++			pins = "gpio1", "gpio2", "gpio3", "gpio5", "gpio8";
++			function = "normal";
++			power-source = <0>;
++			bias-pull-down;
++			output-low;
++		};
++	};
++};
++
++/ {
++	battery-packs {
++		compatible = "microsoft,surface-duo-battery-packs";
++
++		microsoft,pack1-gauge = <&fg_pack1>;
++		microsoft,pack2-gauge = <&fg_pack2>;
++		microsoft,charger = <&pm8150b_charger>;
++
++		/* code bits 0..5 */
++		current-limit-gpios = <&pm8150l_gpios 11 GPIO_ACTIVE_HIGH>,
++				      <&pm8150l_gpios 10 GPIO_ACTIVE_HIGH>,
++				      <&pm8150l_gpios 1 GPIO_ACTIVE_HIGH>,
++				      <&pm8150l_gpios 2 GPIO_ACTIVE_HIGH>,
++				      <&pm8150l_gpios 3 GPIO_ACTIVE_HIGH>,
++				      <&pm8150l_gpios 4 GPIO_ACTIVE_HIGH>;
++		/* pack1, pack2 */
++		pack-disconnect-gpios = <&pm8150l_gpios 8 GPIO_ACTIVE_HIGH>,
++					<&pm8150l_gpios 5 GPIO_ACTIVE_HIGH>;
++	};
++};
+diff --git a/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo.dts b/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo.dts
+index 608c98c63..6c8095acc 100644
+--- a/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo.dts
++++ b/arch/arm64/boot/dts/qcom/sm8150-microsoft-surface-duo.dts
+@@ -363,7 +363,8 @@ &i2c1 {
+ 	status = "okay";
+ 	clock-frequency = <400000>;
+ 
+-	bq27742@55 {
++	/* big pack (pack2 in Microsoft's charger code) */
++	fg_pack2: bq27742@55 {
+ 		compatible = "ti,bq27742";
+ 		reg = <0x55>;
+ 	};
+@@ -415,7 +416,8 @@ &i2c17 {
+ 	status = "okay";
+ 	clock-frequency = <400000>;
+ 
+-	bq27742@55 {
++	/* small pack (pack1), charged through the current limiter */
++	fg_pack1: bq27742@55 {
+ 		compatible = "ti,bq27742";
+ 		reg = <0x55>;
+ 	};
+@@ -553,6 +555,7 @@ &wifi {
+ #include "sm8150-microsoft-surface-duo-display.dtsi"
+ #include "sm8150-microsoft-surface-duo-workbench.dtsi"
+ #include "sm8150-microsoft-surface-duo-charger.dtsi"
++#include "sm8150-microsoft-surface-duo-battery-packs.dtsi"
+ #include "sm8150-microsoft-surface-duo-gpu.dtsi"
+ #include "sm8150-microsoft-surface-duo-mic.dtsi"
+ #include "sm8150-microsoft-surface-duo-camera.dtsi"
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index e4a8efc9a..5ee2edcc9 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -1172,6 +1172,17 @@ config BATTERY_CHARGER_SURFACE_RT
+ 	  This driver can also be built as a module. If so, the module
+ 	  will be called surface-rt-ec.
+ 
++config BATTERY_SURFACE_DUO_PACKS
++	tristate "Microsoft Surface Duo battery pack manager"
++	depends on OF && GPIOLIB
++	depends on ARCH_QCOM || COMPILE_TEST
++	help
++	  Say Y here to balance the two battery packs of the first Microsoft
++	  Surface Duo: it sets the small pack's charge current limit and the
++	  pack disconnect lines from the two BQ27742 gauges, applies JEITA
++	  temperature limits per pack and sets the charger's current, float
++	  voltage and enable.
++
+ config CHARGER_QCOM_SMB2
+ 	tristate "Qualcomm PMI8998 PMIC charger driver"
+ 	depends on MFD_SPMI_PMIC
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index 975b829e0..261756adf 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -132,6 +132,7 @@ obj-$(CONFIG_CHARGER_SURFACE)	+= surface_charger.o
+ obj-$(CONFIG_BATTERY_CHARGER_SURFACE_RT) += surface-rt-ec.o
+ obj-$(CONFIG_BATTERY_UG3105)	+= ug3105_battery.o
+ obj-$(CONFIG_CHARGER_QCOM_SMB2)	+= qcom_smbx.o
++obj-$(CONFIG_BATTERY_SURFACE_DUO_PACKS)	+= surface_duo_battery_packs.o
+ obj-$(CONFIG_CHARGER_SMB1381)	+= smb1381.o
+ obj-$(CONFIG_FUEL_GAUGE_MM8013)	+= mm8013.o
+ obj-$(CONFIG_MACSMC_POWER)	+= macsmc-power.o
+diff --git a/drivers/power/supply/surface_duo_battery_packs.c b/drivers/power/supply/surface_duo_battery_packs.c
+new file mode 100644
+index 000000000..e4c001a56
+--- /dev/null
++++ b/drivers/power/supply/surface_duo_battery_packs.c
+@@ -0,0 +1,816 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Surface Duo (1st gen) battery pack manager
++ *
++ * The Surface Duo has two Li-ion packs, one in each half, each with its own
++ * BQ27742 gauge. They share the PM8150B charger. The small pack ("pack1")
++ * charges through a current limiter set by six PM8150L GPIOs, and two more
++ * GPIOs can disconnect either pack. This driver keeps the packs balanced the
++ * way the Android kernel's "MSE" charger code does: it picks which pack may
++ * charge, sets pack1's current limit from the gauge currents, applies JEITA
++ * limits per pack, disconnects a full pack while the other still charges, and
++ * sets the charger's fast charge current, float voltage and enable.
++ *
++ * The algorithm and its constants follow Microsoft's ms-chg.c (GPL-2.0, Surface
++ * Duo kernel release 2022.902.48) and the stock device tree. Differences: a
++ * pack fault or a persistent imbalance stops charging and is logged instead of
++ * restarting the phone, and both packs are reconnected at shutdown.
++ */
++
++#include <linux/debugfs.h>
++#include <linux/gpio/consumer.h>
++#include <linux/kernel.h>
++#include <linux/minmax.h>
++#include <linux/module.h>
++#include <linux/mod_devicetable.h>
++#include <linux/platform_device.h>
++#include <linux/pm.h>
++#include <linux/power_supply.h>
++#include <linux/property.h>
++#include <linux/seq_file.h>
++#include <linux/workqueue.h>
++
++#define NUM_PACKS		2
++#define NUM_CL_GPIOS		6
++#define PACK1			0	/* small pack, current-limited path */
++#define PACK2			1	/* big pack */
++
++/* Stock DT and ms-chg.h values */
++#define FV_MAX_UV		4400000	/* qcom,fv-max-uv */
++#define FV_HARD_HOT_UV		4200000	/* ms,floatvoltageHHL */
++#define VDELTA_MV		100
++#define SOC_DELTA		10
++#define SOC_DELTA_MAX		10
++#define SOC_DELTA_HYS		5
++#define STEEP_CURVE_SOC		10
++#define AUTO_RECHARGE_SOC	95
++#define EOC_RATE		2
++#define EOC_BOTH_RATE		15
++#define MIN_ALLOWED_ERROR_MA	100
++#define CL_MAX_MA		911
++#define WEAK_PSU_LIMIT		4500000	/* VBUS mV x ICL mA */
++#define VBUS_MV			5000	/* no higher USB PD voltage is negotiated */
++#define OVP_RETRIES		5
++#define FAULT_RETRIES		3
++#define PSU_HEARTBEAT_MS	1000
++#define BATT_HEARTBEAT_MS	30000
++
++static const int pack_fcc_ma[NUM_PACKS] = { 803, 2900 };
++static const int pack_cd_allowed_soc[NUM_PACKS] = { 98, 96 };
++static const int soc_checkpoint[3] = { 50, 80, 100 };
++static const int cp_rate[3] = { 100, 70, 50 };
++
++/* JEITA limits in deci-degC, both packs */
++#define T_EXTREME_COLD		0
++#define T_HARD_COLD		150
++#define T_SOFT_COLD		250
++#define T_SOFT_HOT		350
++#define T_HARD_HOT		450
++#define T_EXTREME_HOT		600
++#define T_HYST			10
++#define RATE_HARD_COLD		20
++static const int rate_soft_cold[3] = { 70, 50, 30 };
++#define RATE_SOFT_HOT_CP1	70
++#define RATE_HARD_HOT		25
++
++/* Pack1 current limit codes (ms-chg.c CLCfgTable): limit in mA -> GPIO code */
++static const struct {
++	int ma;
++	u8 code;
++} cl_table[] = {
++	{ 0, 0x23 },	/* no charge balancing: hardware default, enough for back charging */
++	{ 42, 0x03 }, { 80, 0x07 }, { 99, 0x0b }, { 113, 0x13 }, { 128, 0x0f },
++	{ 142, 0x17 }, { 157, 0x1b }, { 158, 0x01 }, { 171, 0x27 }, { 182, 0x1f },
++	{ 197, 0x33 }, { 207, 0x2f }, { 216, 0x37 }, { 228, 0x3b }, { 247, 0x3f },
++	{ 297, 0x05 }, { 361, 0x09 }, { 421, 0x11 }, { 476, 0x0d }, { 532, 0x15 },
++	{ 580, 0x19 }, { 633, 0x25 }, { 677, 0x1d }, { 722, 0x31 }, { 763, 0x2d },
++	{ 803, 0x35 }, { 843, 0x39 }, { CL_MAX_MA, 0x3d },
++};
++#define CL_CODE_NONE		0x23
++
++enum pack_state { ST_DISCHARGE, ST_CP1, ST_CP2, ST_CP3, ST_EOC, ST_BALANCING };
++enum charging_pack { CHG_NONE, CHG_PACK1, CHG_PACK2, CHG_BOTH };
++enum jeita_zone {
++	ZONE_INVALID, ZONE_EXTREME_COLD, ZONE_HARD_COLD, ZONE_SOFT_COLD,
++	ZONE_STANDARD, ZONE_SOFT_HOT, ZONE_HARD_HOT, ZONE_EXTREME_HOT,
++};
++
++struct duo_pack {
++	/* gauge readings */
++	int soc;		/* % */
++	int mv;
++	int ibatt_ma;		/* negative while charging, as in ms-chg.c */
++	int temp;		/* deci-degC */
++	int charge_full_uah;
++	bool cfet_on;		/* gauge not reporting full */
++	int health;
++
++	/* runtime state */
++	bool charging_enabled;
++	enum pack_state state;
++	int rate;		/* % of pack_fcc_ma */
++	int fv_uv;
++	int rcc_ma;		/* runtime charge current */
++	enum jeita_zone zone;
++	int prev_temp;
++	enum jeita_zone prev_zone;
++	bool in_hyst;
++	int ovp_count;
++	bool ovp;
++	bool fault;
++	bool disconnected;
++};
++
++struct duo_packs {
++	struct device *dev;
++	struct power_supply *gauge[NUM_PACKS];
++	struct power_supply *charger;
++	struct gpio_descs *cl_gpios;
++	struct gpio_descs *disc_gpios;
++	struct delayed_work work;
++	struct notifier_block nb;
++	struct dentry *debugfs;
++	struct mutex lock;
++
++	struct duo_pack pack[NUM_PACKS];
++	bool plugged;
++	bool weak_psu;
++	int icl_ma;
++	enum charging_pack charging_pack;
++	enum charging_pack prev_charging_pack;
++	bool cached_discharging;
++	bool cd_engaged;
++	bool autorecharge;
++	int combined_soc;
++	int imbalance_count;
++	int fault_count;
++	bool stopped;		/* charging stopped for a fault or an imbalance */
++	int cl_code;		/* -1 = not set by us yet */
++	int fcc_ma;
++	int fv_uv;
++	bool charge_enabled;
++};
++
++static bool dry_run;
++module_param(dry_run, bool, 0444);
++MODULE_PARM_DESC(dry_run, "Compute and log decisions but do not drive the GPIOs or the charger (boot option)");
++
++static int psy_get(struct power_supply *psy, enum power_supply_property psp, int *val)
++{
++	union power_supply_propval v;
++	int rc = power_supply_get_property(psy, psp, &v);
++
++	if (!rc)
++		*val = v.intval;
++	return rc;
++}
++
++static int psy_set(struct power_supply *psy, enum power_supply_property psp, int val)
++{
++	union power_supply_propval v = { .intval = val };
++
++	return power_supply_set_property(psy, psp, &v);
++}
++
++static void duo_set_cl_code(struct duo_packs *dp, u8 code)
++{
++	DECLARE_BITMAP(values, NUM_CL_GPIOS);
++	int rc;
++
++	if (dp->cl_code == code)
++		return;
++
++	values[0] = code;
++	if (!dry_run) {
++		rc = gpiod_set_array_value_cansleep(dp->cl_gpios->ndescs, dp->cl_gpios->desc,
++						    dp->cl_gpios->info, values);
++		if (rc) {
++			dev_err(dp->dev, "pack1 current limit 0x%02x not set: %d\n", code, rc);
++			return;
++		}
++	}
++	dev_dbg(dp->dev, "pack1 current limit code 0x%02x -> 0x%02x\n", dp->cl_code, code);
++	dp->cl_code = code;
++}
++
++/* ms-chg.c MSEHwConfigureCLR: the first table entry at or above the request */
++static void duo_set_cl(struct duo_packs *dp, int ma)
++{
++	int i;
++
++	ma = min(ma, CL_MAX_MA);
++	for (i = 0; i < ARRAY_SIZE(cl_table); i++)
++		if (ma <= cl_table[i].ma)
++			break;
++	duo_set_cl_code(dp, cl_table[min_t(int, i, ARRAY_SIZE(cl_table) - 1)].code);
++}
++
++/* GPIO high = pack disconnected */
++static void duo_set_disconnect(struct duo_packs *dp, bool p1, bool p2)
++{
++	DECLARE_BITMAP(values, NUM_PACKS);
++	int rc;
++
++	if (dp->pack[PACK1].disconnected == p1 && dp->pack[PACK2].disconnected == p2)
++		return;
++
++	values[0] = (p1 ? BIT(0) : 0) | (p2 ? BIT(1) : 0);
++	if (!dry_run) {
++		rc = gpiod_set_array_value_cansleep(dp->disc_gpios->ndescs, dp->disc_gpios->desc,
++						    dp->disc_gpios->info, values);
++		if (rc) {
++			dev_err(dp->dev, "pack disconnect lines not set: %d\n", rc);
++			return;
++		}
++	}
++	dev_info(dp->dev, "pack1 %s, pack2 %s\n", p1 ? "disconnected" : "connected",
++		 p2 ? "disconnected" : "connected");
++	dp->pack[PACK1].disconnected = p1;
++	dp->pack[PACK2].disconnected = p2;
++}
++
++static void duo_set_charger(struct duo_packs *dp, bool enable, int fcc_ma, int fv_uv)
++{
++	int rc;
++
++	if (dry_run)
++		goto out;
++
++	if (fv_uv > 0 && fv_uv != dp->fv_uv) {
++		rc = psy_set(dp->charger, POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE, fv_uv);
++		if (rc)
++			dev_err(dp->dev, "float voltage %d uV not set: %d\n", fv_uv, rc);
++	}
++	if (fcc_ma != dp->fcc_ma) {
++		rc = psy_set(dp->charger, POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT, fcc_ma * 1000);
++		if (rc)
++			dev_err(dp->dev, "charge current %d mA not set: %d\n", fcc_ma, rc);
++	}
++	if (enable != dp->charge_enabled) {
++		rc = psy_set(dp->charger, POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
++			     enable ? POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO :
++				      POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE);
++		if (rc)
++			dev_err(dp->dev, "charging %s failed: %d\n", enable ? "enable" : "disable", rc);
++		else
++			dev_info(dp->dev, "charging %s\n", enable ? "enabled" : "disabled");
++	}
++out:
++	if (fv_uv > 0)
++		dp->fv_uv = fv_uv;
++	dp->fcc_ma = fcc_ma;
++	dp->charge_enabled = enable;
++}
++
++static int duo_read_packs(struct duo_packs *dp)
++{
++	u64 rm = 0, full = 0;
++	int i, rc, status, ua, uv;
++
++	for (i = 0; i < NUM_PACKS; i++) {
++		struct duo_pack *p = &dp->pack[i];
++		struct power_supply *g = dp->gauge[i];
++
++		rc = psy_get(g, POWER_SUPPLY_PROP_CAPACITY, &p->soc);
++		rc = rc ?: psy_get(g, POWER_SUPPLY_PROP_VOLTAGE_NOW, &uv);
++		rc = rc ?: psy_get(g, POWER_SUPPLY_PROP_CURRENT_NOW, &ua);
++		rc = rc ?: psy_get(g, POWER_SUPPLY_PROP_TEMP, &p->temp);
++		rc = rc ?: psy_get(g, POWER_SUPPLY_PROP_STATUS, &status);
++		if (rc)
++			return rc;
++		if (psy_get(g, POWER_SUPPLY_PROP_HEALTH, &p->health))
++			p->health = POWER_SUPPLY_HEALTH_UNKNOWN;
++		if (psy_get(g, POWER_SUPPLY_PROP_CHARGE_FULL, &p->charge_full_uah))
++			p->charge_full_uah = pack_fcc_ma[i] * 1000;
++
++		p->mv = uv / 1000;
++		p->ibatt_ma = -ua / 1000;	/* bq27xxx: positive while charging */
++		p->cfet_on = status != POWER_SUPPLY_STATUS_FULL;
++		rm += (u64)p->soc * p->charge_full_uah;
++		full += p->charge_full_uah;
++	}
++	dp->combined_soc = full ? DIV_ROUND_CLOSEST_ULL(rm, full) : 0;
++	return 0;
++}
++
++/* ms-chg.c MSEHwUpdateRunTimeState */
++static void duo_update_runtime_state(struct duo_packs *dp, bool not_balanced)
++{
++	struct duo_pack *p1 = &dp->pack[PACK1], *p2 = &dp->pack[PACK2];
++	int i;
++
++	for (i = 0; i < NUM_PACKS; i++) {
++		struct duo_pack *p = &dp->pack[i];
++
++		if (dp->charging_pack == CHG_NONE) {
++			p->charging_enabled = false;
++			p->state = ST_DISCHARGE;
++			p->rate = 0;
++			p->rcc_ma = 0;
++			p->zone = ZONE_STANDARD;
++		} else if (p->soc < soc_checkpoint[0]) {
++			p->charging_enabled = true;
++			p->state = ST_CP1;
++			p->rate = cp_rate[0];
++		} else if (p->soc < soc_checkpoint[1]) {
++			p->charging_enabled = true;
++			p->state = ST_CP2;
++			p->rate = cp_rate[1];
++		} else if (p->soc < soc_checkpoint[2]) {
++			p->charging_enabled = true;
++			p->state = ST_CP3;
++			p->rate = cp_rate[2];
++		} else {
++			p->charging_enabled = true;
++			p->state = ST_EOC;
++			p->rate = EOC_RATE;
++			p->rcc_ma = 0;
++		}
++	}
++
++	if (p1->state == ST_EOC && p2->state == ST_EOC) {
++		p1->rate = EOC_BOTH_RATE;
++		p2->rate = EOC_BOTH_RATE;
++	}
++
++	if (not_balanced && dp->charging_pack != CHG_NONE) {
++		if (dp->charging_pack == CHG_PACK1) {
++			if (p1->state == ST_CP1)
++				p1->rate = cp_rate[1];
++			p1->state = ST_BALANCING;
++			p2->state = ST_BALANCING;
++		} else if (dp->charging_pack == CHG_PACK2) {
++			p2->state = ST_BALANCING;
++			if (p1->charging_enabled) {
++				p1->charging_enabled = false;
++				p1->state = ST_BALANCING;
++				p1->rate = 0;
++			}
++		} else {
++			dp->charging_pack = CHG_BOTH;
++		}
++	}
++}
++
++/* ms-chg.c MSEHwApplyJeitaCorrections; returns the float voltage */
++static int duo_apply_jeita(struct duo_packs *dp)
++{
++	struct duo_pack *p1 = &dp->pack[PACK1], *p2 = &dp->pack[PACK2];
++	int fv = FV_MAX_UV;
++	int i;
++
++	for (i = 0; i < NUM_PACKS; i++) {
++		struct duo_pack *p = &dp->pack[i];
++		int hyst;
++
++		if (!p->charging_enabled) {
++			p->prev_temp = 0;
++			p->prev_zone = ZONE_INVALID;
++			continue;
++		}
++
++		if (p->temp >= p->prev_temp) {
++			hyst = p->in_hyst ? T_HYST : 0;
++		} else {
++			p->in_hyst = true;
++			hyst = T_HYST;
++		}
++
++		if (p->temp < T_EXTREME_COLD - hyst) {
++			p->rate = 0;
++			p->fv_uv = 0;
++			p->zone = ZONE_EXTREME_COLD;
++		} else if (p->temp < T_HARD_COLD - hyst) {
++			p->rate = RATE_HARD_COLD;
++			p->fv_uv = FV_MAX_UV;
++			p->zone = ZONE_HARD_COLD;
++		} else if (p->temp < T_SOFT_COLD - hyst) {
++			if (p->state >= ST_CP1 && p->state <= ST_CP3)
++				p->rate = rate_soft_cold[p->state - ST_CP1];
++			p->fv_uv = FV_MAX_UV;
++			p->zone = ZONE_SOFT_COLD;
++		} else if (p->temp < T_SOFT_HOT - hyst) {
++			p->fv_uv = FV_MAX_UV;
++			p->zone = ZONE_STANDARD;
++		} else if (p->temp < T_HARD_HOT - hyst) {
++			if (p->state == ST_CP1)
++				p->rate = RATE_SOFT_HOT_CP1;
++			p->fv_uv = FV_MAX_UV;
++			p->zone = ZONE_SOFT_HOT;
++		} else if (p->temp <= T_EXTREME_HOT - hyst) {
++			p->rate = RATE_HARD_HOT;
++			p->fv_uv = FV_HARD_HOT_UV;
++			p->zone = ZONE_HARD_HOT;
++		} else {
++			p->rate = 0;
++			p->fv_uv = 0;
++			p->zone = ZONE_EXTREME_HOT;
++		}
++
++		if (p->zone > p->prev_zone || (hyst && p->zone < p->prev_zone))
++			p->in_hyst = false;
++
++		p->prev_temp = p->temp;
++		p->prev_zone = p->zone;
++		fv = min(fv, p->fv_uv);
++	}
++
++	if (p2->state != ST_EOC && p1->rate > p2->rate)
++		p1->rate = p2->rate;
++
++	return fv;
++}
++
++/* ms-chg.c MSEHwGetFaultStatus, from the gauge health */
++static void duo_check_faults(struct duo_packs *dp)
++{
++	int i;
++
++	for (i = 0; i < NUM_PACKS; i++) {
++		struct duo_pack *p = &dp->pack[i];
++
++		p->fault = p->health == POWER_SUPPLY_HEALTH_UNSPEC_FAILURE;
++		if (p->health == POWER_SUPPLY_HEALTH_OVERVOLTAGE) {
++			if (++p->ovp_count >= OVP_RETRIES)
++				p->ovp = true;
++		} else {
++			p->ovp = false;
++			p->ovp_count = 0;
++		}
++	}
++}
++
++/* ms-chg.c MSEHwConfigureCharging; returns the battery charge current in mA */
++static int duo_configure_charging(struct duo_packs *dp, bool discharging, int *fv)
++{
++	struct duo_pack *p1 = &dp->pack[PACK1], *p2 = &dp->pack[PACK2];
++	int soc1 = p1->soc, soc2 = p2->soc;
++	int v1 = p1->mv, v2 = p2->mv;
++	bool not_balanced = false, imbalance_error = false;
++	int fcc;
++
++	if ((soc1 > soc2 && soc1 - soc2 > SOC_DELTA) ||
++	    (soc2 <= soc1 + SOC_DELTA_HYS && p1->state == ST_BALANCING &&
++	     dp->cached_discharging == discharging) ||
++	    (abs(v1 - v2) > VDELTA_MV && (soc1 < STEEP_CURVE_SOC || soc2 < STEEP_CURVE_SOC) &&
++	     discharging))
++		not_balanced = true;
++
++	if (discharging && !not_balanced) {
++		dp->charging_pack = CHG_NONE;
++	} else if (not_balanced) {
++		dp->charging_pack = discharging ? CHG_NONE :
++				    (soc1 < soc2 ? CHG_PACK1 : CHG_PACK2);
++
++		if (soc1 > STEEP_CURVE_SOC && soc2 > STEEP_CURVE_SOC &&
++		    soc1 > soc2 + SOC_DELTA_MAX && v1 > v2 && v1 - v2 > VDELTA_MV)
++			imbalance_error = true;
++		else if ((soc1 < STEEP_CURVE_SOC || soc2 < STEEP_CURVE_SOC) &&
++			 v1 > v2 && v1 - v2 > VDELTA_MV)
++			imbalance_error = true;
++	} else {
++		dp->charging_pack = CHG_BOTH;
++	}
++
++	duo_update_runtime_state(dp, not_balanced);
++	*fv = duo_apply_jeita(dp);
++	dp->cached_discharging = discharging;
++
++	duo_check_faults(dp);
++
++	/* Stock restarts the phone after three of these in a row; stop charging instead */
++	dp->fault_count = (p1->fault || p2->fault) ? dp->fault_count + 1 : 0;
++	dp->imbalance_count = imbalance_error ? dp->imbalance_count + 1 : 0;
++	if (dp->fault_count == FAULT_RETRIES)
++		dev_err(dp->dev, "gauge fault on pack1 %d pack2 %d: charging stopped\n",
++			p1->fault, p2->fault);
++	if (dp->imbalance_count == FAULT_RETRIES)
++		dev_err(dp->dev, "packs imbalanced beyond range (pack1 %d%% %d mV, pack2 %d%% %d mV): charging stopped\n",
++			soc1, v1, soc2, v2);
++	dp->stopped = dp->fault_count >= FAULT_RETRIES || dp->imbalance_count >= FAULT_RETRIES;
++
++	/* Cell disconnect */
++	if (p1->ovp) {
++		duo_set_disconnect(dp, false, true);
++	} else if (p1->cfet_on != p2->cfet_on) {
++		if (p1->cfet_on && p1->ibatt_ma >= 0 && soc1 >= pack_cd_allowed_soc[PACK1]) {
++			duo_set_disconnect(dp, true, false);
++			dp->cd_engaged = true;
++		} else if (p2->cfet_on && p2->ibatt_ma >= 0 && soc2 >= pack_cd_allowed_soc[PACK2]) {
++			duo_set_disconnect(dp, false, true);
++			dp->cd_engaged = true;
++		} else if (dp->cd_engaged) {
++			duo_set_disconnect(dp, false, false);
++			dp->cd_engaged = false;
++		}
++	} else {
++		duo_set_disconnect(dp, false, false);
++		dp->cd_engaged = false;
++	}
++
++	/* Auto-recharge */
++	if (((!p1->cfet_on && !p2->cfet_on) ||
++	     (!p1->cfet_on && soc2 >= AUTO_RECHARGE_SOC && p2->ibatt_ma >= 0) ||
++	     (!p2->cfet_on && soc1 >= AUTO_RECHARGE_SOC && p1->ibatt_ma >= 0)) &&
++	    !dp->autorecharge) {
++		dp->autorecharge = true;
++	} else if (p1->cfet_on && p2->cfet_on && dp->combined_soc <= AUTO_RECHARGE_SOC &&
++		   dp->autorecharge) {
++		dp->autorecharge = false;
++	}
++
++	if (dp->charging_pack == CHG_NONE ||
++	    (dp->autorecharge && p1->cfet_on && p2->cfet_on))
++		fcc = 0;
++	else if (dp->charging_pack == CHG_PACK1)
++		fcc = pack_fcc_ma[PACK1] * p1->rate / 100;
++	else if (dp->charging_pack == CHG_PACK2)
++		fcc = pack_fcc_ma[PACK2] * p2->rate / 100;
++	else
++		fcc = pack_fcc_ma[PACK1] * p1->rate / 100 + pack_fcc_ma[PACK2] * p2->rate / 100;
++
++	if (dp->weak_psu || discharging)
++		duo_set_cl(dp, 0);
++
++	return fcc;
++}
++
++/* ms-chg.c MSEHwBalanceChargeCurrent */
++static int duo_balance_charge_current(struct duo_packs *dp, int fcc)
++{
++	int expected[NUM_PACKS] = { 0 }, corr[NUM_PACKS] = { 0 };
++	int total = 0, mse_fcc, i;
++
++	if (dp->weak_psu || dp->autorecharge)
++		return fcc;
++
++	mse_fcc = (dp->pack[PACK1].rate * pack_fcc_ma[PACK1] +
++		   dp->pack[PACK2].rate * pack_fcc_ma[PACK2] + 50) / 100;
++
++	for (i = 0; i < NUM_PACKS; i++) {
++		struct duo_pack *p = &dp->pack[i];
++
++		if (p->charging_enabled) {
++			expected[i] = p->rate * pack_fcc_ma[i] / 100;
++			if (p->ibatt_ma < 0 &&
++			    (p->ibatt_ma + expected[i] < 0 ||
++			     p->ibatt_ma + expected[i] > MIN_ALLOWED_ERROR_MA))
++				corr[i] = p->ibatt_ma + expected[i];
++		}
++
++		if (dp->prev_charging_pack != dp->charging_pack) {
++			corr[i] = 0;
++			p->rcc_ma = expected[i];
++		} else if (p->rcc_ma < abs(corr[i])) {
++			corr[i] = 0;
++			p->rcc_ma = expected[i] + MIN_ALLOWED_ERROR_MA;
++		}
++
++		if (corr[i] > 0)
++			p->rcc_ma += min(corr[i], MIN_ALLOWED_ERROR_MA);
++		else if (corr[i] < 0)
++			p->rcc_ma -= abs(corr[i]);
++	}
++
++	dp->pack[PACK1].rcc_ma = min(dp->pack[PACK1].rcc_ma, CL_MAX_MA);
++	duo_set_cl(dp, dp->pack[PACK1].rcc_ma);
++
++	for (i = 0; i < NUM_PACKS; i++) {
++		struct duo_pack *p = &dp->pack[i];
++
++		p->rcc_ma = min(p->rcc_ma, expected[i]);
++		total += p->rcc_ma;
++	}
++
++	if (total > 0)
++		fcc = min(fcc, total);
++	fcc = min(fcc, mse_fcc);
++	dp->prev_charging_pack = dp->charging_pack;
++
++	return fcc;
++}
++
++static void duo_safe_state(struct duo_packs *dp)
++{
++	duo_set_cl(dp, 0);
++	duo_set_disconnect(dp, false, false);
++}
++
++static void duo_packs_work(struct work_struct *work)
++{
++	struct duo_packs *dp = container_of(work, struct duo_packs, work.work);
++	unsigned int delay_ms;
++	int fcc, fv = 0, online = 0, icl_ua = 0, rc;
++
++	mutex_lock(&dp->lock);
++
++	psy_get(dp->charger, POWER_SUPPLY_PROP_ONLINE, &online);
++	dp->plugged = online;
++	delay_ms = dp->plugged ? PSU_HEARTBEAT_MS : BATT_HEARTBEAT_MS;
++	if (dp->plugged && !psy_get(dp->charger, POWER_SUPPLY_PROP_CURRENT_MAX, &icl_ua))
++		dp->icl_ma = icl_ua / 1000;
++	else
++		dp->icl_ma = 0;
++	dp->weak_psu = dp->plugged && VBUS_MV * dp->icl_ma <= WEAK_PSU_LIMIT;
++
++	rc = duo_read_packs(dp);
++	if (rc) {
++		dev_warn_ratelimited(dp->dev, "gauge read failed (%d): no charging until it works\n", rc);
++		duo_safe_state(dp);
++		if (dp->plugged)
++			duo_set_charger(dp, false, 0, 0);
++		goto out;
++	}
++
++	fcc = duo_configure_charging(dp, !dp->plugged, &fv);
++
++	if (dp->plugged) {
++		fcc = duo_balance_charge_current(dp, fcc);
++		if (dp->stopped || fv == 0)
++			fcc = 0;
++		duo_set_charger(dp, fcc > 0, fcc, fv);
++	}
++
++	dev_dbg(dp->dev,
++		"plugged %d weak %d icl %d | p1 %d%% %d mV %d mA %d dC st %d rate %d rcc %d | p2 %d%% %d mV %d mA %d dC st %d rate %d rcc %d | pack %d cl 0x%02x fcc %d fv %d\n",
++		dp->plugged, dp->weak_psu, dp->icl_ma,
++		dp->pack[PACK1].soc, dp->pack[PACK1].mv, dp->pack[PACK1].ibatt_ma, dp->pack[PACK1].temp,
++		dp->pack[PACK1].state, dp->pack[PACK1].rate, dp->pack[PACK1].rcc_ma,
++		dp->pack[PACK2].soc, dp->pack[PACK2].mv, dp->pack[PACK2].ibatt_ma, dp->pack[PACK2].temp,
++		dp->pack[PACK2].state, dp->pack[PACK2].rate, dp->pack[PACK2].rcc_ma,
++		dp->charging_pack, dp->cl_code, dp->fcc_ma, dp->fv_uv);
++out:
++	mutex_unlock(&dp->lock);
++	queue_delayed_work(system_freezable_power_efficient_wq, &dp->work,
++			   msecs_to_jiffies(delay_ms));
++}
++
++static int duo_packs_notifier(struct notifier_block *nb, unsigned long event, void *data)
++{
++	struct duo_packs *dp = container_of(nb, struct duo_packs, nb);
++
++	if (data == dp->charger)
++		mod_delayed_work(system_freezable_power_efficient_wq, &dp->work, 0);
++	return NOTIFY_OK;
++}
++
++static int duo_packs_debugfs_show(struct seq_file *s, void *unused)
++{
++	struct duo_packs *dp = s->private;
++	int i;
++
++	mutex_lock(&dp->lock);
++	seq_printf(s, "dry_run %d plugged %d weak_psu %d icl_ma %d\n",
++		   dry_run, dp->plugged, dp->weak_psu, dp->icl_ma);
++	seq_printf(s, "charging_pack %d autorecharge %d combined_soc %d stopped %d\n",
++		   dp->charging_pack, dp->autorecharge, dp->combined_soc, dp->stopped);
++	seq_printf(s, "cl_code 0x%02x fcc_ma %d fv_uv %d charge_enabled %d\n",
++		   dp->cl_code, dp->fcc_ma, dp->fv_uv, dp->charge_enabled);
++	for (i = 0; i < NUM_PACKS; i++) {
++		struct duo_pack *p = &dp->pack[i];
++
++		seq_printf(s, "pack%d soc %d mv %d ibatt_ma %d temp %d cfet %d health %d state %d rate %d rcc_ma %d zone %d ovp %d fault %d disconnected %d\n",
++			   i + 1, p->soc, p->mv, p->ibatt_ma, p->temp, p->cfet_on, p->health,
++			   p->state, p->rate, p->rcc_ma, p->zone, p->ovp, p->fault, p->disconnected);
++	}
++	mutex_unlock(&dp->lock);
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(duo_packs_debugfs);
++
++static struct power_supply *duo_get_supply(struct device *dev, const char *prop)
++{
++	struct power_supply *psy = devm_power_supply_get_by_reference(dev, prop);
++
++	if (IS_ERR(psy))
++		return psy;
++	if (!psy)
++		return ERR_PTR(-EPROBE_DEFER);
++	return psy;
++}
++
++static int duo_packs_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct duo_packs *dp;
++	int rc;
++
++	dp = devm_kzalloc(dev, sizeof(*dp), GFP_KERNEL);
++	if (!dp)
++		return -ENOMEM;
++	dp->dev = dev;
++	dp->cl_code = -1;
++	dp->fcc_ma = -1;
++	dp->charge_enabled = true;
++	dp->cached_discharging = true;
++	dp->prev_charging_pack = CHG_NONE;
++	mutex_init(&dp->lock);
++
++	dp->gauge[PACK1] = duo_get_supply(dev, "microsoft,pack1-gauge");
++	if (IS_ERR(dp->gauge[PACK1]))
++		return dev_err_probe(dev, PTR_ERR(dp->gauge[PACK1]), "pack1 gauge\n");
++	dp->gauge[PACK2] = duo_get_supply(dev, "microsoft,pack2-gauge");
++	if (IS_ERR(dp->gauge[PACK2]))
++		return dev_err_probe(dev, PTR_ERR(dp->gauge[PACK2]), "pack2 gauge\n");
++	dp->charger = duo_get_supply(dev, "microsoft,charger");
++	if (IS_ERR(dp->charger))
++		return dev_err_probe(dev, PTR_ERR(dp->charger), "charger\n");
++
++	/* As-is: the pins keep their level until the first write below */
++	dp->cl_gpios = devm_gpiod_get_array(dev, "current-limit", GPIOD_ASIS);
++	if (IS_ERR(dp->cl_gpios))
++		return dev_err_probe(dev, PTR_ERR(dp->cl_gpios), "current-limit gpios\n");
++	if (dp->cl_gpios->ndescs != NUM_CL_GPIOS)
++		return dev_err_probe(dev, -EINVAL, "need %d current-limit gpios\n", NUM_CL_GPIOS);
++	dp->disc_gpios = devm_gpiod_get_array(dev, "pack-disconnect", GPIOD_ASIS);
++	if (IS_ERR(dp->disc_gpios))
++		return dev_err_probe(dev, PTR_ERR(dp->disc_gpios), "pack-disconnect gpios\n");
++	if (dp->disc_gpios->ndescs != NUM_PACKS)
++		return dev_err_probe(dev, -EINVAL, "need %d pack-disconnect gpios\n", NUM_PACKS);
++
++	/* Stock probe state: no charge balancing, both packs connected */
++	if (!dry_run) {
++		int i;
++
++		for (i = 0; i < NUM_CL_GPIOS; i++) {
++			rc = gpiod_direction_output(dp->cl_gpios->desc[i], !!(CL_CODE_NONE & BIT(i)));
++			if (rc)
++				return dev_err_probe(dev, rc, "current-limit gpio %d\n", i);
++		}
++		for (i = 0; i < NUM_PACKS; i++) {
++			rc = gpiod_direction_output(dp->disc_gpios->desc[i], 0);
++			if (rc)
++				return dev_err_probe(dev, rc, "pack-disconnect gpio %d\n", i);
++		}
++	}
++	dp->cl_code = CL_CODE_NONE;
++
++	platform_set_drvdata(pdev, dp);
++	INIT_DELAYED_WORK(&dp->work, duo_packs_work);
++
++	dp->nb.notifier_call = duo_packs_notifier;
++	rc = power_supply_reg_notifier(&dp->nb);
++	if (rc)
++		return dev_err_probe(dev, rc, "power supply notifier\n");
++
++	dp->debugfs = debugfs_create_file("surface_duo_battery_packs", 0444, NULL, dp,
++					  &duo_packs_debugfs_fops);
++
++	queue_delayed_work(system_freezable_power_efficient_wq, &dp->work, msecs_to_jiffies(1000));
++	dev_info(dev, "pack1 limit code 0x%02x, both packs connected%s\n", CL_CODE_NONE,
++		 dry_run ? " (dry run)" : "");
++	return 0;
++}
++
++static void duo_packs_stop(struct duo_packs *dp)
++{
++	power_supply_unreg_notifier(&dp->nb);
++	cancel_delayed_work_sync(&dp->work);
++	mutex_lock(&dp->lock);
++	duo_safe_state(dp);
++	mutex_unlock(&dp->lock);
++}
++
++static void duo_packs_remove(struct platform_device *pdev)
++{
++	struct duo_packs *dp = platform_get_drvdata(pdev);
++
++	debugfs_remove(dp->debugfs);
++	duo_packs_stop(dp);
++}
++
++static void duo_packs_shutdown(struct platform_device *pdev)
++{
++	duo_packs_stop(platform_get_drvdata(pdev));
++}
++
++static int duo_packs_resume(struct device *dev)
++{
++	struct duo_packs *dp = dev_get_drvdata(dev);
++
++	mod_delayed_work(system_freezable_power_efficient_wq, &dp->work, 0);
++	return 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(duo_packs_pm, NULL, duo_packs_resume);
++
++static const struct of_device_id duo_packs_of_match[] = {
++	{ .compatible = "microsoft,surface-duo-battery-packs" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, duo_packs_of_match);
++
++static struct platform_driver duo_packs_driver = {
++	.probe = duo_packs_probe,
++	.remove = duo_packs_remove,
++	.shutdown = duo_packs_shutdown,
++	.driver = {
++		.name = "surface-duo-battery-packs",
++		.of_match_table = duo_packs_of_match,
++		.pm = pm_sleep_ptr(&duo_packs_pm),
++	},
++};
++module_platform_driver(duo_packs_driver);
++
++MODULE_DESCRIPTION("Surface Duo battery pack manager");
++MODULE_LICENSE("GPL");
+-- 
+2.56.1
+

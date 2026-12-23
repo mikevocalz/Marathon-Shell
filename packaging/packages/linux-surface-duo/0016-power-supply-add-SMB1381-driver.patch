@@ -1,0 +1,650 @@
+From 5f79ddf0cc7f460bddd802593706524d347f8171 Mon Sep 17 00:00:00 2001
+From: atzero <atzandrew@gmail.com>
+Date: Fri, 11 Dec 2026 15:51:56 -0800
+Subject: [PATCH 16/17] power: supply: add SMB1381 driver
+
+The Surface Duo has a second battery charger on I2C besides the one in
+PM8150B. Put it in the state Android keeps it in while it is not needed,
+and report its settings, two thermistors and the input voltage.
+
+It does not charge yet: that needs the input and charge current to be split
+between the two chargers.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../bindings/power/supply/qcom,smb1381.yaml   |  40 ++
+ drivers/power/supply/Kconfig                  |  13 +
+ drivers/power/supply/Makefile                 |   1 +
+ drivers/power/supply/smb1381.c                | 537 ++++++++++++++++++
+ 4 files changed, 591 insertions(+)
+ create mode 100644 Documentation/devicetree/bindings/power/supply/qcom,smb1381.yaml
+ create mode 100644 drivers/power/supply/smb1381.c
+
+diff --git a/Documentation/devicetree/bindings/power/supply/qcom,smb1381.yaml b/Documentation/devicetree/bindings/power/supply/qcom,smb1381.yaml
+new file mode 100644
+index 000000000..7eda4065e
+--- /dev/null
++++ b/Documentation/devicetree/bindings/power/supply/qcom,smb1381.yaml
+@@ -0,0 +1,40 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/power/supply/qcom,smb1381.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Qualcomm SMB1381 parallel battery charger
++
++description:
++  Switch mode battery charger on I2C that works alongside the charger in the
++  PMIC, from the same USB input.
++
++allOf:
++  - $ref: power-supply.yaml#
++
++properties:
++  compatible:
++    const: qcom,smb1381
++
++  reg:
++    maxItems: 1
++
++required:
++  - compatible
++  - reg
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    i2c {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        charger@44 {
++            compatible = "qcom,smb1381";
++            reg = <0x44>;
++        };
++    };
++...
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index b89ef40df..e4a8efc9a 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -1181,6 +1181,19 @@ config CHARGER_QCOM_SMB2
+ 	  adds support for the SMB2 switch mode battery charger found
+ 	  in PMI8998 and related PMICs.
+ 
++config CHARGER_SMB1381
++	tristate "Qualcomm SMB1381 parallel charger driver"
++	depends on I2C && OF
++	depends on HWMON
++	select REGMAP_I2C
++	help
++	  Say Y here to enable the driver for the Qualcomm SMB1381, a second
++	  battery charger that helps the one in the PMIC. It is used in the
++	  Microsoft Surface Duo.
++
++	  The driver puts the charger in a safe idle state and reports its
++	  settings, temperatures and input voltage. It does not charge with it.
++
+ config FUEL_GAUGE_MM8013
+ 	tristate "Mitsumi MM8013 fuel gauge driver"
+ 	depends on I2C
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index f3c0d1006..975b829e0 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -132,6 +132,7 @@ obj-$(CONFIG_CHARGER_SURFACE)	+= surface_charger.o
+ obj-$(CONFIG_BATTERY_CHARGER_SURFACE_RT) += surface-rt-ec.o
+ obj-$(CONFIG_BATTERY_UG3105)	+= ug3105_battery.o
+ obj-$(CONFIG_CHARGER_QCOM_SMB2)	+= qcom_smbx.o
++obj-$(CONFIG_CHARGER_SMB1381)	+= smb1381.o
+ obj-$(CONFIG_FUEL_GAUGE_MM8013)	+= mm8013.o
+ obj-$(CONFIG_MACSMC_POWER)	+= macsmc-power.o
+ obj-$(CONFIG_CHARGER_MAX77759)	+= max77759_charger.o
+diff --git a/drivers/power/supply/smb1381.c b/drivers/power/supply/smb1381.c
+new file mode 100644
+index 000000000..0aa9d8cf8
+--- /dev/null
++++ b/drivers/power/supply/smb1381.c
+@@ -0,0 +1,537 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Qualcomm SMB1381 parallel battery charger driver
++ *
++ * A second switch mode charger on I2C next to the one in the PMIC, both fed
++ * from the USB input. In the Microsoft Surface Duo it sits in the half of the
++ * phone without the USB port.
++ *
++ * For now it is only kept in the state it has in Android while the PMIC charges
++ * alone: input suspended, charge and input current limit at zero. Splitting the
++ * current between the two chargers is not implemented.
++ *
++ * The chip also has an ADC with two thermistors on it. The published formulas
++ * for its die temperature and battery voltage channels give wrong values on the
++ * Surface Duo (-32 degC and 5 % too much), so those are left out.
++ */
++
++#include <linux/cleanup.h>
++#include <linux/fixp-arith.h>
++#include <linux/hwmon.h>
++#include <linux/i2c.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/power_supply.h>
++#include <linux/regmap.h>
++
++#define SMB1381_REVID_REV4			0x0103
++#define SMB1381_REVID_TYPE			0x0104
++#define SMB1381_REVID_SUBTYPE			0x0105
++#define SMB1381_TYPE				0x51
++#define SMB1381_SUBTYPE				0x17
++
++#define SMB1381_CHGR_STATUS_1			0x1006
++#define CHGR_STATUS_MASK			GENMASK(2, 0)
++#define CHGR_STATUS_TRICKLE			1
++#define CHGR_STATUS_PRECHARGE			2
++#define CHGR_STATUS_FAST			3
++#define CHGR_STATUS_TAPER			4
++#define SMB1381_CHGR_ENABLE			0x1042
++#define CHGR_ENABLE_BIT				BIT(0)
++#define SMB1381_CHGR_CFG2			0x1051
++#define SMB1381_CHGR_FAST_CURRENT		0x1061
++#define SMB1381_CHGR_FLOAT_VOLTAGE		0x1070
++
++#define SMB1381_DCDC_OTG			0x1140
++#define DCDC_OTG_EN_BIT				BIT(0)
++
++#define SMB1381_BATIF_OCP_THRESHOLD		0x1250
++#define SMB1381_BATIF_OCP_DELAY			0x1251
++
++#define SMB1381_USBIN_INT_RT_STS		0x1310
++#define USBIN_PLUGIN_BIT			BIT(4)
++#define SMB1381_USBIN_CMD_IL			0x1340
++#define USBIN_SUSPEND_BIT			BIT(0)
++#define SMB1381_USBIN_CURRENT_LIMIT		0x1370
++#define SMB1381_USBIN_AICL_OPTIONS		0x1380
++#define USBIN_AICL_EN_BIT			BIT(2)
++
++#define SMB1381_DCIN_TM_SREFGEN			0x14e2
++#define STACKED_DIODE_EN_BIT			BIT(2)
++
++#define SMB1381_MISC_BUCK_OPTIONS		0x1680
++#define SMB1381_MISC_BUCK_FREQ			0x16a0
++#define SMB1381_MISC_SDCDC_CFG7			0x16c6
++#define SDCDC_BST_SET_POINT_MASK		GENMASK(7, 6)
++
++#define SMB1381_TADC_CONV_DONE			0x3606
++#define SMB1381_TADC_EN				0x3646
++#define TADC_EN_BIT				BIT(7)
++#define SMB1381_TADC_CONV_REQ			0x3651
++#define SMB1381_TADC_THERM1			0x3660
++#define SMB1381_TADC_THERM2			0x3662
++#define SMB1381_TADC_INPUT_V			0x3672
++#define SMB1381_TADC_DIRECT_TEST		0x36e7
++#define TADC_DIRECT_TEST_EN_BIT			BIT(7)
++#define TADC_FULL_SCALE				1024
++
++/* Registers from 0xa0 up in each block need this written first, every time */
++#define SMB1381_SECURE_START			0xa0
++#define SMB1381_SECURE_UNLOCK			0xd0
++#define SMB1381_SECURE_KEY			0xa5
++
++#define SMB1381_CURRENT_STEP_UA			25000
++#define SMB1381_FLOAT_MIN_UV			2450000
++#define SMB1381_FLOAT_STEP_UV			10000
++#define SMB1381_BUCK_FREQ_MIN_KHZ		500
++#define SMB1381_BUCK_FREQ_STEP_KHZ		100
++
++#define SMB1381_THERM_BIAS_OHM			100000
++#define SMB1381_INPUT_V_FULL_SCALE_MV		25000
++
++struct smb1381 {
++	struct device *dev;
++	struct regmap *regmap;
++	/* The unlock and the write after it, and a whole ADC conversion */
++	struct mutex lock;
++};
++
++/* 100 kOhm NTC, B = 4250: resistance in ohm and millidegrees Celsius */
++static const struct smb1381_therm {
++	int ohm;
++	int mdegc;
++} smb1381_therms[] = {
++	{ 3121, 120000 },	{ 3643, 115000 },	{ 4170, 110000 },
++	{ 4810, 105000 },	{ 5675, 100000 },	{ 6555, 95000 },
++	{ 7676, 90000 },	{ 9168, 85000 },	{ 10822, 80000 },
++	{ 12775, 75000 },	{ 15315, 70000 },	{ 18381, 65000 },
++	{ 22195, 60000 },	{ 27047, 55000 },	{ 32987, 50000 },
++	{ 40659, 45000 },	{ 50367, 40000 },	{ 62798, 35000 },
++	{ 78708, 30000 },	{ 99610, 25000 },	{ 127050, 20000 },
++	{ 163239, 15000 },	{ 211246, 10000 },	{ 276470, 5000 },
++	{ 365454, 0 },		{ 491907, -5000 },	{ 664179, -10000 },
++	{ 903921, -15000 },	{ 1247368, -20000 },	{ 1761818, -25000 },
++	{ 2460000, -30000 },	{ 3557142, -35000 },	{ 5289473, -40000 },
++};
++
++static int smb1381_update(struct smb1381 *chip, unsigned int reg,
++			  unsigned int mask, unsigned int val)
++{
++	unsigned int old;
++	int ret;
++
++	lockdep_assert_held(&chip->lock);
++
++	if (mask != 0xff) {
++		ret = regmap_read(chip->regmap, reg, &old);
++		if (ret)
++			return ret;
++		val = (old & ~mask) | (val & mask);
++	}
++
++	if ((reg & 0xff) >= SMB1381_SECURE_START) {
++		ret = regmap_write(chip->regmap,
++				   (reg & 0xff00) | SMB1381_SECURE_UNLOCK,
++				   SMB1381_SECURE_KEY);
++		if (ret)
++			return ret;
++	}
++	return regmap_write(chip->regmap, reg, val);
++}
++
++/*
++ * What Android does with the chip at boot, in the same order except that the
++ * input is suspended first as well as last.
++ */
++static int smb1381_init_idle(struct smb1381 *chip)
++{
++	static const struct {
++		u16 reg;
++		u8 mask;
++		u8 val;
++	} seq[] = {
++		{ SMB1381_USBIN_CMD_IL, USBIN_SUSPEND_BIT, USBIN_SUSPEND_BIT },
++		/* 700 kHz keeps the die cool enough */
++		{ SMB1381_MISC_BUCK_FREQ, 0xff,
++		  (700 - SMB1381_BUCK_FREQ_MIN_KHZ) / SMB1381_BUCK_FREQ_STEP_KHZ },
++		{ SMB1381_DCDC_OTG, DCDC_OTG_EN_BIT, 0 },
++		{ SMB1381_CHGR_FAST_CURRENT, 0xff, 0 },
++		{ SMB1381_CHGR_ENABLE, CHGR_ENABLE_BIT, CHGR_ENABLE_BIT },
++		/* charging follows the enable bit, not the pin */
++		{ SMB1381_CHGR_CFG2, 0xff, 0x0c },
++		{ SMB1381_MISC_BUCK_OPTIONS, 0xff, 0x41 },
++		{ SMB1381_BATIF_OCP_THRESHOLD, 0xff, 0x0d },
++		{ SMB1381_BATIF_OCP_DELAY, 0xff, 0x3f },
++		{ SMB1381_DCIN_TM_SREFGEN, 0xff, STACKED_DIODE_EN_BIT },
++		{ SMB1381_MISC_SDCDC_CFG7, SDCDC_BST_SET_POINT_MASK, 0 },
++		/* so that the battery is not discharged into the input */
++		{ SMB1381_USBIN_AICL_OPTIONS, USBIN_AICL_EN_BIT, 0 },
++		{ SMB1381_USBIN_CURRENT_LIMIT, 0xff, 0 },
++		{ SMB1381_USBIN_CMD_IL, USBIN_SUSPEND_BIT, USBIN_SUSPEND_BIT },
++	};
++	unsigned int i;
++	int ret;
++
++	guard(mutex)(&chip->lock);
++
++	for (i = 0; i < ARRAY_SIZE(seq); i++) {
++		ret = smb1381_update(chip, seq[i].reg, seq[i].mask, seq[i].val);
++		if (ret)
++			return ret;
++	}
++	return 0;
++}
++
++static int smb1381_input_present(struct smb1381 *chip, bool *present)
++{
++	unsigned int val;
++	int ret;
++
++	ret = regmap_read(chip->regmap, SMB1381_USBIN_INT_RT_STS, &val);
++	if (ret)
++		return ret;
++	*present = val & USBIN_PLUGIN_BIT;
++	return 0;
++}
++
++/* ADC. Only switched on for a conversion, and only with USB power */
++
++static int smb1381_adc_convert(struct smb1381 *chip, unsigned int reg)
++{
++	unsigned int request, done;
++	__le16 raw;
++	int ret;
++
++	switch (reg) {
++	case SMB1381_TADC_THERM1:
++		request = BIT(0);
++		break;
++	case SMB1381_TADC_THERM2:
++		request = BIT(1);
++		break;
++	case SMB1381_TADC_INPUT_V:
++		request = BIT(6);
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	ret = smb1381_update(chip, SMB1381_TADC_EN, 0xff, TADC_EN_BIT);
++	if (ret)
++		return ret;
++	ret = smb1381_update(chip, SMB1381_TADC_DIRECT_TEST, 0xff, 0);
++	if (ret)
++		return ret;
++	ret = smb1381_update(chip, SMB1381_TADC_CONV_REQ, 0xff, request);
++	if (ret)
++		return ret;
++	ret = regmap_read_poll_timeout(chip->regmap, SMB1381_TADC_CONV_DONE,
++				       done, done == request, 2000, 200000);
++	if (ret)
++		return ret;
++	ret = regmap_bulk_read(chip->regmap, reg, &raw, sizeof(raw));
++	if (ret)
++		return ret;
++	return clamp(sign_extend32(le16_to_cpu(raw), 10), 0,
++		     TADC_FULL_SCALE - 1);
++}
++
++static int smb1381_adc_read(struct smb1381 *chip, unsigned int reg)
++{
++	bool present;
++	int ret, err;
++
++	guard(mutex)(&chip->lock);
++
++	ret = smb1381_input_present(chip, &present);
++	if (ret)
++		return ret;
++	if (!present)
++		return -ENODATA;
++
++	ret = smb1381_adc_convert(chip, reg);
++
++	err = smb1381_update(chip, SMB1381_TADC_DIRECT_TEST, 0xff,
++			     TADC_DIRECT_TEST_EN_BIT);
++	if (!err)
++		err = smb1381_update(chip, SMB1381_TADC_EN, 0xff, 0);
++	return err ?: ret;
++}
++
++static int smb1381_therm_to_mdegc(int adc)
++{
++	const struct smb1381_therm *t = smb1381_therms;
++	int ohm = adc * SMB1381_THERM_BIAS_OHM / (TADC_FULL_SCALE - adc);
++	unsigned int i;
++
++	if (ohm <= t[0].ohm)
++		return t[0].mdegc;
++	for (i = 1; i < ARRAY_SIZE(smb1381_therms); i++)
++		if (ohm <= t[i].ohm)
++			return fixp_linear_interpolate(t[i - 1].ohm,
++						       t[i - 1].mdegc,
++						       t[i].ohm, t[i].mdegc,
++						       ohm);
++	return t[i - 1].mdegc;
++}
++
++static umode_t smb1381_hwmon_is_visible(const void *data,
++					enum hwmon_sensor_types type,
++					u32 attr, int channel)
++{
++	return 0444;
++}
++
++static int smb1381_hwmon_read(struct device *dev, enum hwmon_sensor_types type,
++			      u32 attr, int channel, long *val)
++{
++	struct smb1381 *chip = dev_get_drvdata(dev);
++	int adc;
++
++	if (type == hwmon_temp) {
++		adc = smb1381_adc_read(chip, channel ? SMB1381_TADC_THERM2 :
++						       SMB1381_TADC_THERM1);
++		if (adc < 0)
++			return adc;
++		*val = smb1381_therm_to_mdegc(adc);
++		return 0;
++	}
++
++	adc = smb1381_adc_read(chip, SMB1381_TADC_INPUT_V);
++	if (adc < 0)
++		return adc;
++	*val = adc * SMB1381_INPUT_V_FULL_SCALE_MV / TADC_FULL_SCALE;
++	return 0;
++}
++
++static int smb1381_hwmon_read_string(struct device *dev,
++				     enum hwmon_sensor_types type, u32 attr,
++				     int channel, const char **str)
++{
++	if (type == hwmon_temp)
++		*str = channel ? "aux" : "battery";
++	else
++		*str = "usb input";
++	return 0;
++}
++
++static const struct hwmon_ops smb1381_hwmon_ops = {
++	.is_visible = smb1381_hwmon_is_visible,
++	.read = smb1381_hwmon_read,
++	.read_string = smb1381_hwmon_read_string,
++};
++
++static const struct hwmon_channel_info * const smb1381_hwmon_info[] = {
++	HWMON_CHANNEL_INFO(temp, HWMON_T_INPUT | HWMON_T_LABEL,
++			   HWMON_T_INPUT | HWMON_T_LABEL),
++	HWMON_CHANNEL_INFO(in, HWMON_I_INPUT | HWMON_I_LABEL),
++	NULL
++};
++
++static const struct hwmon_chip_info smb1381_hwmon_chip_info = {
++	.ops = &smb1381_hwmon_ops,
++	.info = smb1381_hwmon_info,
++};
++
++/* Power supply */
++
++static const enum power_supply_property smb1381_properties[] = {
++	POWER_SUPPLY_PROP_STATUS,
++	POWER_SUPPLY_PROP_CHARGE_TYPE,
++	POWER_SUPPLY_PROP_ONLINE,
++	POWER_SUPPLY_PROP_CURRENT_MAX,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
++	POWER_SUPPLY_PROP_MODEL_NAME,
++	POWER_SUPPLY_PROP_MANUFACTURER,
++};
++
++static int smb1381_get_online(struct smb1381 *chip, bool *online)
++{
++	unsigned int val;
++	bool present;
++	int ret;
++
++	ret = smb1381_input_present(chip, &present);
++	if (ret)
++		return ret;
++	ret = regmap_read(chip->regmap, SMB1381_USBIN_CMD_IL, &val);
++	if (ret)
++		return ret;
++	*online = present && !(val & USBIN_SUSPEND_BIT);
++	return 0;
++}
++
++static int smb1381_get_charge_type(struct smb1381 *chip, int *type)
++{
++	unsigned int val;
++	bool online;
++	int ret;
++
++	*type = POWER_SUPPLY_CHARGE_TYPE_NONE;
++	ret = smb1381_get_online(chip, &online);
++	if (ret || !online)
++		return ret;
++	ret = regmap_read(chip->regmap, SMB1381_CHGR_STATUS_1, &val);
++	if (ret)
++		return ret;
++
++	switch (val & CHGR_STATUS_MASK) {
++	case CHGR_STATUS_TRICKLE:
++	case CHGR_STATUS_PRECHARGE:
++		*type = POWER_SUPPLY_CHARGE_TYPE_TRICKLE;
++		break;
++	case CHGR_STATUS_FAST:
++		*type = POWER_SUPPLY_CHARGE_TYPE_FAST;
++		break;
++	case CHGR_STATUS_TAPER:
++		*type = POWER_SUPPLY_CHARGE_TYPE_STANDARD;
++		break;
++	}
++	return 0;
++}
++
++static int smb1381_get_property(struct power_supply *psy,
++				enum power_supply_property psp,
++				union power_supply_propval *val)
++{
++	struct smb1381 *chip = power_supply_get_drvdata(psy);
++	unsigned int reg;
++	bool online;
++	int ret;
++
++	switch (psp) {
++	case POWER_SUPPLY_PROP_STATUS:
++		ret = smb1381_get_charge_type(chip, &val->intval);
++		if (ret)
++			return ret;
++		val->intval = val->intval == POWER_SUPPLY_CHARGE_TYPE_NONE ?
++			      POWER_SUPPLY_STATUS_NOT_CHARGING :
++			      POWER_SUPPLY_STATUS_CHARGING;
++		return 0;
++	case POWER_SUPPLY_PROP_CHARGE_TYPE:
++		return smb1381_get_charge_type(chip, &val->intval);
++	case POWER_SUPPLY_PROP_ONLINE:
++		ret = smb1381_get_online(chip, &online);
++		if (ret)
++			return ret;
++		val->intval = online;
++		return 0;
++	case POWER_SUPPLY_PROP_CURRENT_MAX:
++		ret = regmap_read(chip->regmap, SMB1381_USBIN_CURRENT_LIMIT, &reg);
++		if (ret)
++			return ret;
++		val->intval = reg * SMB1381_CURRENT_STEP_UA;
++		return 0;
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
++		ret = regmap_read(chip->regmap, SMB1381_CHGR_FAST_CURRENT, &reg);
++		if (ret)
++			return ret;
++		val->intval = reg * SMB1381_CURRENT_STEP_UA;
++		return 0;
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		ret = regmap_read(chip->regmap, SMB1381_CHGR_FLOAT_VOLTAGE, &reg);
++		if (ret)
++			return ret;
++		val->intval = SMB1381_FLOAT_MIN_UV + reg * SMB1381_FLOAT_STEP_UV;
++		return 0;
++	case POWER_SUPPLY_PROP_MODEL_NAME:
++		val->strval = "SMB1381";
++		return 0;
++	case POWER_SUPPLY_PROP_MANUFACTURER:
++		val->strval = "Qualcomm";
++		return 0;
++	default:
++		return -EINVAL;
++	}
++}
++
++static const struct power_supply_desc smb1381_desc = {
++	.name = "smb1381-charger",
++	.type = POWER_SUPPLY_TYPE_USB,
++	.properties = smb1381_properties,
++	.num_properties = ARRAY_SIZE(smb1381_properties),
++	.get_property = smb1381_get_property,
++};
++
++static const struct regmap_config smb1381_regmap_config = {
++	.reg_bits = 16,
++	.val_bits = 8,
++	.max_register = 0x37ff,
++};
++
++static int smb1381_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct power_supply_config cfg = {};
++	struct power_supply *psy;
++	struct smb1381 *chip;
++	struct device *hwmon;
++	u8 id[3];
++	int ret;
++
++	chip = devm_kzalloc(dev, sizeof(*chip), GFP_KERNEL);
++	if (!chip)
++		return -ENOMEM;
++	chip->dev = dev;
++	ret = devm_mutex_init(dev, &chip->lock);
++	if (ret)
++		return ret;
++
++	chip->regmap = devm_regmap_init_i2c(client, &smb1381_regmap_config);
++	if (IS_ERR(chip->regmap))
++		return dev_err_probe(dev, PTR_ERR(chip->regmap), "no regmap\n");
++
++	ret = regmap_bulk_read(chip->regmap, SMB1381_REVID_REV4, id, sizeof(id));
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to read chip ID\n");
++	if (id[1] != SMB1381_TYPE || id[2] != SMB1381_SUBTYPE)
++		return dev_err_probe(dev, -ENODEV, "unknown chip %02x:%02x\n",
++				     id[1], id[2]);
++	/* Revision 1.0 needs settings that nobody could test */
++	if (id[0] < 2)
++		return dev_err_probe(dev, -ENODEV, "unsupported revision %u\n",
++				     id[0]);
++
++	ret = smb1381_init_idle(chip);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to set up\n");
++
++	cfg.drv_data = chip;
++	cfg.fwnode = dev_fwnode(dev);
++	psy = devm_power_supply_register(dev, &smb1381_desc, &cfg);
++	if (IS_ERR(psy))
++		return dev_err_probe(dev, PTR_ERR(psy), "no power supply\n");
++
++	hwmon = devm_hwmon_device_register_with_info(dev, "smb1381", chip,
++						     &smb1381_hwmon_chip_info,
++						     NULL);
++	if (IS_ERR(hwmon))
++		return dev_err_probe(dev, PTR_ERR(hwmon), "no hwmon device\n");
++	return 0;
++}
++
++static const struct of_device_id smb1381_of_match[] = {
++	{ .compatible = "qcom,smb1381" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, smb1381_of_match);
++
++static const struct i2c_device_id smb1381_i2c_id[] = {
++	{ "smb1381" },
++	{ }
++};
++MODULE_DEVICE_TABLE(i2c, smb1381_i2c_id);
++
++static struct i2c_driver smb1381_driver = {
++	.driver = {
++		.name = "smb1381",
++		.of_match_table = smb1381_of_match,
++	},
++	.probe = smb1381_probe,
++	.id_table = smb1381_i2c_id,
++};
++module_i2c_driver(smb1381_driver);
++
++MODULE_DESCRIPTION("Qualcomm SMB1381 parallel battery charger driver");
++MODULE_LICENSE("GPL");
+-- 
+2.56.1
+

@@ -1,0 +1,140 @@
+# Surface Duo 1 (epsilon, SM8150) kernel: linux-7.3.y longterm with
+# SurfaceDuoLinux's Duo series, its config and Marathon's additions.
+# The patches are kernel/patches-7.3.8 of
+# https://github.com/atzandrew/SurfaceDuoLinux at
+# 09587efdd13b7c6bba6903d7752e3d3b3040e121, unchanged and under the same
+# numbers; 0005, its boot logo, is left out. config-surface-duo.aarch64 is
+# that revision's kernel/duo1-738.config. README.md lists where each comes from.
+# 0007 and 0026 go together: with 0007 alone the charger driver uses another
+# PMIC's register scales and overcharges the battery.
+pkgname=linux-surface-duo
+pkgver=7.3.8
+pkgrel=0
+_release=$pkgver-surface-duo
+_dtb=qcom/sm8150-microsoft-surface-duo.dtb
+pkgdesc="Microsoft Surface Duo (1st generation) kernel"
+url="https://github.com/atzandrew/SurfaceDuoLinux"
+arch="aarch64"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps"
+makedepends="
+	bison
+	clang
+	dtc
+	elfutils-dev
+	findutils
+	flex
+	kmod
+	linux-headers
+	lld
+	llvm
+	openssl-dev
+	patch
+	perl
+	python3
+	zstd
+"
+source="https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
+	config-surface-duo.aarch64
+	marathon.config
+	0001-drm-panel-add-Microsoft-Surface-Duo-panels.patch
+	0002-drm-msm-dsi-apply-the-source-PLL-parents-again-at-po.patch
+	0003-drm-msm-dsi-let-a-panel-turn-off-command-mode-MDP-bu.patch
+	0004-arm64-dts-qcom-sm8150-microsoft-surface-duo-carry-li.patch
+	0006-regulator-qcom-rpmh-don-t-read-back-RPMh-state-by-de.patch
+	0007-power-supply-qcom_smbx-carry-linuxduobench-v6.19-dri.patch
+	0008-drm-msm-dsi-hold-the-PHY-PLL-up-while-re-applying-th.patch
+	0009-Input-add-Surface-Duo-touchscreen-driver.patch
+	0010-Input-surface-duo-touch-steady-the-reported-position.patch
+	0011-drm-msm-align-kernel-managed-GPU-iovas-of-64-KiB-obj.patch
+	0012-drm-msm-align-small-GPU-buffers-to-64-KiB-too.patch
+	0013-Input-surface-duo-touch-keep-taps-at-the-edge-off-th.patch
+	0014-media-qcom-camss-add-SM8150.patch
+	0015-media-i2c-add-Sony-IMX351-driver.patch
+	0016-power-supply-add-SMB1381-driver.patch
+	0017-arm64-dts-qcom-sm8150-microsoft-surface-duo-complete.patch
+	0018-ASoC-codecs-wcd934x-no-headset-detection-on-boards-w.patch
+	0019-ASoC-qcom-q6asm-dai-leave-a-failed-prepare-retryable.patch
+	0020-ASoC-qcom-qdsp6-q6core-register-custom-topologies-wi.patch
+	0021-ASoC-qcom-qdsp6-q6routing-use-a-backend-s-own-copp-t.patch
+	0022-ASoC-qcom-qdsp6-q6afe-use-a-port-s-own-topology-and-.patch
+	0023-ASoC-qcom-sdm845-allow-a-link-s-backend-format-to-be.patch
+	0024-ASoC-qcom-q6asm-dai-only-offer-16-bit-samples.patch
+	0025-ASoC-codecs-wsa881x-unmute-when-the-stream-starts.patch
+	0026-power-supply-qcom_smbx-use-the-SMB5-register-scales-.patch
+	0027-power-supply-bq27xxx-report-the-BQ27742-cell-protect.patch
+	0028-power-supply-add-the-Surface-Duo-battery-pack-manage.patch
+	0029-misc-fastrpc-Allocate-message-buffer-from-remote-hea.patch
+"
+builddir="$srcdir/linux-$pkgver"
+
+prepare() {
+	default_prepare
+	cp "$srcdir/config-surface-duo.aarch64" .config
+	ARCH=arm64 scripts/kconfig/merge_config.sh -m .config "$srcdir/marathon.config"
+	make ARCH=arm64 LLVM=1 olddefconfig
+	# A fragment line the config dropped is a dependency it lacks.
+	local line missing=
+	while read -r line; do
+		case $line in CONFIG_*=*) ;; *) continue ;; esac
+		grep -qxF "$line" .config || missing="$missing $line"
+	done < "$srcdir/marathon.config"
+	[ -z "$missing" ] || { error "not in .config:$missing"; return 1; }
+}
+
+build() {
+	unset LDFLAGS
+	export KBUILD_BUILD_TIMESTAMP="$(date -u -d "@$SOURCE_DATE_EPOCH")"
+	make ARCH=arm64 LLVM=1 Image vmlinuz.efi modules $_dtb
+	[ "$(cat include/config/kernel.release)" = "$_release" ]
+	# The Duo's bootloader refuses a kernel of about 60 MiB or more: the
+	# image_size field of the arm64 Image header.
+	local size=$(od -An -t u8 -j 16 -N 8 arch/arm64/boot/Image | tr -d ' ')
+	[ "$size" -lt 62914560 ] || { error "Image needs $size bytes, over the bootloader's limit"; return 1; }
+}
+
+package() {
+	make ARCH=arm64 LLVM=1 INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 \
+		modules_install
+	rm -f "$pkgdir"/usr/lib/modules/$_release/build
+	install -Dm644 arch/arm64/boot/vmlinuz.efi "$pkgdir"/boot/linux.efi
+	install -Dm644 arch/arm64/boot/Image "$pkgdir"/boot/vmlinuz
+	install -Dm644 arch/arm64/boot/Image "$pkgdir"/usr/lib/modules/$_release/vmlinuz
+	install -Dm644 arch/arm64/boot/dts/$_dtb "$pkgdir"/boot/dtbs/$_dtb
+	install -Dm644 include/config/kernel.release \
+		"$pkgdir"/usr/share/kernel/surface-duo/kernel.release
+}
+
+sha512sums="
+0cd5712702e22cd123864b41c585f70f20ad02c3439b0a35fb29097b8b54e9426f8431ce254ffefcf6a67f0a82c4916267dac587fca595d0c5675017cd271f4d  linux-7.3.8.tar.xz
+29adb402d3789cc30d15902a856fd03b24460ddaf2cf01808bbcda05e6c98eb18d26fc901548760c8531f4ae7765c2d8c6f0914a0bade38cb3d2782338b2a3dc  config-surface-duo.aarch64
+a17e08c43fc34c8fb71b7b679dd9e8f703d7b566ce4cfc43ac0733e6c6b958298e6502789e26f8e1a8f084b0266d258e01c2e7daabafcbfa7909b1fadc84f26e  marathon.config
+146abbcbdf1d8004c92bf834da574dbe293fdac040165a4c59087d2a19b5a6546cdc720930d97340eadb305357353ea8354b68e65a38396b2d9a6ac4d70a9750  0001-drm-panel-add-Microsoft-Surface-Duo-panels.patch
+b965686cd1c4b4e77c962233176affc08c516c848492768e329fc5211e2bba5cbbb67342b72f7500c3182d2afe7a609c81b345fe483c848450e5dae4f0b82f5a  0002-drm-msm-dsi-apply-the-source-PLL-parents-again-at-po.patch
+979437e0710ad1dafb0766c54bbdbf87511b18df71cb752cabe4813c585b4ba27ac8aec2c90c081af2889a078457bf7828044b93281613a10ed80b12da1ce458  0003-drm-msm-dsi-let-a-panel-turn-off-command-mode-MDP-bu.patch
+99ec51f7b78f0e42d875e7735073ffe48da769ade917f674de744947cfdbf093c1642e500ecf9048c858fd08b77124455612e41c3af834c48486093881181996  0004-arm64-dts-qcom-sm8150-microsoft-surface-duo-carry-li.patch
+71d4340b584ec97fa05363f02ac3a77d3ffd0d4297ae7e12dc44a54965e6e947c06571a19f1bd1335f074998243b5034656ce034c8d96997e444c0b88d107c6f  0006-regulator-qcom-rpmh-don-t-read-back-RPMh-state-by-de.patch
+c7658a64dfb97aa5b594544523b01077fb5b61cbed331cbf10faa681bd64c85ccf755f7ddf6eb9fddd124da25c5357c8f62b8fae754159d62fb77d1297898901  0007-power-supply-qcom_smbx-carry-linuxduobench-v6.19-dri.patch
+43b9d7ba30ee61adf46276144cd0d3060cd7097b9fac782b56cbda5b31d3486b4ed9b081734206e3c000df3ae378422ae6f2e569f8c0a81b6304395dcf776365  0008-drm-msm-dsi-hold-the-PHY-PLL-up-while-re-applying-th.patch
+e1d3c81d76700df8a9548542caf799d4bce791bcf08d3c06563f8e5383907ffc2b891adb1971ec1a46974c584132d5914ec1b45afb3f57223a0761d204833308  0009-Input-add-Surface-Duo-touchscreen-driver.patch
+3aa32321b22916c2b0f4102c1c8240b9c66ec0169b8aeabc1cf3d05e5cf04fca01d31e7cd5c861eb1fa1258b0b5f4148f8d7347696f5a01d5d198b30de21a2f6  0010-Input-surface-duo-touch-steady-the-reported-position.patch
+98b26fefe6d937cd0c3be15f2864eb69ba29c761cd51bfa1e7cbfd2c250a9a1ce909ea0ec06dd69bc2a255f230c45638fbdc480e90713c1cdd73f8aae1b25089  0011-drm-msm-align-kernel-managed-GPU-iovas-of-64-KiB-obj.patch
+fd87be8bc2df5e54b10995a258ae1da0e4b75a822307a8fb42bd05ecd31b2df7ebeeb0eee0f7ff9b7501975a5daa5914727341a95c2c8940f0983c034b5f8e28  0012-drm-msm-align-small-GPU-buffers-to-64-KiB-too.patch
+e357b0051758b609b7dd723b5cdfba186039ada0c48e28923707903e121cd5a64e88f746792504955a8126814380f420fe94502ba544fcb8e0e0aa97fda03e94  0013-Input-surface-duo-touch-keep-taps-at-the-edge-off-th.patch
+36b483c4ae751e1b47a36092965030c7678028909c5840f41b3b64af2d33d07356e6c4b742a63678b998b760a04f64276ee99929ca8b7c63a81ef0d556430b67  0014-media-qcom-camss-add-SM8150.patch
+f7901f0dd4fdd081c217e8df2605d3185adfd83af6495cfff32d3b8aeebf58eedff0d8302cdb933d4c33e092f644551ec36f30607ae3b2cfd00cdf0061f8945d  0015-media-i2c-add-Sony-IMX351-driver.patch
+c5e7179dd2ff47df077db3c6e91be7676595f59025d30706c4907be3280f353ea6d0718019cd747a1f18eb8b3f8ca86874b533fa5ffccc1a9934e918ec07291d  0016-power-supply-add-SMB1381-driver.patch
+f88adddab37e00644331b8cd6d30c70ab5b6b1a4e3a20c6de4f50ca28e5a70c2a88bf5700b336db6158d7973ea4503b1446095e198b25b67c949b7b335785a5c  0017-arm64-dts-qcom-sm8150-microsoft-surface-duo-complete.patch
+40aff9993a04bb1f03563cbd5d8d4954f078638c3a4d5ee2f4838a8e61a42c73b12edf228abccc9f5d91d5069e3f20ffcc3d3dbd9d6ef65dad2d1db1e25866ff  0018-ASoC-codecs-wcd934x-no-headset-detection-on-boards-w.patch
+96b58a72c4830edbd5cca77ab7fde3e747e9d4952614a09700c617823910edf6bba89bbe7c7e96fcab417c44cb42327a93ca857a37b8a0bad1f5f9bf67ad64d3  0019-ASoC-qcom-q6asm-dai-leave-a-failed-prepare-retryable.patch
+4cd82f30cabf1a4052db2c443ca13b6065777e019d69009503a6380536f20263c56d17b31acbc845703c64d7d0e627d62af6cd2184ef9e08fe4065f5ee7b93e0  0020-ASoC-qcom-qdsp6-q6core-register-custom-topologies-wi.patch
+cb4eca63bb58ad52ad574e153254fbdb0fe02119f2ffb04f916b7fed602dca12886fed5caf17cdbd4271b883aad62b385376e31119e5d68249c9ba6b6feab204  0021-ASoC-qcom-qdsp6-q6routing-use-a-backend-s-own-copp-t.patch
+2a4d5701ccf9149ef08e3e39cbd28e91c16f0999da3dbce338aea97e24238efeaa18932c350fcf5121e81b5d9d0c7f0e18c1ece47feb55bb61d840f7a7995189  0022-ASoC-qcom-qdsp6-q6afe-use-a-port-s-own-topology-and-.patch
+d8c79b55721606d45f337ff8c7e54666ad3ecb0b922799c0dd75a0d809caf0276a240a4c3b4821e28e5a04319d878991d0b2f3a506ed577c7fa41957f4d8a069  0023-ASoC-qcom-sdm845-allow-a-link-s-backend-format-to-be.patch
+de38dd642343e3a418bca655225685ea717cadfe5a23ae2b3132caa7a8e1f7b0c36c73a5f93cde367b04e80902268b16fe23fdf1ebb6519268c3bd6684140e77  0024-ASoC-qcom-q6asm-dai-only-offer-16-bit-samples.patch
+b77a22fb7ffa7ee5a36c160f4512dd8a89ff2cf72f47dca5b50a2fa5652d4d2a578dd2cca2965d190afda58f93793e4ea27617afb95771f9e04ceb18ad86e8e3  0025-ASoC-codecs-wsa881x-unmute-when-the-stream-starts.patch
+647af3f1da43a75ef78705ff12d57a276987cb405eb9229044f45ae5159ac56e7054d7447476797cf6305b8d744b8279cfe366e81514f9505c75495fd0e2de6d  0026-power-supply-qcom_smbx-use-the-SMB5-register-scales-.patch
+d17fa5d34c82c0df34fc881507d0f98799449a77c91fc5f70c3d5c1e727ae0ff7266a06779125a7338319833776292e596b45f333caf9c1b67103f999f72312d  0027-power-supply-bq27xxx-report-the-BQ27742-cell-protect.patch
+53b6c87df6b941d5bf7ece37f8594967f50335476a4ebb252e9edc70433090da9721418b5a1e4a37f339cf7d09c21ff3e735ae496781156ea3a0cc85998ca27a  0028-power-supply-add-the-Surface-Duo-battery-pack-manage.patch
+89b17fe76659837603f0dc56a5610b6b3647ece5264bca7d70a516cee9d8d63097b3af8f5d906cfb8db81b0b81d8549af6562357b7b64c0ca4f540af5d8ac0f8  0029-misc-fastrpc-Allocate-message-buffer-from-remote-hea.patch
+"

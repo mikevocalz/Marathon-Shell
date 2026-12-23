@@ -69,7 +69,7 @@ The panel and touch drivers are absent from v7.3.8, so those must be carried.
 | [postmarketOS-style port](https://github.com/collaboratetech/PostMarketOS-Surface-DUO) | `206ebb77`, 2026-11-14 | GPL-3.0 | Vendor 4.14; Phosh on both screens. `kygol304` is the same commit |
 | [Droidian](https://github.com/agentsco-lab/surfaceduo-droidian) | page only; clone refused | Mixed | Android 11 vendor drivers. Broadest feature list, different architecture |
 | [Hingeboard](https://github.com/brysonwf/hingeboard) | `00f1aa94`, 2026-12-22 | GPL-2.0 | Keyboard-on-one-panel behaviour |
-| [Mu UEFI for Duo](https://github.com/WOA-Project/mu_andromeda_platforms) | README and Epsilon build scripts inspected 2026-12-23 | BSD-2-Clause (README claim; verify submodules/artifacts) | Exact-device Epsilon UEFI and BootShim reference; see [dedicated audit](../SURFACE_DUO_PROJECT_MU_UEFI.md) |
+| [Mu UEFI for Duo](https://github.com/WOA-Project/mu_andromeda_platforms) | README and Epsilon build scripts inspected 2026-12-23 | BSD-2-Clause (README claim; verify submodules/artifacts) | Exact-device Epsilon UEFI and BootShim reference; see [dedicated audit](../../research/SURFACE_DUO_PROJECT_MU_UEFI.md) |
 | [UniXNU-epsilon](https://github.com/SE-Terry/UniXNU-epsilon) | `1697218b`, 2026-11-17 | none stated | Measured memory map, interrupt and timer facts for non-Linux kernels |
 | [U-Boot](https://github.com/u-boot/u-boot) | `904d52b`, 2026-12-21 | GPL-2.0 | Has SM8150 clock and pinctrl drivers and the Duo device tree. No one here has shown it booting a Duo |
 
@@ -107,15 +107,14 @@ done, not a reason to do it here.
 | [PR #23](https://github.com/mikevocalz/Marathon-Shell/pull/23), `docs/DUAL_SCREEN.md` | Fold contract, simulator, companion pane |
 | `scripts/device/fold-layout.sh stream` | Accepts posture samples from any source |
 | `devices/oneplus/enchilada`, `socs/sdm845.toml` | Qualcomm phone layout. Dormant, and its GPU was never brought up |
-| `packaging/packages/linux-marathon` | Kernel package pattern. It pins an SDM845 6.14-rc5 tree, so the Duo needs its own package |
+| `packaging/packages/linux-marathon` | Kernel package pattern. It pins an SDM845 6.14-rc5 tree, so the Duo has its own, [`linux-surface-duo`](../../packaging/packages/linux-surface-duo/README.md) |
 | `scripts/flash/flash-minimal-mp01.sh` | Slot selection handling only. Do not reuse its writes |
 
 ## What is left to write
 
-1. A `linux-surface-duo` package from the 7.3 series and Marathon's config.
-2. A RAM-boot image target.
-3. A libssc process that prints posture lines for `fold-layout.sh stream`.
-4. Two-output support in the compositor. It uses one `QWaylandOutput` and
+1. A RAM-boot image target.
+2. A libssc process that prints posture lines for `fold-layout.sh stream`.
+3. Two-output support in the compositor. It uses one `QWaylandOutput` and
    `primaryScreen()` throughout. None of the projects above supplies this.
-5. Firmware import from the user's own phone, read-only.
-6. Panel-aware lock, keyboard, dialogs and task switching.
+4. Firmware import from the user's own phone, read-only.
+5. Panel-aware lock, keyboard, dialogs and task switching.
