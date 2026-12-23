@@ -40,7 +40,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
   actions: read
 
 concurrency:
@@ -53,6 +53,9 @@ defaults:
 jobs:
   store:
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write # the ci-* draft releases
+      actions: read
     outputs:
       devices: ${{ steps.matrix.outputs.devices }}
       deps: ${{ steps.matrix.outputs.deps }}
@@ -113,6 +116,9 @@ jobs:
     needs: store
     if: needs.store.outputs.devices != '[]'
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write # the ci-* draft releases
+      actions: read
     timeout-minutes: 350
     strategy:
       fail-fast: false
@@ -135,6 +141,9 @@ jobs:
     needs: store
     if: needs.store.outputs.devices != '[]'
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write # the ci-* draft releases
+      actions: read
     timeout-minutes: 350
     strategy:
       fail-fast: false
@@ -157,6 +166,9 @@ jobs:
     needs: [store, packages-deps]
     if: ${{ !cancelled() && needs.store.result == 'success' && needs.store.outputs.devices != '[]' }}
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write # the ci-* draft releases
+      actions: read
     timeout-minutes: 350
     strategy:
       fail-fast: false
@@ -182,6 +194,9 @@ jobs:
     needs: [store, packages-2]
     if: ${{ !cancelled() && needs.store.result == 'success' && needs.store.outputs.devices != '[]' }}
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write # the ci-* draft releases
+      actions: read
     timeout-minutes: 350
     strategy:
       fail-fast: false

@@ -40,16 +40,22 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      # Inputs reach the scripts as variables, never as script text.
+      BASE: ${{ inputs.base }}
+      VENDOR: ${{ inputs.vendor }}
+      TARGET: ${{ inputs.target }}
+      FILES: ${{ inputs.files }}
+      OUT: ${{ inputs.out }}
     steps:
       - name: Fetch
         run: |
           set -euo pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq attr >/dev/null
           mkdir -p w/files && cd w
-          gh release download "${{ inputs.base }}" -p "${{ inputs.vendor }}"
-          gh release download "${{ inputs.target }}" -p "${{ inputs.files }}"
-          zstd -dq "${{ inputs.vendor }}" -o vendor.img
-          tar --zstd -xf "${{ inputs.files }}" -C files
+          gh release download "$BASE" -p "$VENDOR"
+          gh release download "$TARGET" -p "$FILES"
+          zstd -dq "$VENDOR" -o vendor.img
+          tar --zstd -xf "$FILES" -C files
           sha256sum vendor.img
           (cd files && find . -type f | sort | xargs sha256sum)
       - name: Patch
@@ -87,8 +93,8 @@ jobs:
           ls -la m/lib64/libdrm.so m/etc/seccomp_policy 2>&1 | head -3
           sudo umount m
           e2fsck -fn vendor.img >/dev/null
-          zstd -19 -T0 -q vendor.img -o "${{ inputs.out }}"
+          zstd -19 -T0 -q vendor.img -o "$OUT"
           sha256sum vendor.img
-          sha512sum "${{ inputs.out }}"
+          sha512sum "$OUT"
       - name: Upload
-        run: gh release upload "${{ inputs.target }}" "w/${{ inputs.out }}" --clobber
+        run: gh release upload "$TARGET" "w/$OUT" --clobber

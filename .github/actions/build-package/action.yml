@@ -138,6 +138,7 @@ runs:
         MARATHON_CCACHE_DIR: ${{ steps.store.outputs.cache == 'true' && '/mb/ccache' || '' }}
         MARATHON_APK_WORK_DIR: ${{ steps.fetch.outputs.dir }}
         BUILD_DEVICE: ${{ inputs.device }}
+        GROUP: ${{ inputs.group }}
       run: |
         start=$(date +%s)
         scripts/ci/in-fedora.sh '
@@ -153,7 +154,7 @@ runs:
           ls | grep -vxF -f /mb/before > /mb/built || { echo "error: built no apks" >&2; exit 1; }
           cat /mb/built
           tar -cf /mb/out/group.tar -T /mb/built'
-        echo "::notice::${{ inputs.group }}: built in $(( $(date +%s) - start ))s"
+        echo "::notice::$GROUP: built in $(( $(date +%s) - start ))s"
         [ -z "$MARATHON_CCACHE_DIR" ] || sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/mb/ccache"
 
     - name: Add to the store
