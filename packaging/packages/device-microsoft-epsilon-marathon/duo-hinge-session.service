@@ -1,0 +1,17 @@
+# The hinge's angle to the shell: two screens from ajar to flat, one closed or
+# folded back. The two panels are 1350x1800 with 84 pixels of hinge between
+# them, as Microsoft's own layout has it.
+[Unit]
+Description=Surface Duo posture for the Marathon shell
+ConditionUser=!root
+ConditionFirmware=device-tree-compatible(microsoft,surface-duo)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/marathon/hinge.py VERTICAL 2784 1800 1350 1434 --limits 20 170 340 --margin 3 --channel /run/marathon-hinge/angle
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

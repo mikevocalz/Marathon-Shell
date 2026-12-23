@@ -1,6 +1,6 @@
 # Microsoft Surface Duo 1 (Epsilon) — Marathon port plan
 
-**Status: bring-up research and profile scaffold; not a bootable Marathon image.** This document records the external hardware work, the pieces Marathon already has, the missing integration, and a safe implementation sequence. Do not interpret a Linux port working on this phone as proof that Marathon works on it.
+**Status: every part is written and checked without a phone; none has run on one.** This document records the external hardware work, what Marathon has now, and the safety rules. [The device's README](../devices/microsoft/epsilon/README.md) has the build and boot steps and lists what was checked and how. Do not interpret a Linux port working on this phone as proof that Marathon works on it.
 
 ## Hardware identity
 
@@ -19,20 +19,28 @@
 - [PR #23 — Duo simulator, native companion windows and Linux hinge input](https://github.com/mikevocalz/Marathon-Shell/pull/23) is merged.
 - `docs/DUAL_SCREEN.md` provides a posture simulator, companion-window workflow, fold-layout contract and generic IIO hinge reader.
 - `scripts/device/fold-layout.sh` accepts classified posture/geometry events.
-- The current shell still documents one Qt window spanning two regions; it does **not** drive two independent DRM outputs.
-- `scripts/device/hinge.py` only discovers a uniquely labelled Linux IIO angle channel. The Duo's hinge is a sensor-DSP sensor read through libssc, so it needs a small bridge into `fold-layout.sh stream`.
+- The shell has a window on each of the Duo's panels, with the second panel's power, backlight and frame pacing handled apart (`docs/DUAL_SCREEN.md`, Two screens).
+- `scripts/device/hinge.py` reads the hinge angle from a file that `duo-hinge` keeps, because the Duo's hinge is a sensor-DSP sensor and not a Linux IIO channel.
 
-## Required Marathon work
+## The port's parts
 
-1. **Kernel backend:** `packaging/packages/linux-surface-duo` packages Linux 7.3.8 longterm with 28 of the 29 SurfaceDuoLinux patches (not its boot logo). Boot it from RAM on a phone next. Then add call-audio and modem patches from Linux-duo one group at a time. Record base commit, patch order, hashes, authorship and SPDX/license for every imported patch.
-2. **Board boot:** add an ABL `fastboot boot` RAM-boot image builder and validation. The manifest's `fastboot-ramboot` method is intentionally non-installing. No `fastboot flash`, vbmeta changes, persistent slot changes, GPT writes, bootloader relock or partition installer.
-3. **Physical displays:** implement and validate two DRM/KMS connectors/CRTCs, per-panel modes, independent backlight/power/DPMS, hotplug/resume and compositor output mapping. The device-tree and panel drivers are kernel work; Marathon must consume the resulting outputs.
-4. **Touch:** use the in-kernel `surface-duo-touch` driver, map each of its two input devices to the correct output, transform for rotation and folded postures, and test simultaneous touch.
-5. **Posture:** bridge SLPI hinge/Hall/accelerometer events to a device service; publish a single atomic folding-feature update with correct bounds, orientation, posture and stale/lost-sensor reset behavior.
-6. **Graphics:** validate Adreno 640 with Mesa Freedreno/Turnip on Marathon's Qt/Wayland stack; keep MSAA and optional effects disabled until measured.
-7. **Device services:** integrate audio/mics, Wi-Fi, Bluetooth, modem, GNSS, battery/charging, cameras, haptics, suspend/wake and fingerprint only as each subsystem passes device tests. Firmware comes from the user's own device; don't redistribute proprietary blobs.
-8. **Shell UX:** adapt the existing Qt/Tron shell to independent outputs and posture transitions. Keep companion apps, keyboard, task switcher, lock screen and dialogs panel-aware. Do not replace Marathon with the Rust/Smithay `item` compositor or another project's shell.
-9. **Verification:** unit tests for manifest and adapters; build tests; boot logs; both-panel/touch/posture/rotation/suspend tests on real hardware. Mark every capability false until the Marathon integration itself passes.
+| Part | State | Where |
+|---|---|---|
+| Kernel | Linux 7.3.8 with 28 SurfaceDuoLinux patches and one of ours for restarting. Builds; boots in QEMU | `packaging/packages/linux-surface-duo` |
+| Board boot | RAM-boot image builder, memory loader and host script. No flash command exists in it | `scripts/duo`, `scripts/build-surface-duo-image.sh` |
+| Displays | A window and an output for each panel | `shell/src/wayland/companionscreen.cpp`, `duo-shell-session` |
+| Touch | Each controller half mapped to its own output | `60-duo-display.rules`, `duo-shell-session` |
+| Posture | Hinge angle to the shell, and a lid switch made from it | `duo-hinge`, `duo-hinge-session.service` |
+| Firmware | Read from the user's own phone at every start, never shipped | `duo-firmware` |
+| Audio, Wi-Fi, Bluetooth, sensors, camera | Services and configuration in place | `device-microsoft-epsilon-marathon`, `surface-duo-audio`, `libcamera` |
+| Graphics | Freedreno and Turnip selected, MSAA off until measured | `devices/microsoft/epsilon/device.toml` |
+
+What remains needs a phone, in this order:
+
+1. Boot the RAM shell and read the kernel log. Then boot Marathon.
+2. Check both panels, touch on each, and every posture.
+3. Check Wi-Fi, Bluetooth, sound, sensors, charging and the camera one at a time. Set a capability in the manifest only after its test passes.
+4. Add Linux-duo's call-audio and modem patches one group at a time for telephony.
 
 ## Kernel strategy
 
@@ -56,7 +64,8 @@ Do not combine patches from different kernel bases without rebasing and testing.
 - Use only documented RAM boot (`fastboot boot`) for initial bring-up.
 - Never relock the bootloader, enroll a custom key, or write GPT, boot, vendor_boot, dtbo or vbmeta.
 - `fastboot --set-active=a` is allowed only immediately before `fastboot boot`, which the Duo refuses without it. Other ports report that the selection does not survive a reboot. Record `fastboot getvar current-slot` before and after, and stop if it persists. Never change slots from Linux.
-- Do not use plain `reboot` from Linux; other ports report that it hangs.
+- Linux Duo Bench reports that `reboot` hangs. Kernel patch 0030 restarts through PS_HOLD instead; until that is seen to work, hold the power button if a restart does not come.
+- The phone's storage stays read-only to Marathon: the loader and `59-duo-storage.rules` set it, and `rmtfs` keeps the modem's writes in memory.
 - Watch both battery temperatures during any charging test.
 - Do not ship an installer, flasher or destructive recovery workflow in this port.
 - Test one kernel/device-tree change per boot cycle; keep serial/USB recovery notes and hashes.
@@ -127,8 +136,8 @@ Each lane is a separate subagent with its own files. A reviewer that wrote none 
 |---|---|---|
 | Kernel | `linux-surface-duo` package | Builds from pinned sources with a provenance list |
 | Boot | RAM-boot image target | Image passes size and device-tree checks; no write command exists |
-| Posture | libssc bridge | Recorded samples produce the expected fold events, including sensor loss |
-| Displays | Two compositor outputs and touch mapping | Simulator tests pass, then both panels on hardware |
+| Posture | `duo-hinge` | Recorded samples produce the expected fold events, including sensor loss |
+| Displays | Two compositor outputs and touch mapping | Simulator and two-output VM tests pass, then both panels on hardware |
 | Experience | Posture layouts | Design steps 1 to 8 are complete |
 | Boot-chain audit | Project Mu / BootShim research | Epsilon platform initialization, image handoff and license/provenance review documented; no persistent flash path |
 | Review | Licenses, safety and evidence | Every capability set to true links to a device test |

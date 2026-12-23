@@ -1,0 +1,18 @@
+[Unit]
+Description=Files for the Surface Duo's sensor processor
+ConditionFirmware=device-tree-compatible(microsoft,surface-duo)
+ConditionPathExists=/run/duo/sensors
+# Not Requires: only the sensor processor matters here, and the wait below is
+# for that one.
+Wants=duo-dsps.service
+After=duo-dsps.service
+
+[Service]
+ExecStartPre=/usr/bin/udevadm wait --timeout=20 /dev/fastrpc-sdsp
+ExecStart=/usr/bin/hexagonrpcd -f /dev/fastrpc-sdsp -d sdsp -s -R /run/duo/sensors
+# Right after the device appears it can still answer EBUSY.
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

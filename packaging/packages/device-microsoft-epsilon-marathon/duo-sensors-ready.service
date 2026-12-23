@@ -1,0 +1,14 @@
+[Unit]
+Description=Wait for the Surface Duo's sensors
+ConditionFirmware=device-tree-compatible(microsoft,surface-duo)
+Requires=duo-sensor-files.service
+After=duo-sensor-files.service
+Before=iio-sensor-proxy.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# iio-sensor-proxy started before they answer reads the light as 0 lux for
+# good.
+ExecStart=/usr/libexec/marathon/duo-hinge --wait 60 ambient_light
+TimeoutStartSec=90

@@ -1,0 +1,26 @@
+hexagonrpcd: keep serving after a request it cannot handle
+
+invoke_requested_procedure() returns 1, with an AEE error already in
+`result`, for an unknown handle or method. The listener loop treated that
+as fatal and the daemon exited. The Surface Duo's sensor DSP asks for a
+local "sns_registry" interface that hexagonrpcd does not have, then calls
+handle 0xffffffff, so the DSP lost its file service a few seconds after
+boot (hexagonrpc issue #23). Send the error back and keep listening; the
+error reply carries no output buffers.
+
+--- a/hexagonrpcd/listener.c
++++ b/hexagonrpcd/listener.c
+@@ -312,7 +312,12 @@
+ 		ret = invoke_requested_procedure(n_ifaces, ifaces,
+ 						 handle, sc, &result,
+ 						 decoded, &returned);
+-		if (ret)
++		if (ret == 1) {
++			/* keep serving: the AEE error in result goes back to the DSP, with no output buffers */
++			returned = NULL;
++			sc = REMOTE_SCALARS_MAKE(REMOTE_SCALARS_METHOD(sc), REMOTE_SCALARS_INBUFS(sc), 0);
++			ret = 0;
++		} else if (ret)
+ 			break;
+ 
+ 		if (decoded != NULL)

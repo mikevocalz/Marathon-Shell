@@ -9,7 +9,8 @@
                                 its root does not boot from a userdata carrier;
                                 --layers names its device layer
   devices.py caps <target>      print the target's capabilities as KEY=value
-                                lines for build-image.sh (CAP_DECKARD=1, ...)
+                                lines for build-image.sh (CAP_DECKARD=1, ...),
+                                with its class and boot method
   devices.py ota <target>       print the target's update templates directory
                                 under packaging/ota (sysupdate.d, carrier/...)
   devices.py overlay <id>       print the depends= the device's overlay must
@@ -111,6 +112,7 @@ class Tree:
                 elif caps.setdefault(key, value) != value:
                     raise KeyError(f"manifests give target {target!r} different {key}: {caps[key]!r}, {value!r}")
         caps["class"] = devices[0]["class"]
+        caps["boot"] = devices[0]["boot"]["method"]
         return caps
 
     def ota_templates(self, target: str) -> str:

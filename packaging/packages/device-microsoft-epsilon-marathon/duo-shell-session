@@ -1,0 +1,35 @@
+#!/bin/sh
+# The shell on both screens, on the Adreno 640. The right screen is the
+# primary one: the camera and the earpiece are on that half, so it is the one
+# in use when the phone is folded back. Each output names its touchscreen's
+# node, which Qt otherwise maps to the primary screen.
+set -eu
+unset QT_SCALE_FACTOR QT_SCREEN_SCALE_FACTORS QT_FONT_DPI
+if udevadm wait --timeout=20 /dev/dri/duo-display /dev/dri/renderD128 2> /dev/null; then
+	udevadm wait --timeout=10 /dev/input/duo-touch-right /dev/input/duo-touch-left 2> /dev/null ||
+		echo 'duo-shell-session: a touchscreen is missing' >&2
+	touch() {
+		node=$(readlink -e "/dev/input/duo-touch-$1") || return 0
+		printf ',"touchDevice":"%s"' "$node"
+	}
+	kms=$XDG_RUNTIME_DIR/duo-eglfs-kms.json
+	cat > "$kms" <<-JSON
+	{"device":"/dev/dri/duo-display","hwcursor":false,"virtualDesktopLayout":"horizontal","outputs":[
+	{"name":"DSI2","mode":"current","primary":true,"virtualIndex":0$(touch right)},
+	{"name":"DSI1","mode":"current","virtualIndex":1$(touch left)}]}
+	JSON
+	export QT_QPA_PLATFORM=eglfs
+	export QT_QPA_EGLFS_INTEGRATION=eglfs_kms
+	export QT_QPA_EGLFS_KMS_ATOMIC=1
+	export QT_QPA_EGLFS_KMS_CONFIG="$kms"
+	export QSG_RHI_BACKEND=opengl
+	export MARATHON_COMPANION_SCREEN=DSI1
+	unset QT_QUICK_BACKEND
+else
+	echo 'duo-shell-session: no display controller or render node; software framebuffer' >&2
+	export QT_QPA_PLATFORM=linuxfb:fb=/dev/fb0
+	export QT_QUICK_BACKEND=software
+	export QSG_RENDER_LOOP=basic
+	export QT_QPA_FB_FORCE_FULLSCREEN=1
+fi
+exec /usr/bin/marathon-shell-session "$@"

@@ -1,0 +1,56 @@
+From 13862a3e7528790dfbd79cc941278bf3779628d2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 12:55:43 -0500
+Subject: [PATCH] feat(ramboot): a root for a device that runs Marathon from
+ memory
+
+The Surface Duo's bootloader can only fastboot boot an image; its root
+goes to memory over USB (Marathon-Shell scripts/duo). build-image.sh
+writes ramboot.conf into mkosi.extra from the manifest's boot.method, as
+it writes carrier.conf:
+
+- mkosi-configure.py: such a tree builds the root alone.
+- mkosi.finalize: the root keeps its /etc. It needs no initramfs.
+---
+ mkosi.finalize             | 6 ++++++
+ scripts/mkosi-configure.py | 6 ++++--
+ 2 files changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/mkosi.finalize b/mkosi.finalize
+index 338d0aa..218b9c9 100755
+--- a/mkosi.finalize
++++ b/mkosi.finalize
+@@ -154,7 +154,13 @@ esac
+ CARRIER_ROOT=""
+ [ -f "$BUILDROOT/usr/share/marathon/carrier.conf" ] && CARRIER_ROOT=1
+ 
++# A root that runs from memory (ramboot.conf, likewise) is started by the
++# RAM-boot image's own init, which has no systemd-confext either.
++RAMBOOT_ROOT=""
++[ -f "$BUILDROOT/usr/share/marathon/ramboot.conf" ] && RAMBOOT_ROOT=1
++
+ NEED_ETC_STASH=""
++[ -n "$RAMBOOT_ROOT" ] && NEED_ETC_STASH=1
+ [ -n "$CARRIER_ROOT" ] && NEED_ETC_STASH=1
+ [ -n "$PI_BASE_FIRMWARE_BOOT" ] && NEED_ETC_STASH=1
+ [ -n "$UBOOT_SCRIPT_BOOT" ] && NEED_ETC_STASH=1
+diff --git a/scripts/mkosi-configure.py b/scripts/mkosi-configure.py
+index 8d25333..98abe2f 100755
+--- a/scripts/mkosi-configure.py
++++ b/scripts/mkosi-configure.py
+@@ -106,8 +106,10 @@ def main() -> int:
+         # ext4 file on the phone's carrier partition, booted by a kernel,
+         # initramfs and ESP made from its /boot. The image is that root
+         # partition alone. build-image.sh writes carrier.conf from the
+-        # device's manifest.
+-        if os.path.exists(os.path.join(srcdir, "mkosi.extra/usr/share/marathon/carrier.conf")):
++        # device's manifest. A device whose bootloader starts everything
++        # from memory (ramboot.conf, the Surface Duo) takes the same root.
++        if any(os.path.exists(os.path.join(srcdir, "mkosi.extra/usr/share/marathon", conf))
++               for conf in ("carrier.conf", "ramboot.conf")):
+             config["Bootable"] = "disabled"
+             repart = config.get("RepartDirectories") or []
+             if len(repart) != 1:
+-- 
+2.43.0
+

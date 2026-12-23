@@ -1,0 +1,36 @@
+#!/bin/sh
+# Bring up Bluetooth, from SurfaceDuoLinux's sd1-start-bluetooth. The kernel
+# asks the chip for its version only in the first seconds, gets no answer and
+# gives up; its driver bound again later works. And the bootloader does not
+# pass on the address, so the controller waits for one (duo-firmware read it
+# from the phone).
+set -u
+driver=/sys/bus/serial/drivers/hci_uart_qca
+device=serial0-0
+
+configured() { timeout 5 btmgmt info < /dev/null 2> /dev/null | grep -q '^hci0:'; }
+answers() { configured || timeout 5 btmgmt config < /dev/null 2> /dev/null | grep -q '^hci0:'; }
+wait_for() {
+	n=$2
+	while [ "$n" -gt 0 ]; do
+		"$1" && return 0
+		sleep 1
+		n=$((n - 1))
+	done
+	return 1
+}
+
+for try in 1 2 3; do
+	answers && break
+	echo "no answer from the chip, binding its driver again ($try)"
+	[ ! -e "$driver/$device" ] || echo "$device" > "$driver/unbind"
+	sleep 2
+	echo "$device" > "$driver/bind"
+	wait_for answers 12 && break
+done
+answers || { echo "Bluetooth does not answer" >&2; exit 1; }
+if ! configured; then
+	[ -r /run/duo/bluetooth-address ] || { echo "no Bluetooth address on this phone" >&2; exit 1; }
+	timeout 10 btmgmt --index 0 public-addr "$(cat /run/duo/bluetooth-address)" < /dev/null > /dev/null 2>&1
+	wait_for configured 20 || { echo "the Bluetooth address was not accepted" >&2; exit 1; }
+fi

@@ -1,0 +1,28 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Make the speaker's DSP tuning and protection from this phone's own
+# calibration database, for the kernel to load. From OpenDuo1's
+# duo1-speaker-tuning; without these files the speaker plays untuned.
+#
+#   surface-duo-speaker-tuning VENDOR OUT_DIR
+#
+# VENDOR is the phone's vendor partition, mounted. The files are vendor
+# data: they stay on the phone.
+set -eu
+vendor=$1 out=$2
+tools=/usr/share/surface-duo-audio
+# Microsoft ships two tunings; the bootloader names this phone's.
+region=$(tr ' ' '\n' < /proc/cmdline | sed -n 's/^androidboot.hardware.audio.tuning=//p' | head -n 1)
+case $region in a) upper=A ;; *) region=b upper=B ;; esac
+cal=$vendor/etc/acdbdata/Surface/region/$region
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+python3 -I $tools/acdb-topologies.py "$cal/SURFACE_${upper}_Global_cal.acdb" \
+	--avcs-blob "$tmp/avcs-topologies.bin" > /dev/null
+python3 -I $tools/acdb-cal.py "$cal/SURFACE_${upper}_Speaker_cal.acdb" 14 --gain-db 8 \
+	--copp-blob "$tmp/speaker-copp.bin" --afe-blob "$tmp/speaker-afe.bin" > /dev/null
+for f in avcs-topologies.bin speaker-copp.bin speaker-afe.bin; do
+	[ -s "$tmp/$f" ]
+done
+mkdir -p "$out"
+cp "$tmp"/*.bin "$out/"

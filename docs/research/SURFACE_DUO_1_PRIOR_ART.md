@@ -110,11 +110,15 @@ done, not a reason to do it here.
 | `packaging/packages/linux-marathon` | Kernel package pattern. It pins an SDM845 6.14-rc5 tree, so the Duo has its own, [`linux-surface-duo`](../../packaging/packages/linux-surface-duo/README.md) |
 | `scripts/flash/flash-minimal-mp01.sh` | Slot selection handling only. Do not reuse its writes |
 
-## What is left to write
+## What was left to write, and where it is
 
-1. A RAM-boot image target.
-2. A libssc process that prints posture lines for `fold-layout.sh stream`.
-3. Two-output support in the compositor. It uses one `QWaylandOutput` and
-   `primaryScreen()` throughout. None of the projects above supplies this.
-4. Firmware import from the user's own phone, read-only.
-5. Panel-aware lock, keyboard, dialogs and task switching.
+1. RAM-boot image: `scripts/duo`. The header values, the device-tree changes and
+   the overlay labels are SurfaceDuoLinux's (MIT).
+2. Hinge: `duo-hinge`, over SurfaceDuoLinux's reader of the sensor DSP (MIT).
+   libssc has no hinge type, so it is not used for this.
+3. Two outputs in the compositor: `shell/src/wayland/companionscreen.cpp`. None
+   of the projects above supplied it.
+4. Firmware import, read-only: `duo-firmware`. It covers what SurfaceDuoLinux and
+   OpenDuo1 copy, but links to the mounted partitions instead of copying them.
+5. Lock, keyboard, dialogs and task switching stay on the primary screen, and the
+   second one goes dark for them (`docs/DUAL_SCREEN.md`).

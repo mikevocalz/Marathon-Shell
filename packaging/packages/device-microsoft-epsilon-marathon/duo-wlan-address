@@ -1,0 +1,2 @@
+#!/bin/sh
+exec ip link set dev "$1" address "$(cat /run/duo/wlan-address)"

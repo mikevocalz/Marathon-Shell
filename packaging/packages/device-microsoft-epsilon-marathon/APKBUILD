@@ -1,0 +1,94 @@
+# The first Surface Duo's session on its two screens, UI profile and board
+# policy. What every phone carries is marathon-phone's; the kernel, the
+# sound configuration and the sensor processor's file server are packages of
+# their own, the last two for their licenses. No firmware is shipped:
+# duo-firmware reads the phone's own on every start.
+# duo_ssc.py, duo_imx351.py and duo-bluetooth come from SurfaceDuoLinux
+# (https://github.com/atzandrew/SurfaceDuoLinux at
+# 09587efdd13b7c6bba6903d7752e3d3b3040e121, MIT: LICENSE.SurfaceDuoLinux).
+pkgname=device-microsoft-epsilon-marathon
+pkgver=1.0.0
+pkgrel=0
+pkgdesc="Microsoft Surface Duo (1st generation) Marathon session, UI profile and board policy"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="aarch64"
+license="Apache-2.0 AND MIT"
+options="!check"
+depends="device-microsoft-epsilon marathon-phone surface-duo-audio hexagonrpcd-surface-duo rmtfs tqftpserv
+ bluez-btmgmt dconf linux-firmware-ath10k linux-firmware-qca
+ mesa-vulkan-freedreno python3"
+source="device-profile.conf duo-shell-session greetd-duo.toml duo-session.conf
+ 59-duo-storage.rules 60-duo-display.rules 61-duo-sensors.rules 62-duo-wlan.rules
+ duo-read-only duo-wlan-address duo-wlan.nm.conf
+ duo-firmware duo-firmware.service duo_imx351.py
+ duo-remoteproc duo-dsps.service duo-modem.service duo-rmtfs.conf duo-populate.conf
+ duo-bluetooth duo-bluetooth.service
+ duo-sensor-files.service duo-sensors-ready.service duo-sensor-proxy.conf
+ duo-hinge duo-hinge.service duo-hinge-session.service duo_ssc.py
+ duo.modprobe.conf duo-sleep.conf duo.preset LICENSE.SurfaceDuoLinux"
+
+package() {
+	local sd="$pkgdir/usr/lib/systemd/system" exec="$pkgdir/usr/libexec/marathon"
+	install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
+	install -Dm644 "$srcdir/greetd-duo.toml" "$pkgdir/etc/greetd/duo-config.toml"
+	install -Dm644 "$srcdir/duo-session.conf" "$sd/greetd.service.d/50-duo-session.conf"
+	install -Dm755 -t "$exec" "$srcdir/duo-shell-session" "$srcdir/duo-firmware" "$srcdir/duo-remoteproc" \
+		"$srcdir/duo-bluetooth" "$srcdir/duo-hinge" "$srcdir/duo-read-only" "$srcdir/duo-wlan-address"
+	install -Dm644 -t "$pkgdir/usr/lib/marathon/duo" "$srcdir/duo_ssc.py" "$srcdir/duo_imx351.py"
+	install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" "$srcdir/59-duo-storage.rules" "$srcdir/60-duo-display.rules" \
+		"$srcdir/61-duo-sensors.rules" "$srcdir/62-duo-wlan.rules"
+	install -Dm644 "$srcdir/duo-wlan.nm.conf" "$pkgdir/usr/lib/NetworkManager/conf.d/60-duo-wlan.conf"
+	install -Dm644 -t "$sd" "$srcdir/duo-firmware.service" "$srcdir/duo-dsps.service" "$srcdir/duo-modem.service" \
+		"$srcdir/duo-bluetooth.service" "$srcdir/duo-sensor-files.service" "$srcdir/duo-sensors-ready.service" \
+		"$srcdir/duo-hinge.service"
+	# Before anything asks for firmware, as marathon-stock-firmware is.
+	install -d "$sd/sysinit.target.wants"
+	ln -s ../duo-firmware.service "$sd/sysinit.target.wants/duo-firmware.service"
+	install -Dm644 "$srcdir/duo-rmtfs.conf" "$sd/rmtfs.service.d/50-duo.conf"
+	install -Dm644 "$srcdir/duo-populate.conf" "$sd/tqftpserv-populate-readwrite.service.d/50-duo.conf"
+	install -Dm644 "$srcdir/duo-sensor-proxy.conf" "$sd/iio-sensor-proxy.service.d/50-duo.conf"
+	install -Dm644 "$srcdir/duo.preset" "$pkgdir/usr/lib/systemd/system-preset/05-duo.preset"
+	install -Dm644 "$srcdir/duo-sleep.conf" "$pkgdir/usr/lib/systemd/sleep.conf.d/50-duo.conf"
+	install -Dm644 "$srcdir/duo.modprobe.conf" "$pkgdir/usr/lib/modprobe.d/duo.conf"
+	install -Dm644 "$srcdir/LICENSE.SurfaceDuoLinux" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.SurfaceDuoLinux"
+	# The session's half of the hinge: hinge.py comes with marathon-shell.
+	install -Dm644 "$srcdir/duo-hinge-session.service" "$pkgdir/usr/lib/systemd/user/duo-hinge-session.service"
+	install -d "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+	ln -s ../duo-hinge-session.service \
+		"$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/duo-hinge-session.service"
+}
+
+sha512sums="
+ad2a3593f45f2643f5d355eca58d0d632d5286fc36361d6f17966e90d5658d5813b659b0fbc6865b9e2c40f6bcd8e5c16ffb8f821accc694c220ccb9d6538a8c  device-profile.conf
+c8668c5c7c5c9c1e7d0bd4f89c4c224fedb7f2bdf62b25e0bc9adffc760bc33a10cbb84091cbc09047c32f3b14080a681887d808dd5f5a8630a8166c04d2677f  duo-shell-session
+a18a380447b6f7419fe8aca02c44ef078657519d809794894251eacf2a3c11f3b3625bcc205b95effce594b0ffd4f6985563556cd2bab6cce92753854bfea02c  greetd-duo.toml
+4bd10cb678ef5506a78a1897fab549ba54f3b928ae3aa7519d1e43c6cdb0e01e184a878da81d38f631761a3444a26680930be06d9fd18736c78095b69407e3cb  duo-session.conf
+5ccee91107b24628d10f4184c3e03e8a1d0553f2431be9c9b34317c70b06d78b81a74695573840bc6507685b4eea326212055e6c89eb999398cca89871a09dcd  59-duo-storage.rules
+7dfff5b88c86e3f243fe2786c51fbf8cf6ebbb36627c2e64651492a67ddc89f4deaa506a530f064d66e90aabf11c3da1ab78bd3531136eb2bd48ca8e12a15587  60-duo-display.rules
+21a08cd96f847b3077f1faa8006ce8bc230c57a8eb1f3141504af03cbabf52db552ce1b788d7b1be9ebab193d947f7ad7031e86a821cfde0356cf8491b19737c  61-duo-sensors.rules
+44010fe30632c94798a3eba192d676752285ac1b5f091fe242fbf11fdde8d0075c65e91e013295b79e43f73b5a4046120494ffedd743873100411ef7c3397133  62-duo-wlan.rules
+71970f606d903ac60a2d16d8f3fd4fc72e71f9edc4f7115681b0af494778b3a104148c8cf2c81590858f97ae2dbf093ad8b1e0878d8b42d076cd803bfd22a9d7  duo-read-only
+a5f36c595fc303b66b4536de9ec48a01020a69e078ffcc31af58d3166840e3ee2ed97471115a0e2d9788e99e6caa32e290885ed7a497d1230451620b1af6c227  duo-wlan-address
+fa6934a52f7ac03106e2f18e507c8d7db6ce8b8c12191762a497727bd6abdfb99e6e2040826ac192def267f865914ab6397a7b3a73fef24a88f8e8e0b48879f7  duo-wlan.nm.conf
+9b6e62f8dba8060bcff2d439e6cec20074cdff5f04264afc6cd047318f97a90055b2f14892c8d456933a7c8e12d7fd6ceaa50f26120afcc0eab2461be98656a3  duo-firmware
+c5f0a40acb3ab46afabfa5a5da6d35c49765584b98e053df7bec89777256fe5b187e6f9c6f11c47dcdb5e5319f56b4c2287b125045315eebb8d8c6267f7d0374  duo-firmware.service
+6ad1b720ca1febf654f2ee8a0a259fb47b9cbbd6b7b152527da60be384af6cc59f01d4b619dd10e55e541fa3f8b5237ee569000d42ff0e7c44247994791475b9  duo_imx351.py
+5fdd410a83442d6d001f5644e64d7c2627b012e2794ffd3dc14f0f1d7e38a86ccf44f7ccbbd786767f1db7cb5c6c9dde9aa39b2e255f1f2acc110103acdae830  duo-remoteproc
+d410db3712708e8f4b76d5143f8eb204aadfa88582335cb55173cce303533bee8be2d7bb5e8fae78816684ca29de82cae99a715bb76df8ad98b7b4cb0c47e5f6  duo-dsps.service
+bf390f4d281a6061b3eb3a3901aa4e771b8f8cbfa29ff2ac637241bcdb5bb98c3671e9441daf92d42ee63a1e06d210a8454993e98b6ae6d998c8806d8d7d09c8  duo-modem.service
+ffb6fb0afe4e7ddabb758ae69f9abe66b56a381d9be58aa17caab430daffbb449053aae5ba2cdcea26c2ea23adc3ca46af7782f6b1726d340e16108004286a05  duo-rmtfs.conf
+82e8fec30bc45f97f84d6f7434be3d9c51fb9daad2efc93763a86ff48d30c7141a29f90a77562eb443bd0d5aaf47b95ca48065d3451da92a1ea423f8ba892aa3  duo-populate.conf
+870528f34ae0239b85485979090239f62324ffb6b6169edf3bf419d982a4ffad32064bca3318766ac53698681a3a1810b20b69d2f0453152a2f51cd9928f6ddf  duo-bluetooth
+9d5d912327fc68d5f1609f4fdbff1f5fbcd3a348955b73735cb4d17c0e782ab93a4d59160d4e436fb2e65e946654ca99fa984ac9cab95ec4f73f2dd8cc4d6ccd  duo-bluetooth.service
+1cce221a311d8d74b2eb69782f897c9bb35cf4e0cbab8dc7841578df83d0d0979b86730f790300b05799a7e307ee215d4921c86dfbb3506f7ac558fb6b651a03  duo-sensor-files.service
+a3be664c88b4596532efa21e8d52ee2c3083b5b602b3b5220207361e0effdc403e9226f381ff097f7c9655b9de5415fcdfcab61ff668f1029ad32eace11e0d76  duo-sensors-ready.service
+342ba32b775b2d4cf715ab94815ad44afc8adf47c20b20ce9cdf19ccc554503866c3aceac1b6b8b515bbc23a5540fb4936fdbf8b29072cf15f68dc1aca9d28d4  duo-sensor-proxy.conf
+761c30ff8b7552093948884b379027640a1074931bfd1225151118025b91f1c703e529c95a8036951b286b1c9f62936b22a6332580dc79080996e6e16d78cc1d  duo-hinge
+55e6abf7991cf87d2bca7b77794bc2aecb944c4400d5850964933d21bc1ca75663d8d565f0a630a5e807115f78af80e38dcd18364d9dff9174a60427b2c735c7  duo-hinge.service
+48ded9568edee2032ab5d41b0d4519b203684263b9c72d303e3e39adc6cb129119e0a1d9871bce5754faa00d66d2717b2bf443bf5db6011e9d14387c9492ae32  duo-hinge-session.service
+ca67fa4067cdfae70be9b2dc5d0ea71d75bbcd7743eb8caf2b970dc17c7df69a22ac4ae8abec2d99496c59ffc24c769d44c7286955db1e9b16542ac1b6d83b33  duo_ssc.py
+9a673ece4f524b8002c066d618510214918b28a8c94e1c46f58add9cc3acc16385e8c316b5b19fea152c823d4e57719dbba758892f14d9702844971a303e4fc9  duo.modprobe.conf
+e60badd93792d6c21e3c103dbd23c05863417113dec3df343f9262d983440e2ba5e4290c485aa27a3d97c8f268db8000ba4033cecdd08b9ef3a51f071e354da3  duo-sleep.conf
+17ecc29cd49b7e651d2ab83f8a92f9e42263219db7f7c0d4456c4085bc1c60b8d469e90c1c602c6ebbba61c457acf40fb7093aae8694db21e02f8f7704d2354c  duo.preset
+9ed7504d5b7dca23ad816e6fff2562d17acd262ecab104917fd44ff907ad04a795ca467374e0ebc1fbd3c7739540e4b76f3556c1377f4ee6a73bdaa045e08011  LICENSE.SurfaceDuoLinux
+"

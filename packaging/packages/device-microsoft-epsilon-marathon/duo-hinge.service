@@ -1,0 +1,23 @@
+[Unit]
+Description=Surface Duo hinge angle and lid switch
+ConditionFirmware=device-tree-compatible(microsoft,surface-duo)
+After=duo-sensor-files.service
+
+[Service]
+Type=notify
+RuntimeDirectory=marathon-hinge
+ExecStart=/usr/libexec/marathon/duo-hinge /run/marathon-hinge/angle
+Restart=always
+RestartSec=3
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+DevicePolicy=closed
+DeviceAllow=/dev/uinput w
+RestrictAddressFamilies=AF_UNIX AF_QIPCRTR
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target

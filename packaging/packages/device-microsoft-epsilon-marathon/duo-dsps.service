@@ -1,0 +1,16 @@
+[Unit]
+Description=Surface Duo audio, compute and sensor processors
+ConditionFirmware=device-tree-compatible(microsoft,surface-duo)
+Wants=duo-firmware.service
+After=duo-firmware.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The camera's driver asks for its registers when it loads, so it loads now
+# (duo.modprobe.conf keeps udev from doing it earlier).
+ExecStart=-/usr/sbin/modprobe imx351
+ExecStart=/usr/libexec/marathon/duo-remoteproc adsp cdsp slpi
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,121 @@
+#!/bin/sh
+# The RAM-boot image's init (scripts/duo/build-ramboot.sh). It mounts nothing
+# from the phone's storage. It puts a network on the USB port, takes the
+# Marathon root from the computer into memory, checks it against the sum on
+# the kernel command line and starts it with a writable layer in memory.
+#
+#   marathon.root_sha256=, marathon.root_size=   the root it accepts; without
+#       them it stays here, for driver work
+#
+# With a key in the image (SSH_KEY at build time), ssh root@172.16.42.1 works
+# until the root starts.
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+PHONE=172.16.42.1 COMPUTER=172.16.42.2 PORT=4242
+
+say() { echo "marathon: $*" > /dev/kmsg; echo "marathon: $*" > /dev/console; }
+arg() { tr ' ' '\n' < /proc/cmdline | sed -n "s/^$1=//p" | tail -n 1; }
+wait_for() {
+	n=$1
+	shift
+	until "$@" > /dev/null 2>&1; do
+		n=$((n - 1))
+		[ "$n" -gt 0 ] || return 1
+		sleep 0.5
+	done
+}
+shell() {
+	say "$*"
+	while :; do setsid sh -c 'exec sh -l < /dev/console > /dev/console 2>&1'; sleep 1; done
+}
+
+B=/bin/busybox
+$B mkdir -p /proc /sys /dev /run /tmp /root /newroot /var/run /etc/dropbear
+$B mount -t proc proc /proc
+$B mount -t sysfs sysfs /sys
+$B mount -t devtmpfs devtmpfs /dev
+$B mkdir -p /dev/pts
+$B mount -t devpts devpts /dev/pts
+$B mount -t tmpfs -o mode=0755,size=90% tmpfs /run
+$B mount -t configfs configfs /sys/kernel/config
+/bin/busybox --install -s /bin
+say "$(uname -r) is up"
+
+# Nothing here or in the root may write to the phone's storage. Its disks
+# can appear late, so this runs every second while it waits and once more
+# before the root starts; the root's udev rule (59-duo-storage.rules) keeps it
+# so.
+protect() {
+	for d in /sys/class/block/sd* /sys/class/block/mmcblk*; do
+		[ ! -e "$d" ] || blockdev --setro "/dev/${d##*/}" || shell "${d##*/} stays writable; not going on"
+	done
+}
+protect
+(while :; do sleep 1; protect; done) &
+GUARD=$!
+
+# The same gadget marathon-usb-gadget makes, so the running system keeps it.
+usb() {
+	g=/sys/kernel/config/usb_gadget/g1
+	mkdir -p $g/strings/0x409 $g/configs/c.1/strings/0x409 $g/functions/ncm.usb0 || return 1
+	echo 0x18D1 > $g/idVendor
+	echo 0xD001 > $g/idProduct
+	echo Microsoft > $g/strings/0x409/manufacturer
+	echo "Surface Duo" > $g/strings/0x409/product
+	echo marathon-ramboot > $g/strings/0x409/serialnumber
+	echo "USB network" > $g/configs/c.1/strings/0x409/configuration
+	ln -s $g/functions/ncm.usb0 $g/configs/c.1/
+	wait_for 60 sh -c 'ls /sys/class/udc | grep -q .' || return 1
+	ls /sys/class/udc | head -n 1 > $g/UDC
+	NET=$(cat $g/functions/ncm.usb0/ifname)
+	wait_for 20 test -e "/sys/class/net/$NET"
+}
+ip link set lo up
+NET=$(arg marathon.net)
+[ -n "$NET" ] || usb || shell "no USB network; the console is a shell"
+ip link set "$NET" up
+ip addr add $PHONE/24 dev "$NET"
+printf 'start %s\nend %s\ninterface %s\noption subnet 255.255.255.0\nlease_file /run/udhcpd.leases\n' \
+	$COMPUTER $COMPUTER "$NET" > /run/udhcpd.conf
+: > /run/udhcpd.leases
+udhcpd /run/udhcpd.conf
+say "USB network on $NET: this phone is $PHONE"
+
+if [ -s /root/.ssh/authorized_keys ]; then
+	dropbear -R -s -p $PHONE:22 && say "ssh root@$PHONE"
+fi
+
+SUM=$(arg marathon.root_sha256) SIZE=$(arg marathon.root_size)
+[ -n "$SUM" ] && [ -n "$SIZE" ] || shell "no root in this image's command line; the console is a shell"
+
+IMG=/run/root.squashfs
+while :; do
+	say "waiting for the root ($((SIZE / 1048576)) MiB) on port $PORT"
+	# One byte more than expected shows a wrong file without filling memory.
+	nc -l -p $PORT -s $PHONE < /dev/null | head -c $((SIZE + 1)) > $IMG
+	say "checking it"
+	[ "$(stat -c %s $IMG)" = "$SIZE" ] && [ "$(sha256sum < $IMG | cut -d' ' -f1)" = "$SUM" ] && break
+	say "that is not this image's root; send it again"
+	rm -f $IMG
+done
+
+kill $GUARD
+protect
+mkdir -p /run/ro /run/rw
+mount -t squashfs -o loop,ro $IMG /run/ro || shell "the root does not mount"
+# The writable layer must not take what the running system needs.
+mount -t tmpfs -o mode=0755,size=35% tmpfs /run/rw
+mkdir /run/rw/upper /run/rw/work
+mount -t overlay -o lowerdir=/run/ro,upperdir=/run/rw/upper,workdir=/run/rw/work overlay /newroot ||
+	shell "the writable layer does not mount"
+mkdir -p /newroot/dev /newroot/sys /newroot/proc /newroot/.ramboot
+# What the root's fstab names is not here.
+: > /newroot/etc/fstab
+killall udhcpd dropbear 2> /dev/null
+ip addr flush dev "$NET"
+say "starting Marathon from memory; the cable can go"
+# /run stays mounted under the root's own: it holds the root.
+
+mount --move /run /newroot/.ramboot
+for m in sys/kernel/config dev/pts; do umount /$m 2> /dev/null; done
+for m in dev sys proc; do mount --move /$m /newroot/$m; done
+exec switch_root /newroot /sbin/init

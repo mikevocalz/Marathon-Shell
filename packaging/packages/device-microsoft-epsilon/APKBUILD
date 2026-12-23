@@ -1,0 +1,35 @@
+# The first Surface Duo's deviceinfo and kernel command line. Its bootloader
+# only RAM-boots an image (scripts/duo), so nothing here flashes.
+pkgname=device-microsoft-epsilon
+pkgdesc="Microsoft Surface Duo (1st generation)"
+pkgver=1
+pkgrel=0
+url="https://github.com/patrickjquinn/Marathon-Shell"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+_kernel=linux-surface-duo
+depends="
+	$_kernel>=7.3.8
+	postmarketos-base
+"
+makedepends="devicepkg-dev"
+source="
+	deviceinfo
+	kernel-cmdline.conf
+	modules-initfs
+"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+}
+
+sha512sums="
+719ab55efce5c5ec4fc6fb9a8233aba2946f6ff96c3fd017916687db84c77c124c4dd29352c555ed7a885d9a2a8664d9266c871c6c7efdb0f7e9a06a7da2b594  deviceinfo
+b7cc9bb2ee0574d7a056171df48ecfea8a6c8826ea62e7f9e3a7a3f7c047885aa665845eec1d2bd0d5016d4217ad010bd050d721ca04e2e889c88e6189a08e9c  kernel-cmdline.conf
+2c118a5eb00af32b80fc3ad3439caae1dd2f53ea5c97ecbdcf019691814f63708678159e9ba89cd208ae90dad658eb4ed1cde856cd201b268c47ad67a6d0bbd0  modules-initfs
+"

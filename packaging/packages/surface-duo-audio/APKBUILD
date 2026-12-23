@@ -1,0 +1,47 @@
+# The first Surface Duo's sound: ALSA use-case files, and the tools that make
+# the speaker's DSP tuning and protection from the phone's own calibration
+# database (device-microsoft-epsilon-marathon runs them; the result is vendor
+# data and stays on the phone). A package of its own for its license.
+# HiFi.conf and SurfaceDuo.conf are SurfaceDuoLinux's
+# (https://github.com/atzandrew/SurfaceDuoLinux at
+# 09587efdd13b7c6bba6903d7752e3d3b3040e121), the acdb-*.py files Linux Duo
+# Bench's as OpenDuo1 ships them
+# (https://github.com/zer0yu/openduo1, devices/surface-duo1/overlay), all
+# unchanged; surface-duo-speaker-tuning follows OpenDuo1's
+# duo1-speaker-tuning.
+pkgname=surface-duo-audio
+pkgver=1.0.0
+pkgrel=0
+pkgdesc="Microsoft Surface Duo (1st generation) sound configuration"
+url="https://github.com/atzandrew/SurfaceDuoLinux"
+arch="noarch"
+license="GPL-2.0-or-later"
+options="!check"
+depends="alsa-ucm-conf python3"
+source="
+	HiFi.conf
+	SurfaceDuo.conf
+	acdb-cal.py
+	acdb-dump.py
+	acdb-topologies.py
+	surface-duo-speaker-tuning
+"
+
+package() {
+	local ucm="$pkgdir/usr/share/alsa/ucm2"
+	install -Dm644 -t "$ucm/Microsoft/SurfaceDuo" "$srcdir/HiFi.conf" "$srcdir/SurfaceDuo.conf"
+	# The card: driver sdm845, long name Surface-Duo (the DT's model).
+	install -d "$ucm/conf.d/sdm845"
+	ln -s ../../Microsoft/SurfaceDuo/SurfaceDuo.conf "$ucm/conf.d/sdm845/Surface-Duo.conf"
+	install -Dm644 -t "$pkgdir/usr/share/surface-duo-audio" "$srcdir"/acdb-*.py
+	install -Dm755 "$srcdir/surface-duo-speaker-tuning" "$pkgdir/usr/libexec/surface-duo-speaker-tuning"
+}
+
+sha512sums="
+15d2678e27a46657be8cc070e285c4c44a6e4b45a174de2fcfa0575cf43fc660c4d9cf1fbd6ad0ed3bb236d890aab479f8304829f977ee8da2f44828f8aaf3d8  HiFi.conf
+5358af49421713ad0afe3c0b93c928a511ca33a14ef30e6a36e92e9cdcbe2f0b303df2d4e57b0c07fbe48ca1f6e46444265ace488c9c8796d392190facf99927  SurfaceDuo.conf
+05e6d5f04209dfee9da40088dd8ae089306957daa9991a82d6c2d959334a693b73249311f3764585c60fb83d0874791449977d893c3eb0b076f3f25e169fc8f4  acdb-cal.py
+8bf92630ebae21671c65a69eae0ba1fe98138d7f5f472f384a3c015b430e1e56a34afaeb32bab61cc25ba8255bd58e34e1f2ddad4c2b98be894672e21a19c3f2  acdb-dump.py
+6fce6841d10d549bc8ff6a7eccd7eff10bfb4481c7a4624ed1999ccf7434ecacd28d0e10cadeb6bedca22856cd08ae8453111879d9329e3c82804dd9b95c0e89  acdb-topologies.py
+e71db1ca4804cc74cdfd5360d39c5b88185e7c6f362262236889932dba0ec59d0ec12ca8c8e8b94bfee687f6a7a9d40bf6489f4a99af8309fefac79a7d1c82b3  surface-duo-speaker-tuning
+"
