@@ -38,7 +38,14 @@ Window {
         defaultValue: ""
     }
 
-    readonly property var layoutInfo: simulating ? FoldLayout.simulate(width, height, posture, hingeGap) : FoldLayout.resolve(width, height, feature.value)
+    // The phone's second panel (the Surface Duo's), null on every other.
+    readonly property var companionScreen: fullScreen && typeof CompanionScreenName !== "undefined" && CompanionScreenName ? Array.from(Qt.application.screens).find(s => s.name === CompanionScreenName) ?? null : null
+    readonly property Item companionHost: second.item ? second.item.contentItem : contentItem
+
+    // The compositor turns the content item with the app in front: laid out in
+    // the window's own size, a turned scene would be cut off.
+    readonly property size scene: Qt.size(contentItem.width, contentItem.height)
+    readonly property var layoutInfo: simulating ? FoldLayout.simulate(scene.width, scene.height, posture, hingeGap) : companionScreen ? FoldLayout.resolveScreens(Qt.size(width, height), Qt.size(companionScreen.width, companionScreen.height), scene, Qt.size(companionHost.width, companionHost.height), feature.value) : FoldLayout.resolve(scene.width, scene.height, feature.value)
     readonly property rect primaryPane: layoutInfo.primary
     readonly property rect companionPane: layoutInfo.companion
     readonly property bool companionEnabled: layoutInfo.split && SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !shell.showPinScreen && !shell.promptActive && !UIStore.quickSettingsOpen && !UIStore.searchOpen
@@ -47,12 +54,47 @@ Window {
         id: shell
         width: window.primaryPane.width
         height: window.primaryPane.height
-        clip: window.layoutInfo.split
+        clip: window.layoutInfo.split && !window.companionScreen
         focus: true
+    }
+
+    // Shown and powered by the compositor, which must know the window before
+    // an app's surface can be in it.
+    Loader {
+        id: second
+        active: !!window.companionScreen
+        sourceComponent: Window {
+            screen: window.companionScreen
+            x: window.companionScreen.virtualX
+            y: window.companionScreen.virtualY
+            width: window.companionScreen.width
+            height: window.companionScreen.height
+            flags: Qt.FramelessWindowHint
+            visible: false
+            color: window.color
+            title: window.title
+        }
+
+        readonly property bool shown: !!item && window.companionEnabled
+        onShownChanged: {
+            if (shell.compositor)
+                shell.compositor.setCompanionActive(shown);
+        }
+
+        Connections {
+            target: WaylandCompositorManager
+            function onCompositorCreated(compositor) {
+                if (second.item) {
+                    compositor.addCompanionWindow(second.item);
+                    compositor.setCompanionActive(second.shown);
+                }
+            }
+        }
     }
 
     Loader {
         id: tools
+        parent: window.companionHost
         active: window.simulating
         visible: window.companionEnabled
         enabled: visible
@@ -66,6 +108,7 @@ Window {
 
     CompanionWindow {
         id: companion
+        parent: window.companionHost
         tasks: Tasks
         primaryId: UIStore.appWindowOpen ? UIStore.currentAppId : ""
         candidate: available ? shell.movableWindow : null
@@ -81,6 +124,7 @@ Window {
     }
 
     Loader {
+        parent: window.companionHost
         x: companion.x
         y: companion.y + companion.barHeight
         width: companion.width

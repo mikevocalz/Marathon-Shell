@@ -44,6 +44,10 @@ if(TARGET Qt6::WaylandCompositor)
     list(APPEND SOURCES
         src/wayland/waylandcompositor.h
         src/wayland/waylandcompositor.cpp
+        src/wayland/companionscreen.h
+        src/wayland/companionscreen.cpp
+        src/wayland/flipwatchdog.h
+        src/wayland/flipwatchdog.cpp
         src/wayland/securitycontextv1.h
         src/wayland/securitycontextv1.cpp
         src/wayland/sharedclipboard.h

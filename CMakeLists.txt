@@ -257,6 +257,10 @@ install(PROGRAMS tools/marathon-bug-report/marathon-bug-report
 install(PROGRAMS tools/marathon-fingerprint/marathon-fingerprint
     DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
 )
+# A folding device's package runs these in the session (docs/DUAL_SCREEN.md).
+install(PROGRAMS scripts/device/hinge.py scripts/device/fold-layout.sh
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec/marathon
+)
 install(FILES tools/marathon-update-channel/marathon-update-channel.service
     DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system
 )

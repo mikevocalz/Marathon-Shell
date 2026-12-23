@@ -72,6 +72,42 @@ TestCase {
         verify(!layout(f).split);
     }
 
+    // The Surface Duo: 1350 pixels, 84 of hinge, 1350 pixels.
+    function test_screens() {
+        const f = feature();
+        f.windowWidth = 2784;
+        f.windowHeight = 1800;
+        f.bounds = {
+            left: 1350,
+            top: 0,
+            right: 1434,
+            bottom: 1800
+        };
+        const panel = Qt.size(1350, 1800);
+        const both = (first, second, raw) => FoldLayout.resolveScreens(first, second, first, second, raw);
+        const open = both(panel, panel, JSON.stringify(f));
+        verify(open.split);
+        compare(open.primary, Qt.rect(0, 0, 1350, 1800));
+        compare(open.companion, Qt.rect(0, 0, 1350, 1800));
+
+        // Turned with the phone: the panels' sample stays as it was.
+        const turned = Qt.size(1800, 1350);
+        const landscape = FoldLayout.resolveScreens(panel, panel, turned, turned, JSON.stringify(f));
+        verify(landscape.split);
+        compare(landscape.primary, Qt.rect(0, 0, 1800, 1350));
+        compare(landscape.companion, Qt.rect(0, 0, 1800, 1350));
+
+        const one = both(panel, panel, "");
+        verify(!one.split);
+        compare(one.primary, Qt.rect(0, 0, 1350, 1800));
+        verify(!both(panel, Qt.size(1000, 1800), JSON.stringify(f)).split);
+        verify(!both(turned, panel, JSON.stringify(f)).split);
+        f.state = "CLOSED";
+        verify(!both(panel, panel, JSON.stringify(f)).split);
+        for (const raw of ["{", "null", "{}", "7"])
+            verify(!both(panel, panel, raw).split);
+    }
+
     function test_viewport() {
         const win = {
             width: 800,

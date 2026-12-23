@@ -168,6 +168,13 @@ impl Values {
         }
     }
 
+    /// The backlight class device of the primary panel, on a phone with
+    /// several: the others follow it.
+    pub fn backlight(&self) -> Option<String> {
+        self.get("MARATHON_BACKLIGHT", "BACKLIGHT")
+            .filter(|name| !name.is_empty())
+    }
+
     /// The LED that warms a front light, which the night light drives.
     pub fn frontlight_warm(&self) -> Option<std::path::PathBuf> {
         self.get("MARATHON_FRONTLIGHT_WARM", "FRONTLIGHT_WARM")
