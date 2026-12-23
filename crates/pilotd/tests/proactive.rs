@@ -176,10 +176,10 @@ async fn notifications_on_the_bus_reach_the_events_list() {
     let srv = FakeHttp::start(|_: &common::Seen, _| triage_reply(0.4, "today", 1.0)).await;
     let d = Arc::new(common::daemon(&srv.base, &Arc::new(Log::default()), None));
     d.live.lock().unwrap().consent.triage = true;
-    let server = bus.connect().await.unwrap();
+    let server = bus.connect_to_serve().await.unwrap();
     pilotd::daemon::serve_on(&d, &server).await.unwrap();
     let shown = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let notif = bus.connect().await.unwrap();
+    let notif = bus.connect_to_serve().await.unwrap();
     notif
         .object_server()
         .at(
@@ -488,7 +488,7 @@ async fn triage_results_keep_one_events_view_entry() {
     );
 
     // Tapped: Lipstick calls OpenEvents on the bus.
-    let server = bus.connect().await.unwrap();
+    let server = bus.connect_to_serve().await.unwrap();
     pilotd::daemon::serve_on(&d, &server).await.unwrap();
     let client = bus.connect().await.unwrap();
     // Uncached: the property is read back right after the call, before the
