@@ -38,7 +38,7 @@
 
 | Track | Use | Decision |
 |---|---|---|
-| Mainline 7.3 longterm | SurfaceDuoLinux `patches-7.3.8`, then selected Linux-duo patches | Preferred. All 29 and all 85 patches apply to their tagged kernels; neither has been built here. |
+| Mainline 7.3 longterm | SurfaceDuoLinux `patches-7.3.8`, then selected Linux-duo patches | Preferred. All 29 and all 85 patches apply to their tagged kernels. The first set builds as `linux-surface-duo`; the second has not been built here. |
 | Vendor | Microsoft 4.14 + Droidian/Phosh/Matrix adaptations | Research and fallback only. It has broader existing device functionality but is obsolete and carries a long-term security burden. |
 
 Do not combine patches from different kernel bases without rebasing and testing. Keep kernel patches in a separately reviewable, reproducible package rather than copying another distro's full rootfs.

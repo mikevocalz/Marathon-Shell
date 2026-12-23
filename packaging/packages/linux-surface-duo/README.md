@@ -3,7 +3,9 @@
 Linux 7.3.8 for the first Surface Duo. The patches and base config come from
 [SurfaceDuoLinux](https://github.com/atzandrew/SurfaceDuoLinux/tree/09587efdd13b7c6bba6903d7752e3d3b3040e121/kernel)
 at `09587efdd13b7c6bba6903d7752e3d3b3040e121`, unchanged. Its author reports booting this set on a Duo with GCC.
-Marathon builds it with clang and `marathon.config`, and has not booted it.
+Marathon builds it with clang and `marathon.config`. Built on 2026-12-23 with
+clang 18 on x86_64: the image needs 50 MiB in memory, under the bootloader's
+limit of about 60 MiB. It has not been booted.
 
 | File | Role |
 | --- | --- |
