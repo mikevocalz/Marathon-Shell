@@ -22,7 +22,7 @@ eink = false
 deckard = false
 # Not yet integrated into Marathon's telephony stack.
 modem = false
-# GNSS fix is not established by the current public mainline port.
+# Not yet: another mainline port reports a fix; not checked on Marathon.
 gnss = false
 # Camera drivers exist in external ports; libcamera integration is not validated.
 camera = false
@@ -48,13 +48,13 @@ diagonal_in = 5.6
 depth_bits = 8
 
 [input]
-touch = "Two HID-over-SPI digitizers (Linux spi-hid-duo / iptsd path; not yet packaged)"
+touch = "One SPI controller for both screens (045E:0C01; surface-duo-touch driver not yet packaged)"
 keyboard = "none"
 
 [hardware]
 ram_mb = 6144
 modem = "Qualcomm SM8150 modem; Linux integration not validated in Marathon"
-gps = "Qualcomm GNSS; fix not yet established"
+gps = "Qualcomm GNSS; not validated in Marathon"
 wifi = "Qualcomm WCN3990 (ath10k; firmware sourced from device)"
 bluetooth = "Qualcomm WCN3990 (hci_qca)"
 battery = "Qualcomm SMB charger + dual BQ27742 fuel gauges; integration pending"
@@ -64,7 +64,8 @@ fingerprint = "FPC1020; experimental TrustZone path only, not supported by this 
 sensors = ["SLPI accelerometer", "SLPI compass", "SLPI hinge angle", "ambient light", "proximity", "Hall sensors"]
 quirks = [
   "Two independently powered OLED panels; the current Marathon dual-pane mode is one Qt window across regions, not dual DRM outputs.",
-  "Use a Duo-specific sensor-DSP adapter; the generic IIO hinge reader is not proof that the Duo exposes an IIO hinge channel.",
+  "The hinge angle comes from the sensor DSP through libssc, not from an IIO channel.",
   "Firmware must be obtained from the user's own device; do not redistribute proprietary firmware blobs.",
+  "ABL refuses fastboot boot unless slot a was made active in the same fastboot session.",
   "RAM boot only. The device has no public EDL recovery path; do not publish or enable a permanent flashing workflow.",
 ]
