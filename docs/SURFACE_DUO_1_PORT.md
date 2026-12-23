@@ -12,7 +12,7 @@
 
 ## Prior art
 
-[SURFACE_DUO_1_PRIOR_ART.md](research/SURFACE_DUO_1_PRIOR_ART.md) lists every project found, its revision and license, what to take for each subsystem and what remains to be written. Check it before starting any driver or service.
+[SURFACE_DUO_1_PRIOR_ART.md](research/SURFACE_DUO_1_PRIOR_ART.md) lists Linux and Android prior art, revisions, licenses and subsystem gaps. [SURFACE_DUO_PROJECT_MU_UEFI.md](research/SURFACE_DUO_PROJECT_MU_UEFI.md) audits the exact-device Project Mu / Andromeda UEFI work, BootShim, build scripts, hardware initialization, licensing and safe boot strategy. Check both before starting any driver, boot target or service.
 
 ## Existing Marathon work
 
@@ -43,13 +43,12 @@
 
 Do not combine patches from different kernel bases without rebasing and testing. Keep kernel patches in a separately reviewable, reproducible package rather than copying another distro's full rootfs.
 
-## QNX feasibility — separate target, not the Linux port
+## Boot-chain research — Project Mu / Andromeda UEFI
 
-The Surface Duo's Snapdragon 855 is AArch64-capable, and QNX SDP 8.0 supports AArch64 targets. That is **CPU/OS architecture compatibility, not board support**. QNX's published SDP 8.0 BSP documentation lists vendor families and a Qualcomm reference-hardware route that requires contacting Qualcomm or QNX; it does not list a Surface Duo 1 BSP. QNX has listed the related SA8155P with Adreno 640 for SDP 7.1; see the [QNX notes](research/SURFACE_DUO_1_PRIOR_ART.md#qnx). See [QNX SDP 8.0 BSP documentation](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp.nav/topic/about.html), [QNX BSP library](https://qnx.software/en/developers/get-started/board-support-packages), and [QNX SDP 8.0.6 release notes](https://www.qnx.org/developers/docs/relnotes8.0/com.qnx.doc.release_notes/topic/8.0.6_prod_release_notes/8.0.6_rn.html).
+[Project Mu Epsilon UEFI research](research/SURFACE_DUO_PROJECT_MU_UEFI.md) documents the exact-device UEFI implementation, its published hardware support, Epsilon build and BootShim scripts, boot-image wrapping, license/provenance checks and possible lessons for Linux bring-up.
 
-Our React Native QNX runtime is an application/platform layer, not a Surface Duo QNX BSP. It can become a candidate app runtime **only after** a QNX system boots on the Duo and supplies working display, GPU, input, audio, networking and other required drivers. A real port would need a QNX startup/BSP, boot chain, interrupt controller/timer/clock/power setup, dual-panel display and touch drivers, GPU/Screen integration, audio, Wi-Fi/BT, modem, sensors, battery and suspend. Linux kernel drivers and Linux userspace services cannot simply be run on QNX; device-tree data, hardware documentation, firmware knowledge and protocol logic may inform new QNX drivers subject to their licenses.
+**Decision:** use Project Mu as a read-only hardware-initialization and boot-chain reference. It is not a ready-made Linux bootloader, Linux drivers, accelerated graphics stack or dual-output compositor. Keep stock-bootloader `fastboot boot` RAM boot as the default first bring-up path. Any optional UEFI experiment must be separately gated, disposable and recovery-tested; no persistent UEFI installation or flashing is part of this PR.
 
-**Recommendation:** keep QNX as a separately tracked research/bring-up target. First prove a minimal QNX 8 AArch64 image can RAM-boot and get serial/USB diagnostics on Epsilon. Then bring up one display and touch, then the second display and GPU. Do not promise that the current React Native QNX app stack runs on the Duo yet.
 
 ## Safety gates
 
