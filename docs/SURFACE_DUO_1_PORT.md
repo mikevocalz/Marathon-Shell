@@ -116,7 +116,7 @@ Names mark whose published work sets the bar. They are not contributors to Marat
 | Group | Reference | Lesson |
 |---|---|---|
 | Designers | [Ralf Groene](https://www.fastcompany.com/90538955/the-many-sides-of-microsofts-two-screen-suface-duo-phone), chief designer, and [Scott Schenone](https://wallpaper.com/technology/microsofts-surface-duo-says-that-two-screens-are-twice-as-good-as-one), Surface mobile design | Treat the hinge as part of the interface |
-| Design agency | The Astonishing Tribe (TAT); see [design influences](https://github.com/mikevocalz/Marathon-Shell/blob/local/marathon-qnx/docs/v2/DESIGN_INFLUENCES.md) | Direct manipulation and continuity between panes |
+| Design agency | The Astonishing Tribe (TAT) | Direct manipulation and continuity between panes |
 | Development agencies | [Linaro](https://www.linaro.org/) for Qualcomm mainline, [KDAB](https://www.kdab.com/) for Qt, [Margelo](https://margelo.com/) and [Callstack](https://www.callstack.com/) for native clients | Upstream first, measured changes |
 
 ### Agent lanes
