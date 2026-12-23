@@ -1,0 +1,70 @@
+# Bring-up profile only. No install/flash path is defined until the board
+# adapter, boot image and physical-device validation are complete.
+schema = 1
+vendor = "microsoft"
+codename = "epsilon"
+id = "microsoft-epsilon"
+name = "Surface Duo (1st generation)"
+manufacturer = "Microsoft"
+soc = "sm8150"
+dt_compatible = "microsoft,surface-duo"
+status = "bring-up"
+class = "phone"
+
+[capabilities]
+carrier = false
+luks = false
+boot_counting = false
+ota = "generic"
+plymouth = true
+splash = "animated"
+eink = false
+deckard = false
+# Not yet integrated into Marathon's telephony stack.
+modem = false
+# GNSS fix is not established by the current public mainline port.
+gnss = false
+# Camera drivers exist in external ports; libcamera integration is not validated.
+camera = false
+nfc = false
+keyboard = false
+trackpad = false
+
+[build]
+target = "microsoft-epsilon"
+bootloader = "none"
+
+# ABL fastboot RAM boot only. Never flash boot/vendor_boot/vbmeta or alter GPT.
+[boot]
+method = "fastboot-ramboot"
+partition_table = "gpt"
+
+[display]
+panel = "Dual Microsoft Surface Duo OLED (two independent 1350x1800 panels)"
+interface = "dsi"
+width = 1350
+height = 1800
+diagonal_in = 5.6
+depth_bits = 8
+
+[input]
+touch = "Two HID-over-SPI digitizers (Linux spi-hid-duo / iptsd path; not yet packaged)"
+keyboard = "none"
+
+[hardware]
+ram_mb = 6144
+modem = "Qualcomm SM8150 modem; Linux integration not validated in Marathon"
+gps = "Qualcomm GNSS; fix not yet established"
+wifi = "Qualcomm WCN3990 (ath10k; firmware sourced from device)"
+bluetooth = "Qualcomm WCN3990 (hci_qca)"
+battery = "Qualcomm SMB charger + dual BQ27742 fuel gauges; integration pending"
+nfc = "none"
+cameras = "Sony IMX351; external Linux driver exists, libcamera integration pending"
+fingerprint = "FPC1020; experimental TrustZone path only, not supported by this profile"
+sensors = ["SLPI accelerometer", "SLPI compass", "SLPI hinge angle", "ambient light", "proximity", "Hall sensors"]
+quirks = [
+  "Two independently powered OLED panels; the current Marathon dual-pane mode is one Qt window across regions, not dual DRM outputs.",
+  "Use a Duo-specific sensor-DSP adapter; the generic IIO hinge reader is not proof that the Duo exposes an IIO hinge channel.",
+  "Firmware must be obtained from the user's own device; do not redistribute proprietary firmware blobs.",
+  "RAM boot only. The device has no public EDL recovery path; do not publish or enable a permanent flashing workflow.",
+]
