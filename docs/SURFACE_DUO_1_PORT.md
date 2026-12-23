@@ -130,5 +130,5 @@ Each lane is a separate subagent with its own files. A reviewer that wrote none 
 | Posture | libssc bridge | Recorded samples produce the expected fold events, including sensor loss |
 | Displays | Two compositor outputs and touch mapping | Simulator tests pass, then both panels on hardware |
 | Experience | Posture layouts | Design steps 1 to 8 are complete |
-| QNX | Startup research | Supplier answer recorded; no Linux code reused as a driver |
+| Boot-chain audit | Project Mu / BootShim research | Epsilon platform initialization, image handoff and license/provenance review documented; no persistent flash path |
 | Review | Licenses, safety and evidence | Every capability set to true links to a device test |
