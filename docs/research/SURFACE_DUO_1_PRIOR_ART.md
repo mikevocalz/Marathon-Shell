@@ -109,7 +109,6 @@ done, not a reason to do it here.
 | `devices/oneplus/enchilada`, `socs/sdm845.toml` | Qualcomm phone layout. Dormant, and its GPU was never brought up |
 | `packaging/packages/linux-marathon` | Kernel package pattern. It pins an SDM845 6.14-rc5 tree, so the Duo needs its own package |
 | `scripts/flash/flash-minimal-mp01.sh` | Slot selection handling only. Do not reuse its writes |
-| Branch [`local/marathon-qnx`](https://github.com/mikevocalz/Marathon-Shell/tree/local/marathon-qnx/platforms/rabbit-r1/qnx) | QNX startup, framebuffer handoff, USB console and storage patterns. The drivers are MediaTek-specific |
 
 ## What is left to write
 
