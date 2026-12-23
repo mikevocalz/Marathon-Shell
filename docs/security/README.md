@@ -47,19 +47,20 @@ cause it; fix it in a pull request of its own.
 
 ## Team
 
-[@mikevocalz](https://github.com/mikevocalz) owns this fork and decides
-exceptions. The roles below are open: nobody has taken them. Put a name in when
-someone does. A change needs a reviewer who didn't write it.
+[@mikevocalz](https://github.com/mikevocalz) owns this fork, decides
+exceptions and holds every role below until someone else takes one. A change
+still needs a reviewer who didn't write it, and nobody is named for that yet:
+the last column says what kind of person to ask.
 
-| Role | Owns | Threats | Reviewed by |
-|------|------|---------|-------------|
-| Sandbox engineer | `crates/marathon-shell-native/src/{sandbox,bus_proxy,gate}.rs`, `crates/marathon-app-native/src/confine.rs` | T3, T5, T8 | Compositor engineer |
-| Compositor engineer | `shell/src/wayland/`, above all `securitycontextv1.cpp` | T3, T5 | Sandbox engineer |
-| Input and protocol engineer | `marathon-apps`, `marathon-davd`, `marathon-maild`, `marathon-telephonyd`, `marathon-flash` | T4, T10 | Sandbox engineer |
-| Boot, update and storage engineer | `packaging/ota/`, `scripts/ota/`, `packaging/packages/marathon-carrier/`, `device-*` | T1, T6 | Release engineer |
-| Browser engineer | `apps/pacific/`, `packaging/packages/wpewebkit/` | T2 | Sandbox engineer |
-| Release and supply-chain engineer | `.github/`, lockfiles, signing keys | T7 | Boot, update and storage engineer |
-| Security UX designer | permission prompts, package install, PIN and lock screen, Remote connection | T1, T5, T9 | Someone who will use the phone, then the Sandbox engineer |
+| Role | Held by | Owns | Threats | Reviewed by |
+|------|---------|------|---------|-------------|
+| Sandbox engineer | @mikevocalz | `crates/marathon-shell-native/src/{sandbox,bus_proxy,gate}.rs`, `crates/marathon-app-native/src/confine.rs` | T3, T5, T8 | Compositor engineer |
+| Compositor engineer | @mikevocalz | `shell/src/wayland/`, above all `securitycontextv1.cpp` | T3, T5 | Sandbox engineer |
+| Input and protocol engineer | @mikevocalz | `marathon-apps`, `marathon-davd`, `marathon-maild`, `marathon-telephonyd`, `marathon-flash` | T4, T10 | Sandbox engineer |
+| Boot, update and storage engineer | @mikevocalz | `packaging/ota/`, `scripts/ota/`, `packaging/packages/marathon-carrier/`, `device-*` | T1, T6 | Release engineer |
+| Browser engineer | @mikevocalz | `apps/pacific/`, `packaging/packages/wpewebkit/` | T2 | Sandbox engineer |
+| Release and supply-chain engineer | @mikevocalz | `.github/`, lockfiles, signing keys | T7 | Boot, update and storage engineer |
+| Security UX designer | @mikevocalz | permission prompts, package install, PIN and lock screen, Remote connection | T1, T5, T9 | Someone who will use the phone, then the Sandbox engineer |
 
 ### Reference roster
 
