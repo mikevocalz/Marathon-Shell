@@ -1,0 +1,22 @@
+# Qualcomm Snapdragon 855 / SM8150 (Surface Duo 1, Epsilon).
+# GPU and feature levels are conservative until measured in Marathon on-device.
+schema = 1
+id = "sm8150"
+name = "Qualcomm Snapdragon 855"
+arch = "aarch64"
+cpu = "4x Kryo 485 Gold + 4x Kryo 485 Silver (1x Prime up to 2.84 GHz)"
+display_controller = "Qualcomm MDSS DPU + dual MIPI DSI"
+
+[gpu]
+name = "Qualcomm Adreno 640"
+render_node = "/dev/dri/renderD128"
+
+[gpu.stacks.mesa-freedreno]
+driver = "msm (freedreno)"
+gles_max = "3.2"
+msaa = false
+
+[capabilities]
+plymouth = true
+splash = "animated"
+eink = false
