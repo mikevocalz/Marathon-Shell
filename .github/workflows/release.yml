@@ -118,12 +118,22 @@ jobs:
 
       - name: Publish to Release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
-        with:
-          files: artifacts/*.apk
-          draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          body_path: release-notes.md
+        # gh is on the runner image. A re-run of a tag finds its release
+        # and refreshes the notes and the apk instead of failing.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PRERELEASE: ${{ contains(github.ref_name, '-') }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false \
+              --prerelease="$PRERELEASE" --notes-file release-notes.md
+            gh release upload "$GITHUB_REF_NAME" artifacts/*.apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" artifacts/*.apk --verify-tag \
+              --title "$GITHUB_REF_NAME" --prerelease="$PRERELEASE" \
+              --notes-file release-notes.md
+          fi
 
   # The image bake is a SEPARATE job. Measured: the apk job takes about
   # 8 minutes on a 4-vCPU arm runner and produces the full ~81 MB
@@ -282,14 +292,9 @@ jobs:
 
       - name: Publish to Release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
-        with:
-          files: |
-            release/*.raw.zst
-            release/*.sha256
-          draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          # Attach assets only. The body is owned by the apk job above --
-          # this job runs last, so anything it writes would land at the
-          # bottom, and append_body here would duplicate the warning on
-          # a re-run.
+        # Attach assets only. The apk job, which this one needs, created
+        # the release and owns its notes and prerelease flag.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$GITHUB_REF_NAME" release/*.raw.zst release/*.sha256 --clobber

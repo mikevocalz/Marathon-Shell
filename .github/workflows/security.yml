@@ -70,17 +70,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      # No finding is ignored, in a comment or a config file. The threshold
-      # leaves out two kinds, both about style: image.yml names its own action
-      # as ./ (self-repository) and release.yml uses softprops/action-gh-release
-      # where `gh release` would do (superfluous-actions). Neither workflow
-      # runs on a pull request, so a rewrite could not be tried here.
+      # Every severity fails the job, and no finding is ignored in a comment
+      # or a config file.
       - run: |
           cd "$RUNNER_TEMP"
           curl -sSfL --retry 3 -o zizmor.tar.gz "https://github.com/zizmorcore/zizmor/releases/download/v$VERSION/zizmor-x86_64-unknown-linux-gnu.tar.gz"
           echo "$SHA256  zizmor.tar.gz" | sha256sum -c
           tar -xzf zizmor.tar.gz zizmor
-          ./zizmor --offline --min-severity medium "$GITHUB_WORKSPACE/.github"
+          ./zizmor --offline "$GITHUB_WORKSPACE/.github"
 
   codeql:
     name: CodeQL (${{ matrix.language }})
