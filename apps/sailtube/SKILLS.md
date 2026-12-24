@@ -16,7 +16,7 @@ For this app, use YouTube iOS as a behavior/transition reference:
 - [Replies](https://mobbin.com/flows/fe769732-2a9c-4b7a-b9a9-eb2851db9a96?tab=screens)
 - [Alternate watching flow](https://mobbin.com/flows/2c9532f6-476d-4a01-ada7-d908ba29736b?tab=screens)
 
-Mobbin is used to study navigation, hierarchy and interaction patterns. Do not copy proprietary assets or pixel-perfect screens. Adapt all patterns to the R1 square canvas, wheel and action button.
+Mobbin is used to study navigation, hierarchy and interaction patterns. Do not copy proprietary assets or pixel-perfect screens. Adapt all patterns to the R1 480 × 640 portrait canvas, wheel and action button.
 
 ## Margelo React Native Skills
 
