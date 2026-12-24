@@ -111,3 +111,8 @@ Do not optimize by disabling web standards, TLS checks, site isolation or securi
 ## Commands to wire into the repository
 
 Use the repository's actual scripts and CMake presets after inspecting current CI. Do not add guessed commands to the workflow. The implementation PR must document the exact commands that ran and the tests that could not run without the R1 or QNX SDK.
+
+
+## Existing instrumentation
+
+Pacific's `PACIFIC_TRACE_LOAD=1` instrumentation records navigation start, commit, first painted native frame and load finish. Use `apps/pacific/webview/tests/perf-run.sh` to capture repeatable runs on host and R1. The runner records environment metadata and full traces; it does not invent pass thresholds or claim device results.
