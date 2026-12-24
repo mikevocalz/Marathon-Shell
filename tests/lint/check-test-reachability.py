@@ -23,7 +23,7 @@ import tomllib
 from pathlib import Path
 
 # golden/: generators' expected output, compared as text, not run.
-STANDALONE_PROJECTS = ["platforms/rabbit-r1/qnx"]
+STANDALONE_PROJECTS = ["platforms/rabbit-r1/qnx", "apps/sailtube/native/tests"]
 PRUNE = {"third-party", "thirdparty", "vendor", "target", "node_modules", "golden"}
 QTEST_MAIN = re.compile(r"\b(QTEST_(GUILESS_|APPLESS_)?MAIN|QUICK_TEST_MAIN(_WITH_SETUP)?)\s*\(")
 RUST_TEST = re.compile(r"#\[(\w+::)?test\]")

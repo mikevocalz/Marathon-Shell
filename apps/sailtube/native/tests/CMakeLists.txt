@@ -9,3 +9,6 @@ add_executable(engine-test EngineTest.cpp ../cpp/PlaybackEngine.cpp ../cpp/PcmRo
     ../cpp/VideoItem.cpp ../cpp/HttpClient.cpp)
 target_compile_options(engine-test PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(engine-test PRIVATE Qt6::Quick Qt6::Multimedia Qt6::Network Qt6::Test)
+enable_testing()
+add_test(NAME SailTubeEngine COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-media.sh
+    ${CMAKE_CURRENT_BINARY_DIR}/media $<TARGET_FILE:engine-test>)
