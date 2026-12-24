@@ -1,112 +1,95 @@
 # Shuri R1: Berry Chromium / QNX port plan
 
-Status: engineering investigation and implementation checklist. No Berry binary is assumed to be compatible with the Rabbit R1.
+Status: investigation. Nothing here has been built or run by this project. The upstream facts below were read from the upstream repositories on 2026-12-24 at the commits named. No Berry binary runs on the Rabbit R1, and `main` has no R1 QNX image to try one on (`devices/rabbit/r1/BRINGUP.md`).
 
-## Upstream references inspected
+## Upstream
 
-- Berry Browser: https://github.com/sw7ft/berry-browser
-- Chromium/QNX port: https://github.com/sw7ft/chromium-for-bb10
-- V3 engine line: `berry-v3`
-- Related branch names: `berry-v3-mp-experiment`, `qnx-bb10-v3`, and older `qnx-bb10`
+Two repositories, both by `sw7ft`:
 
-The V3 branch family is the useful source of engineering work. The separate Berry Browser repository is the product/release surface; the Chromium repository is the engine implementation. Branch names and release labels must be checked against commit SHAs before syncing.
+| Repository | What it holds | Branches (commit on 2026-12-24) |
+| --- | --- | --- |
+| https://github.com/sw7ft/chromium-for-bb10 | The engine: a Chromium tree with the QNX/BB10 port in it | `berry-v3`, `berry-v3-mp-experiment` and `qnx-bb10-v3`, all three at `c564cf29ec74e01fbafcabba31a1fc5b51741a4b`; `qnx-bb10` at `f5b1bc9e642d`; `main` at `e65c616e6c83` |
+| https://github.com/sw7ft/berry-browser | The product page and the `.bar` releases. Its README says it is "the promo + release hub, not the Chromium tree". | `main` only (`fd403612a563`) |
 
-## What we should learn from Berry
+The three V3 branch names pointed at one commit when read. A branch name is not a dependency: pin `c564cf29ec74e01fbafcabba31a1fc5b51741a4b`, or whichever commit is chosen later, by SHA.
 
-Investigate and adapt the upstream work where it is compatible with the target:
+## What the port is, from its own documents
 
-- QNX-specific Chromium build and platform integration.
-- QNX Screen / EGL graphics and compositor integration.
-- Browser-process, renderer-process and IPC behavior under QNX.
-- Chromium/Blink/V8/Skia integration and platform build flags.
-- Link-time optimization and profile-guided optimization.
-- Memory-pressure and allocator behavior on QNX.
-- Renderer lifecycle, process recovery and descriptor cleanup.
-- Multi-process experiments and any required QNX-specific IPC fixes.
+All paths are in `sw7ft/chromium-for-bb10` at `c564cf29ec74`.
 
-Do not copy reported benchmark percentages into Shuri release claims. Reproduce the benchmark on the R1 with identical device state, test pages, network and build flags.
+| Fact | Source |
+| --- | --- |
+| Chromium 120.0.6099.234 | `chrome/VERSION` |
+| Built as one static `content_shell`, `target_os = "qnx"`, `target_cpu = "arm"`, `ozone_platform = "qnx_screen"` | `deploy/berry-browser-status.md`, "GN args" |
+| The binary is ELF 32-bit ARM for "QNX 8.0.0 / ARMv7-A", tested on a BlackBerry Passport with OS 10.3.x | `deploy/README.md` |
+| Cross-compiled with host Clang 17 against the BB10 NDK 10.3.1.995 and a GCC 9.3 libstdc++ | `deploy/berry-browser-status.md` |
+| Runs with `--single-process --no-zygote --no-sandbox`. Browser and renderer share one process. | `deploy/README.md`, `deploy/HARDENING.md` |
+| Multi-process is tier 6 of 8 in its re-enablement plan: "`posix_spawn` launcher wired; blocked on tier 4" | `deploy/HARDENING.md` |
+| On BB10, `sendmsg()` with `SCM_RIGHTS` drops part of a payload larger than a page while reporting it sent. The port works around it by capping descriptor-bearing writes at 2048 bytes. | The `IS_QNX` block in `mojo/core/channel_posix.cc`; measured by `deploy/qnx-socket-probe.c` |
+| GPU path: EGL 1.4 and an ES2 context on the Passport's Adreno 330, presented with `eglSwapBuffers`. Software path: `screen_post_window`. | `deploy/GPU_EGL_NOTES.md` |
+| The device has no system CA store; the port ships `cacert.pem` and has an optional `--ignore-certificate-errors` | `deploy/HARDENING.md` |
+| Several `std::string` functions miscompile on that toolchain and are patched by hand in the tree | `QNX_BB10_STATUS.md`, items 3, 4 and 8 |
+| ThinLTO and PGO, with the profile collected on a Passport | `deploy/THINLTO.md`, `deploy/PGO.md`, and the `berry-browser` README |
 
-## Mandatory compatibility audit
+The `berry-browser` README calls the product "beta software under active development".
 
-Before importing or rebasing any upstream code, record:
+"QNX 8.0.0" in those documents is the QNX Neutrino kernel version inside BlackBerry 10. It is not QNX SDP 8.0: the version numbers coincide and nothing else is implied by them.
 
-1. Exact Rabbit R1 hardware revision and QNX SDP / runtime version.
-2. Target CPU architecture, ABI, endianness and supported instruction sets.
-3. QNX compiler, linker, sysroot, libc and C++ standard library versions.
-4. Available QNX Screen, EGL, OpenGL ES and GPU driver versions/extensions.
-5. Surface and buffer-sharing primitives supported by the installed compositor.
-6. Available process, thread, shared-memory, file-descriptor and IPC APIs.
-7. Required Chromium dependencies and which are already ported.
-8. WebKit/Pacific coexistence requirements and any shared system libraries.
-9. Upstream license, third-party notices, patches and redistribution constraints.
-10. A reproducible minimal build and runtime test on the actual device.
+## What does not carry over to the R1
 
-Create a compatibility matrix with columns: upstream feature, source path/commit, R1 support evidence, required patch, test, owner and status. Unknown means blocked, not supported.
+- **Architecture.** The port is 32-bit ARMv7. The R1's SoC is a MediaTek MT6765, the Helio P35 (the Rabbit kernel tree linked from `devices/rabbit/r1/BRINGUP.md` is `android_kernel_rabbit_mt6765`). MediaTek lists its CPU as eight Arm Cortex-A53 cores, which are 64-bit. [7] No Berry binary can be used, and the port's `target_cpu = "arm"` build has not been shown to build for `arm64`. Not read from a device here.
+- **GPU.** The port's EGL path was written and tuned against the Adreno 330 driver in BB10 (forced ES2 context, `EGL_NV_post_sub_buffer` disabled, a custom vsync provider). MediaTek lists the Helio P35's GPU as an IMG PowerVR GE8320. [7] Whether a QNX driver for it exists in the R1 image is unverified.
+- **Toolchain and libc.** The BB10 NDK is not the SDK an R1 image is built with. The hand patches for `std::string` miscompiles are specific to the BB10 toolchain and may be unnecessary or wrong elsewhere.
+- **Process model.** The port has not run multi-process. Shuri's security requirements need a renderer in its own process (`docs/design/shuri-r1-browser-architecture.md`), so the port's working configuration does not meet them on any device.
+- **Benchmarks.** The upstream performance numbers are from a Passport. None applies to the R1.
+
+## What Chromium needs from the OS
+
+| Need | Where Chromium 120 does it | QNX facility | Status on the R1 image |
+| --- | --- | --- | --- |
+| Start a child process | `base/process/launch_posix.cc` (`fork` + `exec`) | `posix_spawn()` exists. `fork()` exists, and QNX's documentation says to call it only from single-threaded processes. [1][2] | Unverified. Upstream wired `posix_spawn` and never ran it. |
+| Pass file descriptors between processes | `mojo/core/channel_posix.cc` (`sendmsg` with `SCM_RIGHTS`) | Unverified. No QNX documentation page for `SCM_RIGHTS` was found, and upstream measured a `sendmsg()` fault with it on BB10 (above). | Unverified |
+| Shared memory | `base/memory/platform_shared_memory_region_posix.cc` | `shm_open()` and `mmap()`. QNX also has `shm_create_handle()`, which gives one named process a single-use handle to a shared memory object without a public path. [3][4] | Unverified |
+| Renderer sandbox | `sandbox/linux` (namespaces, seccomp-bpf) | Neither exists on QNX. Upstream runs `--no-sandbox`. A QNX sandbox would have to be designed. | Not available |
+| A window and a GL context | Ozone (`docs/ozone_overview.md`), upstream's `ui/ozone/platform/qnx_screen` | Screen windows with EGL: `screen_create_window()`, `SCREEN_USAGE_OPENGL_ES2`, `eglCreateWindowSurface()` on the Screen window. [5] | Unverified |
+| Give the page's frames to another process's scene | Not in upstream: `content_shell` owns its window | Screen streams: a producer posts buffers and a consumer in another process acquires them with `screen_consume_stream_buffers()`. [6] | Unverified. Whether Qt Quick on the R1 can import a Screen buffer as a texture without a copy is unknown. |
+| Trusted CA certificates | `net/cert` | Unverified | Unverified |
+
+- [1] https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/posix_spawn.html
+- [2] https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/f/fork.html
+- [3] https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/s/shm_create_handle.html
+- [4] https://qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.prog/topic/shared_memory_handles.html
+- [5] https://www.qnx.com/developers/docs/8.0/com.qnx.doc.screen/topic/manual/cscreen_rendering-hardware-opengles.html
+- [6] https://www.qnx.com/developers/docs/8.0/com.qnx.doc.screen/topic/manual/cscreen_resource_sharing-streams.html
+- [7] https://www.mediatek.com/products/smartphones/mediatek-helio-p35
+
+The QNX links are to the SDP 8.0 documentation. Which QNX release the R1 image is built from is itself unrecorded; if it is another release, read that release's pages before relying on any row.
 
 ## Porting rules
 
-- Pin the upstream Chromium commit and Berry patch set; never build from a floating branch.
-- Keep Berry-specific QNX patches in a clearly named patch series or maintained fork branch.
-- Do not transplant BB10 binaries or assume BB10 ABI compatibility with the Rabbit R1.
-- Preserve upstream notices and third-party licenses. Generate an SBOM for the final engine.
-- Keep build flags target-specific. Enable ThinLTO/PGO only after measuring code-size, memory and runtime trade-offs.
-- Keep debug symbols and symbolized crash reporting available in CI artifacts, even if release packages are stripped.
-- Make the Chromium build reproducible from documented source revisions and toolchain images.
-- Never disable TLS verification, site isolation, sandboxing or origin checks to make a port appear functional.
-- Do not add a Linux-only dependency to the QNX path without an explicit QNX implementation or a clear compile-time exclusion.
+- Pin the Chromium tree by commit SHA. Never build from a branch name.
+- Keep the QNX changes as a patch series over a named Chromium tag, so each can be reviewed and dropped.
+- Rebuild everything for the R1's ABI. No BB10 binary, library or profile is reused.
+- Do not ship `--no-sandbox`, `--single-process`, `--ignore-certificate-errors` or a bundled `cacert.pem` that replaces the system store. Each is a bring-up aid upstream and a gate failure here.
+- Take ThinLTO and PGO only after measuring them on the R1, with a profile collected on the R1.
+- Keep the third-party notices Chromium generates, and record the SHA of every patch.
+- A Linux-only dependency on the QNX path needs a QNX implementation or a compile-time exclusion.
 
-## Minimal vertical slice
+## First slice
 
-The first port milestone is deliberately small:
+Each step has a row in `docs/design/shuri-r1-chromium-compatibility-matrix.md` that says how to check it.
 
-1. Launch the Chromium browser process on R1.
-2. Create one renderer process with the intended security boundary.
-3. Load one local test page and one HTTPS test page.
-4. Receive a composited frame through the native QNX graphics path.
-5. Display it in the Qt Quick host without CPU readback in the normal GPU path.
-6. Route touch, scroll, keyboard and IME input to the page.
-7. Report URL, title, loading progress, navigation state and renderer termination.
-8. Close the tab and prove all child processes, handles and surfaces are released.
+1. `content_shell` builds for the R1's target and starts on the R1.
+2. One renderer runs in its own process.
+3. A local page and an HTTPS page load, and a page with an invalid certificate is refused.
+4. A frame reaches the display through Screen and the GPU.
+5. The frame is shown inside the Qt Quick host with no CPU readback.
+6. Touch, scroll and text entry reach the page.
+7. The host receives URL, title, progress and renderer termination.
+8. Closing the tab leaves no child process, descriptor or Screen buffer behind.
 
-Only after this slice works should we add multiple tabs, downloads, media, WebGL and background pages.
+Tabs, downloads, media and WebGL come after the eight pass.
 
-## QNX IPC and process model
+## Decision
 
-- Audit the Berry V3 multi-process experiment rather than assuming it is production-ready.
-- Verify handle passing, shared-memory ownership, process death and cleanup with QNX-native APIs.
-- If the upstream port uses Unix-domain socket ancillary data or `SCM_RIGHTS`, validate the exact QNX implementation and semantics; do not assume Linux behavior.
-- Bound IPC message sizes and queues; reject malformed and stale messages.
-- Associate every renderer message with a browser context, tab and origin.
-- Define process restart limits and a safe crash loop policy.
-- Keep browser chrome responsive if a renderer is blocked or killed.
-
-## Build and CI
-
-Add an opt-in QNX Chromium build job that requires an explicitly configured QNX SDK and licensed toolchain. The public CI job must not download proprietary SDKs or expose credentials.
-
-Required CI stages:
-
-- source/patch integrity and license scan
-- host-side Chromium unit tests that can run without QNX
-- cross-compile smoke test when the SDK is configured
-- package/link dependency audit
-- QNX device smoke test on an authorized runner or attached test device
-- SBOM and third-party notices
-- build metadata: Chromium SHA, Berry patch SHA, toolchain version, GN args and target ABI
-
-A green host build is not evidence that the R1 renderer works.
-
-## Deliverables
-
-- `docs/design/shuri-r1-chromium-compatibility-matrix.md`
-- pinned upstream revision and patch manifest
-- reproducible QNX build instructions
-- native surface/frame transport proof
-- renderer lifecycle and IPC tests
-- R1 benchmark and memory report
-- license/SBOM report
-- documented decision: adopt Chromium, retain WPE for R1, or defer the engine switch
-
-## Decision gate
-
-Adopt Berry Chromium as the R1 backend only if it can be rebuilt for the actual target, render through the actual device GPU/compositor path, meet memory and startup budgets, and pass the browser security suite. Otherwise keep Pacific WPE as the working backend and continue the port without blocking Shuri's UI and browser-service work.
+Adopt Chromium as the R1 backend when every gate row of the matrix passes on a named R1 image. Until then Pacific's WPE view is the browser's engine wherever it runs, and the UI and Rust work do not wait on the port.
