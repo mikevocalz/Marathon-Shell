@@ -1,8 +1,9 @@
 #!/bin/sh
-# Build and test the shell inside alpine:edge, the base the marathon-shell
-# apk is built on. .github/workflows/ci.yml runs this; to reproduce locally:
+# Build and test the shell inside the Alpine release .github/workflows/ci.yml
+# names (ALPINE), whose Qt is the one the image ships and was built with the
+# GCC beside it. ci.yml runs this; to reproduce locally:
 #
-#   podman run --rm -v "$PWD:/src:ro" docker.io/library/alpine:edge /src/scripts/ci/build-and-test.sh
+#   podman run --rm -v "$PWD:/src:ro" docker.io/library/alpine:3.25 /src/scripts/ci/build-and-test.sh
 set -eu
 
 apk add --no-cache \
