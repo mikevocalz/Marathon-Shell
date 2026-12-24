@@ -132,8 +132,13 @@ of `main()`, before Qt, any thread or any app code
 `marathon::runner::confine`). A pool spare does it at start-up, with the
 spare's paths. The runner does this only when the shell's bwrap set
 `MARATHON_SANDBOX_WRITABLE`, so `MARATHON_DISABLE_SANDBOX=1` runs apps
-without either. Both are best effort: a failure is logged in the app's
-journal under `sandbox` and the app still starts.
+without either.
+
+If the seccomp filter does not load, the runner logs why in the app's
+journal under `sandbox` and exits with status 77: the app does not start.
+`KERNEL_CONFIG.md` asks for `CONFIG_SECCOMP_FILTER` in every kernel.
+Landlock is best effort, as some phones' kernels lack it: a failure is
+logged there and the app still starts.
 
 **seccomp** (the `seccompiler` crate, no libseccomp). A deny list in the
 style of Flatpak's, every other syscall allowed. The BPF program checks
@@ -339,3 +344,5 @@ that ever changes.
 
 Package signing and install-time verification: `docs/CODE_SIGNING_GUIDE.md`.
 Lock screen authentication: `docs/ARCHITECTURE.md`.
+Release-blocking security acceptance criteria and per-device evidence:
+[`docs/SECURITY_RELEASE_GATES.md`](SECURITY_RELEASE_GATES.md).

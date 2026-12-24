@@ -12,3 +12,7 @@ cargo: keel/src/lib.rs - (line 6)
 # Ignored helper is run by midnight_and_times_across_dst_changes in a TZ child.
 # crates/pilotd/src/localtime.rs (TZ=Europe/Helsinki, --exact --ignored)
 cargo: localtime::tests::dst_in_helsinki
+
+# Ignored helper is run by both an_app_* tests in a child, as confinement is for good.
+# crates/marathon-app-native/src/confine.rs (--exact --ignored)
+cargo: confine::tests::confined_child
