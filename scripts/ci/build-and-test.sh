@@ -1,8 +1,9 @@
 #!/bin/sh
-# Build and test the shell inside alpine:edge, the base the marathon-shell
-# apk is built on. .github/workflows/ci.yml runs this; to reproduce locally:
+# Build and test the shell inside the Alpine release .github/workflows/ci.yml
+# names (ALPINE), whose Qt was built with the GCC beside it. ci.yml runs this;
+# to reproduce locally:
 #
-#   podman run --rm -v "$PWD:/src:ro" docker.io/library/alpine:edge /src/scripts/ci/build-and-test.sh
+#   podman run --rm -v "$PWD:/src:ro" docker.io/library/alpine:3.25 /src/scripts/ci/build-and-test.sh
 #
 # keel-silica-dev comes from Marathon's own aports, not Alpine, so the Keel
 # Silica QML suites run in the separate required native-ui job (see ci.yml).
