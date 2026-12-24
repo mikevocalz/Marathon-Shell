@@ -2,13 +2,17 @@
 
 These skills are selected for Marathon's native browser and QNX work. Keep skill guidance separate from runtime dependencies: installing a skill does not add a package to the application.
 
-## Upstream Margelo React Native skills
-
-Install the upstream skills into this repository with the Skills CLI:
+## Installing the upstream skills
 
 ```sh
-npx skills add margelo/react-native-skills --skill build-nitro-modules --skill cpp --skill api-design --skill kotlin --skill swift
+scripts/install-agent-skills.sh
 ```
+
+The script needs Node.js and network access. It runs the Skills CLI (`skills@1.12.2`, through `npx`) once per upstream repository, pinned to the commit named in each section below, and writes only to `.agents/skills/` in this checkout. Those directories are listed in `.gitignore`: upstream skills are installed, not committed. The script does not prompt, and it exits non-zero if the CLI fails or if a named skill does not exist at the pinned commit.
+
+To move a pin, review the upstream diff, change the commit in the script and in this file, and run the script again.
+
+## Upstream Margelo React Native skills
 
 Use these skills selectively:
 
@@ -19,7 +23,9 @@ Use these skills selectively:
 
 Upstream: https://github.com/margelo/react-native-skills
 
-Reviewed source revision: `main` at review time. The upstream repository does not currently expose a root LICENSE file in the inspected tree; install from upstream rather than copying unlicensed skill files into this repository. Re-check upstream license terms before vendoring any additional skill content.
+Pinned commit: `d774c5108c38ecf33dd9ecef5c55ee699ce268d0` (`main` on 2026-12-24).
+
+License status at that commit: the repository has no LICENSE file and GitHub reports no license for it. Of the five skills installed here, only `build-nitro-modules` declares `license: MIT` in its `SKILL.md` frontmatter; `cpp`, `api-design`, `kotlin` and `swift` declare none. Install these skills from upstream; do not copy them into this repository. Check the license again before vendoring any of them.
 
 ## No AI Slop
 
