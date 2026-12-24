@@ -4,11 +4,13 @@ RN-QNX currently supplies an in-tree CMake target, without an installed SDK
 config file. Read Ninja metadata only. Never execute extracted commands.
 """
 from pathlib import Path
-import argparse, shlex, shutil, subprocess, tempfile
+import argparse, shlex, shutil, subprocess, sys, tempfile
 
 parser=argparse.ArgumentParser()
 parser.add_argument("build",type=Path)
 parser.add_argument("output",type=Path)
+parser.add_argument("--sailtube",type=Path,help="SailTube.hbc from apps/sailtube/bundle.cjs, to include that app")
+parser.add_argument("--framework",type=Path,help="React Native QNX checkout, needed with --sailtube")
 args=parser.parse_args()
 root=args.build.resolve()
 out=args.output.resolve()
@@ -52,11 +54,23 @@ for name in ("librnqnx_react_host.a","librnqnx_fabric_adapter.a","librnqnx_views
     if not any(lib.endswith("/"+name) for lib in libraries):
         raise SystemExit("Missing framework dependency "+name)
 if not any(lib.endswith(".o") for lib in libraries): raise SystemExit("Missing Fabric object libraries")
+apps=[]
+if args.sailtube:
+    if not args.framework: parser.error("--sailtube needs --framework")
+    sys.path.insert(0,str(Path(__file__).resolve().parents[8]/"apps/sailtube/native"))
+    from objects import compile_objects
+    apps=compile_objects(root,"rnqnx_playground_qnx","vnext/probes/playground/main.cpp",args.framework,out/"sailtube")
+    shutil.copy2(args.sailtube,out/"SailTube.hbc")
 # Link object libraries exactly once. Static libraries retain SDK order.
 with tempfile.NamedTemporaryFile("w",dir=out,delete=False) as stream:
     stream.write('target_compile_definitions(marathon-screen PRIVATE R1_MARATHON_FABRIC)\n')
+    if apps:
+        stream.write('find_package(Qt6 6.8 REQUIRED COMPONENTS Multimedia)\n')
+        stream.write('target_compile_definitions(marathon-screen PRIVATE R1_SAILTUBE)\n')
+        stream.write('target_link_libraries(marathon-screen PRIVATE Qt6::Multimedia)\n')
+        stream.write('install(FILES "${R1_MARATHON_SDK}/SailTube.hbc" DESTINATION qt)\n')
     stream.write('target_link_libraries(marathon-screen PRIVATE\n')
-    for lib in [str(obj),*libraries]:
+    for lib in [str(obj),*map(str,apps),*libraries]:
         if any(c in lib for c in '\";$\n'): raise SystemExit("Invalid SDK path")
         stream.write('  "'+lib+'"\n')
     stream.write(')\n')

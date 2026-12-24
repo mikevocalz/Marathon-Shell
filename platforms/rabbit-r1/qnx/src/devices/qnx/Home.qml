@@ -4,6 +4,7 @@ import "storage/rn/createMMKV.mjs" as Storage
 import "storage/rn/platform.mjs" as StoragePlatform
 import QtQuick.Window
 import "browser" as Web
+import "sailtube" as Video
 import "../../shell/qml/core/FoldLayout.js" as Fold
 import "../../apps/gallery/GalleryModel.js" as Gallery
 import "../../shell/qml/ui" as Chrome
@@ -89,6 +90,10 @@ Window {
                 browserView.item.select();
             return;
         }
+        if (page === "SailTube" && sailView.item) {
+            sailView.item.input(step ? "wheel" : "action", reverse ? -step : step);
+            return;
+        }
         if (step === 0) {
             if (page === "") {
                 if (board.monotonic() < selectionUntil) {
@@ -126,9 +131,9 @@ Window {
     readonly property int headerY: R1Theme.constants.touchTargetMinimum - margin
     readonly property int headerHeight: R1Theme.constants.touchTargetMinimum
     readonly property int pageTop: headerY + headerHeight + R1Theme.spacing.sm
-    readonly property var apps: ["Notes", "Calendar", "Calculator", "Clock", "Settings", "Camera", "Gallery", "Browser"].concat(board.hasTerminal ? ["Terminal"] : [])
+    readonly property var apps: ["Notes", "Calendar", "Calculator", "Clock", "Settings", "Camera", "Gallery", "Browser"].concat(board.hasSailTube ? ["SailTube"] : [], board.hasTerminal ? ["Terminal"] : [])
     // App names are identifiers in code and shown through qsTranslate("R1Apps").
-    readonly property var appTitles: [QT_TRANSLATE_NOOP("R1Apps", "Notes"), QT_TRANSLATE_NOOP("R1Apps", "Calendar"), QT_TRANSLATE_NOOP("R1Apps", "Calculator"), QT_TRANSLATE_NOOP("R1Apps", "Clock"), QT_TRANSLATE_NOOP("R1Apps", "Settings"), QT_TRANSLATE_NOOP("R1Apps", "Camera"), QT_TRANSLATE_NOOP("R1Apps", "Gallery"), QT_TRANSLATE_NOOP("R1Apps", "Browser"), QT_TRANSLATE_NOOP("R1Apps", "Terminal")]
+    readonly property var appTitles: [QT_TRANSLATE_NOOP("R1Apps", "Notes"), QT_TRANSLATE_NOOP("R1Apps", "Calendar"), QT_TRANSLATE_NOOP("R1Apps", "Calculator"), QT_TRANSLATE_NOOP("R1Apps", "Clock"), QT_TRANSLATE_NOOP("R1Apps", "Settings"), QT_TRANSLATE_NOOP("R1Apps", "Camera"), QT_TRANSLATE_NOOP("R1Apps", "Gallery"), QT_TRANSLATE_NOOP("R1Apps", "Browser"), QT_TRANSLATE_NOOP("R1Apps", "SailTube"), QT_TRANSLATE_NOOP("R1Apps", "Terminal")]
     property var photos: []
     property int preview: 0
     property int clockView: 0
@@ -175,6 +180,8 @@ Window {
     }
     readonly property Item browserDocument: !locked && !quickOpen && !typingTurn && browserView.item ? browserView.item.documentView : null
     readonly property bool pageScrolling: !locked && !quickOpen && !!browserView.item && browserView.item.scrolling
+    // Moving pictures are in front: the panel keeps drawing and stays awake.
+    readonly property bool watchingVideo: !quickOpen && !!sailView.item && sailView.item.watching
     readonly property bool fastClock: stopwatch.live || countdown.live
     property bool frontCamera: false
     property bool cameraReady: false
@@ -239,6 +246,8 @@ Window {
     property var browserSession: null
     property var browserDrafts: ({})
     readonly property bool browserOpen: page === "Browser"
+    // These apps draw their own header and use the whole screen.
+    readonly property bool fullPage: browserOpen || page === "SailTube"
     readonly property bool keyRepeating: keyboard.repeating
     function typeAddress(key) {
         if (keyboard.urlMode)
@@ -318,7 +327,9 @@ Window {
             unmuted = next;
         volumeDirty = true;
         saveVolume.restart();
-        if (!next || audioState === 2)
+        board.setStreamLevel(next);
+        // An app that is playing follows the level by itself.
+        if (!next || (audioState === 2 && !(sailView.item && sailView.item.watching)))
             board.sound(0, 0);
     }
     function flushVolume() {
@@ -391,7 +402,7 @@ Window {
     property int doubleChoice: 0
     property int tripleChoice: 1
     property bool dockedMode: false
-    readonly property int effectiveDelay: dockedMode && cable === 2 ? 4 : delayIndex
+    readonly property int effectiveDelay: (dockedMode && cable === 2) || watchingVideo ? 4 : delayIndex
     Timer {
         id: cameraClick
         interval: 340
@@ -603,6 +614,7 @@ Window {
             storage = null;
         }
         load();
+        board.setStreamLevel(volume);
         photos = board.savedPhotos();
     }
     onClosing: close => {
@@ -655,7 +667,7 @@ Window {
     Shortcut {
         sequence: "Esc"
         enabled: !root.locked
-        onActivated: browserView.item ? browserView.item.back() : root.editing ? root.saveNote() : root.open("")
+        onActivated: browserView.item ? browserView.item.back() : root.page === "SailTube" && sailView.item ? sailView.item.input("back", 0) : root.editing ? root.saveNote() : root.open("")
     }
     Shortcut {
         sequence: "Ctrl+S"
@@ -680,7 +692,7 @@ Window {
         z: 101
         width: parent.width
         height: R1Theme.constants.statusBarHeight
-        visible: !root.alertShown && ((root.powerState & 15) !== 0 || root.locked || root.quickOpen || (!root.browserOpen && !root.typingTurn))
+        visible: !root.alertShown && ((root.powerState & 15) !== 0 || root.locked || root.quickOpen || (!root.fullPage && !root.typingTurn))
         iconFamily: statusFont.name
         leftColor: R1Theme.colors.textPrimary
         centerColor: R1Theme.colors.textPrimary
@@ -751,7 +763,7 @@ Window {
         // Home and tile controls belong to navigation, below the status area.
         Action {
             id: navigationButton
-            visible: !root.browserOpen && (!!root.page || root.openApps.length > 0)
+            visible: !root.fullPage && (!!root.page || root.openApps.length > 0)
             readonly property bool onGrid: !root.page && !root.showTiles
             x: onGrid ? (parent.width - width) / 2 : 0
             y: onGrid ? parent.height - height : root.headerY
@@ -762,7 +774,7 @@ Window {
             onClicked: root.toggleHome()
         }
         Text {
-            visible: !!root.page && !root.browserOpen
+            visible: !!root.page && !root.fullPage
             anchors.horizontalCenter: parent.horizontalCenter
             y: root.headerY
             height: root.headerHeight
@@ -783,7 +795,7 @@ Window {
             anchors.right: parent.right
             label: qsTr("Screenshot")
             Accessible.name: qsTr("Save screenshot to Gallery")
-            visible: !!root.page && !root.browserOpen && root.page !== "Camera" && root.page !== "Gallery"
+            visible: !!root.page && !root.fullPage && root.page !== "Camera" && root.page !== "Gallery"
             onClicked: root.saveScreen()
         }
         Action {
@@ -803,9 +815,9 @@ Window {
         Item {
             id: body
             anchors.fill: parent
-            anchors.topMargin: root.browserOpen ? -root.margin : grid.visible ? root.headerY : root.pageTop
-            anchors.leftMargin: root.browserOpen ? -root.margin : 0
-            anchors.rightMargin: root.browserOpen ? -root.margin : 0
+            anchors.topMargin: root.fullPage ? -root.margin : grid.visible ? root.headerY : root.pageTop
+            anchors.leftMargin: root.fullPage ? -root.margin : 0
+            anchors.rightMargin: root.fullPage ? -root.margin : 0
             anchors.bottomMargin: (grid.visible && navigationButton.visible ? root.headerHeight + R1Theme.spacing.sm : 0) + (root.error ? errorLine.height + R1Theme.spacing.sm : 0) + (keyboard.visible ? keyboard.height + R1Theme.spacing.xs : root.browserOpen ? -root.margin : 0)
             Grid {
                 id: grid
@@ -883,6 +895,16 @@ Window {
                 active: root.page === "Browser"
                 sourceComponent: Web.Browser {
                     shell: root
+                }
+            }
+            Loader {
+                id: sailView
+                anchors.fill: parent
+                // Kept while its tile exists, so coming back finds the same place.
+                active: board.hasSailTube && root.openApps.includes("SailTube")
+                visible: root.page === "SailTube"
+                sourceComponent: Video.SailTube {
+                    foreground: root.page === "SailTube" && !root.locked && !root.alertShown && !(root.powerState & 15)
                 }
             }
             Loader {
@@ -1785,7 +1807,7 @@ Window {
             height: Math.min(root.browserOpen ? 248 : 220, Math.floor(parent.height * 0.56))
             anchors.bottom: parent.bottom
             anchors.bottomMargin: root.error ? errorLine.height + R1Theme.spacing.sm : 0
-            target: browserView.item && browserView.item.editTarget ? browserView.item.editTarget : root.editor && root.editor.activeFocus && root.editing ? root.editor : root.eventName && root.eventName.activeFocus ? root.eventName : null
+            target: browserView.item && browserView.item.editTarget ? browserView.item.editTarget : sailView.item && sailView.item.editTarget ? sailView.item.editTarget : root.editor && root.editor.activeFocus && root.editing ? root.editor : root.eventName && root.eventName.activeFocus ? root.eventName : null
         }
         Text {
             id: errorLine
@@ -2315,6 +2337,11 @@ Window {
         }
     }
     Loader {
+        active: board.testing && board.hasSailTube
+        source: active ? "sailtube/ShellTest.qml" : ""
+        onLoaded: item.start(root, sailView, keyboard, autoLock)
+    }
+    Loader {
         id: journeyRunner
         active: board.testing && !!board.browserFixture && Qt.application.arguments.includes("--shuri-journeys")
         source: active ? "browser/Journeys.qml" : ""
@@ -2516,7 +2543,7 @@ Window {
     }
     Timer {
         interval: 450
-        running: board.testing && !board.browserFixture
+        running: board.testing && !board.browserFixture && !board.hasSailTube
         onTriggered: {
             try {
                 if (!root.dataStore || root.error || navigationButton.visible)

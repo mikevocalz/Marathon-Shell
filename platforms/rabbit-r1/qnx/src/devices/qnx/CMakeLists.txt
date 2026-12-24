@@ -12,6 +12,11 @@ set(CMAKE_AUTOMOC ON)
 add_subdirectory(storage)
 qt_add_executable(marathon-screen main.cpp storage/shell-store.h browser/PageReader.h)
 target_link_libraries(marathon-screen PRIVATE Qt6::Quick Qt6::Network r1mmkv)
+# The app's Qt face, for its moc output. The shell test implements it without React Native.
+target_sources(marathon-screen PRIVATE ../../../../../../apps/sailtube/native/cpp/SailTubeMount.h)
+if(NOT CMAKE_CROSSCOMPILING)
+    target_sources(marathon-screen PRIVATE sailtube/FakeApp.h)
+endif()
 if(R1_WEBENGINE)
     target_compile_definitions(marathon-screen PRIVATE R1_WEBENGINE)
     target_link_libraries(marathon-screen PRIVATE Qt6::WebEngineQuick)
@@ -27,6 +32,10 @@ set(files devices/qnx/storage/rn/createMMKV.mjs devices/qnx/storage/rn/platform.
     shell/qml/ui/PhosphorGlyphs.js shell/qml/ui/fonts/Phosphor-Bold.ttf
     shell/qml/ui/fonts/LICENSE-Phosphor.txt
     apps/calculator/Calculator.qml apps/calendar/CalendarLogic.js apps/notes/NotesStore.js apps/gallery/GalleryModel.js)
+list(APPEND files devices/qnx/sailtube/SailTube.qml)
+if(NOT CMAKE_CROSSCOMPILING)
+    list(APPEND files devices/qnx/sailtube/ShellTest.qml)
+endif()
 list(APPEND files devices/qnx/browser/Browser.qml devices/qnx/browser/TronButton.qml
     devices/qnx/browser/ReaderSurface.qml devices/qnx/browser/Tron.js devices/qnx/browser/Tron-LICENSE
     devices/qnx/browser/BrowserDock.qml devices/qnx/browser/SearchAccessibility.qml devices/qnx/browser/BrowserSheet.qml
@@ -44,7 +53,7 @@ list(APPEND files ${shuri_art})
 if(R1_WEBENGINE)
     list(APPEND files devices/qnx/browser/WebEngineSurface.qml devices/qnx/browser/WebProfiles.qml)
 endif()
-foreach(app notes calculator clock calendar settings terminal gallery camera browser)
+foreach(app notes calculator clock calendar settings terminal gallery camera browser sailtube)
     list(APPEND files apps/${app}/assets/icon.svg)
 endforeach()
 list(TRANSFORM files PREPEND "${root}/")
@@ -58,7 +67,8 @@ if(NOT CMAKE_CROSSCOMPILING)
         add_test(NAME R1Controls COMMAND "${R1_QML_TEST_RUNNER}" -input "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/input")
         set_tests_properties(R1Controls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     endif()
-    set_tests_properties(ScreenSession PROPERTIES TIMEOUT 20
+    add_test(NAME SailTubeShell COMMAND marathon-screen --self-test --sailtube)
+    set_tests_properties(ScreenSession SailTubeShell PROPERTIES TIMEOUT 20
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
         FAIL_REGULAR_EXPRESSION "ReferenceError;TypeError;Binding loop;Unable to assign;failed to load")
 endif()
