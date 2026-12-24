@@ -1855,7 +1855,7 @@ fn serve(qt: Qt) {
     io::spawn(async move {
         loop {
             let served = async {
-                let bus = zbus::Connection::session().await?;
+                let bus = io::listening(zbus::connection::Builder::session()).await?;
                 bus.object_server()
                     .at(PATH, Server { qt: qt.clone() })
                     .await?;
