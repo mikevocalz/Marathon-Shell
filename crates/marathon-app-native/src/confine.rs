@@ -1,6 +1,6 @@
 //! The runner's own confinement inside the shell's bwrap, before it starts a
-//! thread or loads app code: a seccomp deny list and Landlock. Both are best
-//! effort; a kernel without one still runs the app.
+//! thread or loads app code: a seccomp deny list, without which the app does
+//! not start, and Landlock, best effort as some phones' kernels lack it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -20,9 +20,14 @@ use seccompiler::{
 const TIOCSTI: u64 = 0x5412;
 const TIOCLINUX: u64 = 0x541C;
 
+/// The runner's exit status when its seccomp filter does not load.
+const NO_SECCOMP: i32 = 77;
+
 /// Confines the runner of `app_id`, empty for a spare. `webEngine: webkit`
 /// apps keep namespaces, every path, mount and `pivot_root` for bubblewrap. Camera apps keep namespaces:
 /// libcamera runs an IPA module it cannot verify in a user namespace.
+///
+/// Exits when the seccomp filter does not load.
 pub fn confine(app_id: &QString) {
     // Set only by the shell's bwrap: what the app may write.
     let Some(writable) = std::env::var_os("MARATHON_SANDBOX_WRITABLE") else {
@@ -43,7 +48,11 @@ pub fn confine(app_id: &QString) {
         Err(e) => log::warn("sandbox", format_args!("no Landlock: {e}")),
     }
     if let Err(e) = seccomp(webkit || camera, webkit) {
-        log::warn("sandbox", format_args!("no seccomp filter: {e}"));
+        log::warn(
+            "sandbox",
+            format_args!("not starting, no seccomp filter: {e}"),
+        );
+        std::process::exit(NO_SECCOMP);
     }
 }
 
@@ -174,4 +183,68 @@ fn seccomp(namespaces: bool, mounts: bool) -> seccompiler::Result<()> {
         seccompiler::apply_filter(&program)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    /// Confining cannot be undone, so `confined_child` does it in a process
+    /// of its own.
+    fn exit_status(refuse_seccomp: bool) -> Option<i32> {
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child
+            .args(["--exact", "confine::tests::confined_child", "--ignored"])
+            .env("MARATHON_SANDBOX_WRITABLE", "/");
+        if refuse_seccomp {
+            child.env("REFUSE_SECCOMP", "1");
+        }
+        child.status().unwrap().code()
+    }
+
+    #[test]
+    #[ignore = "run by the tests below, in a process of its own"]
+    fn confined_child() {
+        if std::env::var_os("REFUSE_SECCOMP").is_some() {
+            let refuse: BpfProgram = SeccompFilter::new(
+                [(libc::SYS_seccomp, Vec::new())].into(),
+                SeccompAction::Allow,
+                SeccompAction::Errno(libc::EPERM.unsigned_abs()),
+                TargetArch::try_from(std::env::consts::ARCH).unwrap(),
+            )
+            .unwrap()
+            .try_into()
+            .unwrap();
+            seccompiler::apply_filter(&refuse).unwrap();
+        }
+        confine(&QString::from(""));
+        // SAFETY: denied, or with no such key type, it touches no memory
+        // but the two strings.
+        let key = unsafe {
+            libc::syscall(
+                libc::SYS_request_key,
+                c"marathon-none".as_ptr(),
+                c"".as_ptr(),
+                std::ptr::null::<libc::c_char>(),
+                0,
+            )
+        };
+        assert_eq!(key, -1);
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::EPERM)
+        );
+    }
+
+    #[test]
+    fn an_app_starts_behind_the_filter() {
+        assert_eq!(exit_status(false), Some(0));
+    }
+
+    #[test]
+    fn an_app_does_not_start_without_the_filter() {
+        assert_eq!(exit_status(true), Some(NO_SECCOMP));
+    }
 }

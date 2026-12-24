@@ -48,6 +48,11 @@ impl PrivateBus {
             .await
     }
 
+    /// A connection to export objects on: see [`crate::io::listening`].
+    pub async fn server(&self) -> zbus::Result<Connection> {
+        crate::io::listening(zbus::connection::Builder::address(self.address.as_str())).await
+    }
+
     /// The shell's `Permissions1`, admitting every caller but for `refused`.
     pub async fn shell(&self, refused: &[&str]) -> zbus::Result<Connection> {
         let shell = Shell(refused.iter().map(|&p| p.to_owned()).collect());
