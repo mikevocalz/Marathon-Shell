@@ -168,6 +168,26 @@ impl Notifications {
     }
 }
 
+/// Starts triage on `d` and waits for its bus monitor: the bus takes a
+/// connection's name as it becomes one.
+async fn start_triage(
+    d: &Arc<pilotd::daemon::Daemon>,
+    bus: &PrivateBus,
+    server: &zbus::Connection,
+) {
+    let monitor = bus.connect().await.unwrap();
+    let name = monitor.unique_name().unwrap().to_owned();
+    d.start_triage(Some(monitor), Some(server.clone()));
+    let dbus = zbus::fdo::DBusProxy::new(server).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while dbus.name_has_owner(name.as_ref().into()).await.unwrap() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the monitor never started");
+}
+
 #[tokio::test]
 async fn notifications_on_the_bus_reach_the_events_list() {
     let Some(bus) = PrivateBus::start() else {
@@ -176,10 +196,10 @@ async fn notifications_on_the_bus_reach_the_events_list() {
     let srv = FakeHttp::start(|_: &common::Seen, _| triage_reply(0.4, "today", 1.0)).await;
     let d = Arc::new(common::daemon(&srv.base, &Arc::new(Log::default()), None));
     d.live.lock().unwrap().consent.triage = true;
-    let server = bus.connect().await.unwrap();
+    let server = bus.server().await.unwrap();
     pilotd::daemon::serve_on(&d, &server).await.unwrap();
     let shown = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let notif = bus.connect().await.unwrap();
+    let notif = bus.server().await.unwrap();
     notif
         .object_server()
         .at(
@@ -192,7 +212,7 @@ async fn notifications_on_the_bus_reach_the_events_list() {
         .request_name("org.freedesktop.Notifications")
         .await
         .unwrap();
-    d.start_triage(Some(bus.connect().await.unwrap()), Some(server.clone()));
+    start_triage(&d, &bus, &server).await;
 
     let client = bus.connect().await.unwrap();
     let pilot = zbus::Proxy::new(
@@ -488,7 +508,7 @@ async fn triage_results_keep_one_events_view_entry() {
     );
 
     // Tapped: Lipstick calls OpenEvents on the bus.
-    let server = bus.connect().await.unwrap();
+    let server = bus.server().await.unwrap();
     pilotd::daemon::serve_on(&d, &server).await.unwrap();
     let client = bus.connect().await.unwrap();
     // Uncached: the property is read back right after the call, before the
