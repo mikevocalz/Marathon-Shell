@@ -104,11 +104,15 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     if let Err(e) = mailbox.allow_int(true) {
         log(&format!("INT not allowed, events wait for a call: {e}"));
     }
-    conn.object_server()
-        .at(OBJECT, Template(Mutex::new(mailbox)))
+    // A connection of its own, served from the start: a call that arrives as
+    // an object is exported on an open one can go unanswered. `conn` stays,
+    // as the bus is lent to it.
+    let served = zbus::connection::Builder::system()
+        .serve_at(OBJECT, Template(Mutex::new(mailbox)))
+        .name(NAME)
+        .build()
         .await?;
-    conn.request_name(NAME).await?;
-    let iface = conn
+    let iface = served
         .object_server()
         .interface::<_, Template>(OBJECT)
         .await?;
