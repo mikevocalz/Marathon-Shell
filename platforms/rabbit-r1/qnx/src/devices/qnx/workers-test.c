@@ -86,6 +86,14 @@ int main(int argc,char **argv){
     assert(scan_state_of(net)==SCAN_RESULTS && net->result.count==3);
     assert(camera_get(&im->state)==CAMERA_READY && im->pixels[0]==0x12345678);
     assert(audio_status(speaker,3020)==R1_READY);
+    struct pcm_channel *app=pcm_open(0);
+    int16_t tone[256]={1000};
+    assert(app && pcm_write(app,tone,256)==256 && audio_send(speaker,R1_STREAM,40,3020));
+    for(unsigned i=0;i<1000 && audio_status(speaker,3030)!=R1_PLAYING;i++) wait_tick();
+    assert(audio_status(speaker,3030)==R1_PLAYING);
+    assert(audio_send(speaker,R1_QUIET,0,3030));
+    for(unsigned i=0;i<1000 && audio_status(speaker,3040)!=R1_READY;i++) wait_tick();
+    assert(audio_status(speaker,3040)==R1_READY);
     scan_abandon(net);camera_abandon(im);
     for(int i=0;i<3;i++) r1_worker_stop(ctl+i);
     for(int i=0;i<3;i++){
@@ -94,8 +102,8 @@ int main(int argc,char **argv){
     }
     assert(claimed==1 && released==1 && !audio.retired && !afe_bank[4]);
     assert(!scan_fresh(net,scan_time()) && !audio_status(speaker,3020) && !camera_get(&im->magic));
-    assert(!scan_open(0) && !audio_open(0) && shm_open(CAMERA_NODE,O_RDWR,0)<0 && errno==ENOENT);
-    munmap(speaker,sizeof(*speaker));munmap(net,sizeof(*net));munmap(im,sizeof(*im));
+    assert(!scan_open(0) && !audio_open(0) && !pcm_open(0) && shm_open(CAMERA_NODE,O_RDWR,0)<0 && errno==ENOENT);
+    munmap(app,sizeof(*app));munmap(speaker,sizeof(*speaker));munmap(net,sizeof(*net));munmap(im,sizeof(*im));
     puts("PASS concurrent camera, scan and audio worker requests, lease release and endpoint retirement");
     return 0;
 }

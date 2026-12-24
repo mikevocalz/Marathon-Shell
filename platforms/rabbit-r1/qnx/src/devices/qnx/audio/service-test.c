@@ -37,7 +37,9 @@ int main(void){
     assert(audio_status(&disconnected,4000)==R1_FAILED);
     assert(!audio_send(&disconnected,R1_PREVIEW,50,4000));
     f.cut=0;
-    assert(!audio_send(&e,1,101,4000) && !audio_send(&e,3,50,4000));
+    assert(!audio_send(&e,1,101,4000) && !audio_send(&e,4,50,4000));
+    /* App sound is refused while the board offers no channel for it. */
+    assert(audio_send(&e,R1_STREAM,50,4000) && !r1_audio_step(&s) && !s.kind && !f.on);
     assert(audio_send(&e,R1_PREVIEW,50,4000));
     assert(!r1_audio_step(&s) && f.on && f.clock);
     unsigned pos=0,peak=0,nonzero=0;
@@ -70,10 +72,48 @@ int main(void){
     assert(audio_send(&e,R1_TIMER,20,f.now/1000));
     f.now+=600000;
     assert(!r1_audio_step(&s) && !s.kind);
+    static struct pcm_channel app;
+    s.app=&app;
+    int16_t loud[4800];
+    for(unsigned i=0;i<4800;i++) loud[i]=10000;
+    assert(pcm_write(&app,loud,4800)==4800);
+    pos=0;f.reg[0x44/4]=s.physical;
+    assert(audio_send(&e,R1_STREAM,50,f.now/1000) && !r1_audio_step(&s) && s.kind==R1_STREAM && f.on);
+    /* Sound from before the start is dropped, and the ring begins silent. */
+    assert(!pcm_peek(&app,loud,1));
+    for(unsigned i=0;i<4096;i++) assert(!ring[i]);
+    unsigned heard=0,sent=0,wrong=0;
+    for(unsigned step=0;step<100;step++){
+        if(sent<9600) sent+=pcm_write(&app,loud,240);
+        for(unsigned i=0;i<240;i++,pos++){
+            int16_t sample=ring[pos%4096];
+            /* Half volume from the start, a quarter after the change below. */
+            if(sample==5000 || sample==2500) heard++;
+            else if(sample) wrong++;
+        }
+        if(step==20) assert(audio_send(&e,R1_STREAM,25,f.now/1000));
+        f.now+=5000;
+        f.reg[0x44/4]=s.physical+(pos%4096)*2;
+        assert(!r1_audio_step(&s) && s.kind==R1_STREAM && f.on);
+    }
+    /* Every frame was heard once: none lost, none repeated, silence after. */
+    assert(sent==9600 && heard==9600 && !wrong && app.head==app.tail);
+    for(unsigned step=0;step<500 && s.kind;step++){
+        pos+=240;f.now+=5000;
+        f.reg[0x44/4]=s.physical+(pos%4096)*2;
+        assert(!r1_audio_step(&s));
+    }
+    assert(!s.kind && !f.on && !f.clock);
+    /* A full channel refuses more and never overwrites. An impossible count is silence. */
+    for(unsigned i=0;i<4;i++) (void)pcm_write(&app,loud,4800);
+    assert(app.head-app.tail==R1_PCM_FRAMES && !pcm_write(&app,loud,1));
+    app.head+=5;
+    assert(!pcm_peek(&app,loud,1) && !pcm_write(&app,loud,1));
+    app.head=app.tail=0;
     assert(audio_send(&e,R1_TIMER,30,f.now/1000) && !r1_audio_step(&s));
     f.now+=60000;
     assert(r1_audio_step(&s)<0 && !f.on && !f.clock && s.failed);
     assert(audio_status(&e,f.now/1000)==R1_FAILED);
-    puts("PASS alert PCM, frame wrap, tone envelope, dismissal, idle lease loss, expired requests and missed deadline");
+    puts("PASS alert PCM, frame wrap, tone envelope, dismissal, app sound, level change, starvation, idle lease loss, expired requests and missed deadline");
     return 0;
 }

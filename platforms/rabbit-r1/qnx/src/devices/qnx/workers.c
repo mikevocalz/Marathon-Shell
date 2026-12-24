@@ -12,8 +12,11 @@ int r1_run_audio(struct r1_worker_control *c,struct r1_audio_board *b,const void
     if(!c || !b || __atomic_load_n(&c->stop,__ATOMIC_ACQUIRE)) return -1;
     struct audio_endpoint *e=audio_open(1);
     if(!e) return -1;
+    /* Alerts still work when the app channel cannot be made. */
+    struct pcm_channel *app=pcm_open(1);
     int rc=r1_audio_bind(b,tree,n,e);
     if(!rc){
+        b->output.app=app;
         for(;;){
             if(r1_audio_step(&b->output)){rc=-1;break;}
             int next=pause_worker(c,b->output.kind?5000:50000);
@@ -21,6 +24,11 @@ int r1_run_audio(struct r1_worker_control *c,struct r1_audio_board *b,const void
         }
         if(r1_audio_end(&b->output)) rc=-1;
         b->output.endpoint=NULL;
+        b->output.app=NULL;
+    }
+    if(app){
+        if(shm_unlink(R1_PCM_NODE)) rc=-1;
+        if(munmap(app,sizeof(*app))) rc=-1;
     }
     if(shm_unlink(R1_SOUND_NODE)) rc=-1;
     if(munmap(e,sizeof(*e))) rc=-1;
