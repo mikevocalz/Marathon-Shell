@@ -1,10 +1,11 @@
 import {create} from 'zustand';
-import {getCatalogProvider} from '../catalog/catalog';
-import type {CatalogProvider, Channel, Video} from '../catalog/catalog';
+import {CatalogError, getCatalogProvider} from '../catalog/catalog';
+import type {CatalogErrorCode, CatalogProvider, Channel, Video} from '../catalog/catalog';
 
 /** One catalog request. `not-configured` means this build has no catalog provider. */
 export type Loadable<T> =
-  | {readonly status: 'idle' | 'not-configured' | 'loading' | 'error'}
+  | {readonly status: 'idle' | 'not-configured' | 'loading'}
+  | {readonly status: 'error'; readonly code: CatalogErrorCode}
   | {readonly status: 'ready'; readonly data: T};
 
 type Slot = 'home' | 'search' | 'channel' | 'video';
@@ -22,6 +23,8 @@ interface CatalogStore {
   submitSearch(query: string): void;
   loadChannel(channelId: string): void;
   loadVideo(videoId: string): void;
+  /** Forgets search results, such as after the search server changed. */
+  resetSearch(): void;
   setDraft(draft: string): void;
   clearRecent(): void;
 }
@@ -52,8 +55,9 @@ export const useCatalogStore = create<CatalogStore>()((set, get) => {
       data => {
         if (!controller.signal.aborted) publish({status: 'ready', data});
       },
-      () => {
-        if (!controller.signal.aborted) publish({status: 'error'});
+      (error: unknown) => {
+        if (controller.signal.aborted) return;
+        publish({status: 'error', code: error instanceof CatalogError ? error.code : 'network-unavailable'});
       }
     );
   }
@@ -75,6 +79,10 @@ export const useCatalogStore = create<CatalogStore>()((set, get) => {
     },
     loadChannel: id => run('channel', (provider, signal) => provider.getChannel(id, signal)),
     loadVideo: id => run('video', (provider, signal) => provider.getVideo(id, signal)),
+    resetSearch() {
+      inFlight.search?.abort();
+      set({search: IDLE});
+    },
     setDraft: draft => set({draft}),
     clearRecent: () => set({recent: []}),
   };

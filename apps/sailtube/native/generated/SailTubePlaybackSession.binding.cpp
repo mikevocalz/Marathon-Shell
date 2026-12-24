@@ -62,17 +62,23 @@ struct MemberSignature<R (C::*)(A...)> {
 
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::getCapabilities)>::Return, std::vector<std::string>>, "capabilities drifted from the spec");
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::load)>::Return, margelo::nitro::Promise<void>>, "load return type drifted from the spec");
-static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::load)>::Args, std::tuple<std::string>>, "load parameters drifted from the spec");
+static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::load)>::Args, std::tuple<std::string, std::string, double, double>>, "load parameters drifted from the spec");
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::play)>::Return, margelo::nitro::Promise<void>>, "play return type drifted from the spec");
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::play)>::Args, std::tuple<>>, "play parameters drifted from the spec");
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::pause)>::Return, margelo::nitro::Promise<void>>, "pause return type drifted from the spec");
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::pause)>::Args, std::tuple<>>, "pause parameters drifted from the spec");
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::seekTo)>::Return, margelo::nitro::Promise<void>>, "seekTo return type drifted from the spec");
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::seekTo)>::Args, std::tuple<double>>, "seekTo parameters drifted from the spec");
+static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::setRate)>::Return, margelo::nitro::Promise<void>>, "setRate return type drifted from the spec");
+static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::setRate)>::Args, std::tuple<double>>, "setRate parameters drifted from the spec");
+static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::setSurface)>::Return, void>, "setSurface return type drifted from the spec");
+static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::setSurface)>::Args, std::tuple<double, double, double, double, double>>, "setSurface parameters drifted from the spec");
+static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::setCaption)>::Return, void>, "setCaption return type drifted from the spec");
+static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::setCaption)>::Args, std::tuple<std::string>>, "setCaption parameters drifted from the spec");
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::getSnapshot)>::Return, PlaybackSnapshotData>, "getSnapshot return type drifted from the spec");
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::getSnapshot)>::Args, std::tuple<>>, "getSnapshot parameters drifted from the spec");
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::addOnSnapshotListener)>::Return, double>, "addOnSnapshotListener return type drifted from the spec");
-static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::addOnSnapshotListener)>::Args, std::tuple<margelo::nitro::Callback<void(PlaybackSnapshotData)>>>, "addOnSnapshotListener parameters drifted from the spec");
+static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::addOnSnapshotListener)>::Args, std::tuple<margelo::nitro::Callback<void(std::string, std::string, double, double, double, std::string)>>>, "addOnSnapshotListener parameters drifted from the spec");
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::removeListener)>::Return, void>, "removeListener return type drifted from the spec");
 static_assert(std::is_same_v<MemberSignature<decltype(&SailTubePlaybackSession::removeListener)>::Args, std::tuple<double>>, "removeListener parameters drifted from the spec");
 } // namespace
@@ -87,6 +93,9 @@ SailTubePlaybackSession::Class::get() {
         descriptor.registerHybridMethod("play", &SailTubePlaybackSession::play);
         descriptor.registerHybridMethod("pause", &SailTubePlaybackSession::pause);
         descriptor.registerHybridMethod("seekTo", &SailTubePlaybackSession::seekTo);
+        descriptor.registerHybridMethod("setRate", &SailTubePlaybackSession::setRate);
+        descriptor.registerHybridMethod("setSurface", &SailTubePlaybackSession::setSurface);
+        descriptor.registerHybridMethod("setCaption", &SailTubePlaybackSession::setCaption);
         descriptor.registerHybridMethod("getSnapshot", &SailTubePlaybackSession::getSnapshot);
         descriptor.registerHybridMethod("addOnSnapshotListener", &SailTubePlaybackSession::addOnSnapshotListener);
         descriptor.registerHybridMethod("removeListener", &SailTubePlaybackSession::removeListener);
