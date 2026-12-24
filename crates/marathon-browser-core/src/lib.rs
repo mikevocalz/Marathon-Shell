@@ -60,6 +60,7 @@ pub enum TabLifecycle {
     Loading,
     Interactive,
     Background,
+    BackgroundLoading,
     Discarded,
     Crashed,
     Closed,
@@ -127,20 +128,27 @@ impl TabState {
             | (S::Discarded, E::RendererRestarted)
             | (S::Crashed, E::RendererRestarted) => S::Loading,
             (S::Loading, E::FirstContentfulPaint) => S::Interactive,
-            (S::Interactive, E::NavigationStarted) | (S::Background, E::NavigationStarted) => {
-                S::Loading
-            }
-            (S::Interactive, E::Backgrounded) | (S::Loading, E::Backgrounded) => S::Background,
+            (S::Loading, E::Backgrounded) => S::BackgroundLoading,
+            (S::Interactive, E::NavigationStarted) => S::Loading,
+            (S::Background, E::NavigationStarted) => S::BackgroundLoading,
+            (S::BackgroundLoading, E::NavigationStarted) => S::BackgroundLoading,
+            (S::Interactive, E::Backgrounded) => S::Background,
             (S::Background, E::Foregrounded) => S::Interactive,
-            (S::Interactive, E::Discarded) | (S::Background, E::Discarded) => S::Discarded,
+            (S::BackgroundLoading, E::Foregrounded) => S::Loading,
+            (S::BackgroundLoading, E::FirstContentfulPaint) => S::Background,
+            (S::Interactive, E::Discarded)
+            | (S::Background, E::Discarded)
+            | (S::BackgroundLoading, E::Discarded) => S::Discarded,
             (S::Created, E::RendererCrashed)
             | (S::Loading, E::RendererCrashed)
             | (S::Interactive, E::RendererCrashed)
-            | (S::Background, E::RendererCrashed) => S::Crashed,
+            | (S::Background, E::RendererCrashed)
+            | (S::BackgroundLoading, E::RendererCrashed) => S::Crashed,
             (S::Created, E::Closed)
             | (S::Loading, E::Closed)
             | (S::Interactive, E::Closed)
             | (S::Background, E::Closed)
+            | (S::BackgroundLoading, E::Closed)
             | (S::Discarded, E::Closed)
             | (S::Crashed, E::Closed) => S::Closed,
             (from, event) => {
@@ -169,6 +177,27 @@ mod tests {
         );
         assert_eq!(
             tab.transition(LifecycleEvent::Backgrounded),
+            Ok(TabLifecycle::Background)
+        );
+        assert_eq!(
+            tab.transition(LifecycleEvent::Foregrounded),
+            Ok(TabLifecycle::Interactive)
+        );
+    }
+
+    #[test]
+    fn background_navigation_keeps_loading_state_until_first_paint() {
+        let mut tab = TabState::new(TabId(10), EngineKind::PacificWpe, ProfileKind::Persistent);
+        assert_eq!(
+            tab.transition(LifecycleEvent::NavigationStarted),
+            Ok(TabLifecycle::Loading)
+        );
+        assert_eq!(
+            tab.transition(LifecycleEvent::Backgrounded),
+            Ok(TabLifecycle::BackgroundLoading)
+        );
+        assert_eq!(
+            tab.transition(LifecycleEvent::FirstContentfulPaint),
             Ok(TabLifecycle::Background)
         );
         assert_eq!(
