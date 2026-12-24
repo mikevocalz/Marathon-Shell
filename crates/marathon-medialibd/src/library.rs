@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
+use std::{fmt, io};
 
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageReader};
@@ -13,6 +14,41 @@ use rusqlite::{params, Connection, OptionalExtension};
 use zbus::Variant as Value;
 
 pub type Row = std::collections::HashMap<&'static str, Value<'static>>;
+
+/// Why a library call failed.
+#[derive(Debug)]
+pub enum LibraryError {
+    Db(rusqlite::Error),
+    /// A file under the library could not be removed.
+    Io {
+        path: String,
+        source: io::Error,
+    },
+}
+
+impl fmt::Display for LibraryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Db(e) => write!(f, "media database: {e}"),
+            Self::Io { path, source } => write!(f, "cannot remove {path}: {source}"),
+        }
+    }
+}
+
+impl std::error::Error for LibraryError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Db(e) => Some(e),
+            Self::Io { source, .. } => Some(source),
+        }
+    }
+}
+
+impl From<rusqlite::Error> for LibraryError {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Db(e)
+    }
+}
 
 const PHOTOS: &[&str] = &["jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif"];
 const VIDEOS: &[&str] = &["mp4", "mov", "avi", "mkv", "webm", "m4v", "3gp"];
@@ -291,8 +327,10 @@ impl Library {
         rows.collect()
     }
 
-    /// Deletes the file, its thumbnail and its row.
-    pub fn delete(&self, id: i32) -> rusqlite::Result<bool> {
+    /// Deletes the file, its thumbnail and its row. A file that is already
+    /// gone counts as removed; any other removal failure is returned and
+    /// the row stays, so the library still lists what is on disk.
+    pub fn delete(&self, id: i32) -> Result<bool, LibraryError> {
         let found: Option<(String, Option<String>)> = self
             .db
             .query_row(
@@ -304,11 +342,19 @@ impl Library {
         let Some((path, thumb)) = found else {
             return Ok(false);
         };
-        fs::remove_file(path).ok();
+        remove(path)?;
         if let Some(thumb) = thumb.filter(|t| !t.is_empty()) {
-            fs::remove_file(thumb).ok();
+            remove(thumb)?;
         }
         Ok(self.db.execute("DELETE FROM media WHERE id = ?", [id])? > 0)
+    }
+}
+
+/// Removes `path`; one that does not exist is already removed.
+fn remove(path: String) -> Result<(), LibraryError> {
+    match fs::remove_file(&path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(LibraryError::Io { path, source: e }),
+        _ => Ok(()),
     }
 }
 
@@ -364,5 +410,44 @@ mod tests {
         fs::remove_file(pictures.join("a.jpg")).unwrap();
         lib.reconcile(walk(&[pictures])).unwrap();
         assert_eq!(lib.count("photo"), 1);
+    }
+
+    /// A photo whose file cannot be removed keeps its row, so the library
+    /// never forgets a picture that is still on disk.
+    #[test]
+    fn delete_keeps_the_row_when_the_file_cannot_be_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let pictures = dir.path().join("Pictures");
+        fs::create_dir_all(&pictures).unwrap();
+        let photo = pictures.join("a.jpg");
+        image::RgbImage::new(32, 32).save(&photo).unwrap();
+        let lib =
+            Library::open(&dir.path().join("media.db"), dir.path().join("thumbs"), 64).unwrap();
+        for f in lib
+            .reconcile(walk(std::slice::from_ref(&pictures)))
+            .unwrap()
+        {
+            lib.add(&f).unwrap();
+        }
+        let id: i32 = lib
+            .db
+            .query_row(
+                "SELECT id FROM media WHERE path = ?",
+                [photo.to_str().unwrap()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        // Swap the file for a non-empty directory of the same name: remove_file
+        // then fails for every user, root included, on Linux and QNX.
+        fs::remove_file(&photo).unwrap();
+        fs::create_dir(&photo).unwrap();
+        fs::write(photo.join("keep"), "x").unwrap();
+
+        assert!(matches!(lib.delete(id), Err(LibraryError::Io { .. })));
+        assert_eq!(
+            lib.count("photo"),
+            1,
+            "row dropped although the file is still there"
+        );
     }
 }
