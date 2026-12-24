@@ -27,7 +27,7 @@ copied byte for byte, so each PNG still matches the SHA-256 in its manifest.
 
 | Form factor | Folder | Size: px, dpi (source), Keel `pixelRatio`, units, class | Captured | Not captured |
 |---|---|---|---|---|
-| F1 Rabbit R1 | `F1-rabbit-r1/` | 480×640, raw px (the QNX shell has no scale), no Keel, compact | 9 | 4 |
+| F1 Rabbit R1 | `F1-rabbit-r1/` | 480×640, raw px, no Keel, compact. These before frames predate the R1 unit: the QNX shell now scales by 180 / 160 = 1.125 px per unit, 427×569 u (see "F1 after the R1 theme and scale fix") | 9 | 4 |
 | F2 Square keyboard phone | `F2-square-phone/` | Q25 720×720, 240 (`scale_dpi`), 0.75, 480 u, compact; CM5 720×720, 254 (`scale_dpi`), 0.794, 454 u, compact | 24 | 1 |
 | F3 Tall phone | `F3-tall-phone/` | Librem 5 720×1440, 287 (`scale_dpi`), 0.897, 401 u, compact; OnePlus 6 1080×2280, 401.7 (panel ppi), 1.255, 430 u, compact | 24 | 1 |
 | F4 Tablet | `F4-tablet/` | 1280×800 large, 800×1280 medium, split 640×800 medium; all 160 (default), 0.5 | 36 | 1 |
@@ -56,6 +56,30 @@ byte; the manifest records the pull-request merge commit CI checked out.
 The frames one level up are the before set. Light and large text are still
 byte-identical to dark: the theme has one dark ambience and no text-size
 path yet.
+
+### What an R1 unit measures
+
+The QNX shell has a scale. `platforms/rabbit-r1/qnx/src/devices/qnx/R1Theme.qml:20-27`
+sets `dpi` 180 over `baseDPI` 160, so `scaleFactor` is 1.125 px per unit, the
+same unit the R1 Linux session gets from `MARATHON_FORCE_DPI=180`
+(`platforms/rabbit-r1/config/marathon-shell-session:20`). The same comment
+gives the panel as 277.8 ppi, which matches 480 × 640 px over a 2.88 in
+diagonal (800 px ÷ 2.88 in).
+
+| Quantity | Value | Source |
+|---|---|---|
+| 1 px | 0.0914 mm | 25.4 ÷ 277.8 |
+| 1 unit | 1.125 px, 0.103 mm | `R1Theme.qml:25-27` |
+| 44 units | 49.5 px, about 4.5 mm | `R1Theme.qml:23` |
+| `touchTargetMinimum` | 51 px, 4.7 mm | `R1Theme.qml:29`, `max(44, round(45 × 1.125))` |
+| 7 mm touch floor | 76.6 px, 68 units; about 80 px rounded up | 7 ÷ 0.0914 |
+
+A 44-unit target is about 4.5 mm on the R1, short of a 7 mm floor. Size R1
+touch targets from the 7 mm figure, about 80 px, not from 44 units.
+
+These figures are provisional. `devices/rabbit/r1/BRINGUP.md:105-107` lists
+the 480 × 640 portrait canvas and 180 dpi as preview choices that still need
+device evidence, including the physical dimensions.
 
 ## Not captured, with the blocker
 
