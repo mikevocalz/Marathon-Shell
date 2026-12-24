@@ -12,9 +12,13 @@ change that adds or removes a check.
 
 CI jobs named below: `build-and-test` (`.github/workflows/ci.yml`: ctest, which
 runs `cargo test` for `crates/` as `Rust_Crates`, then `cargo clippy -D
-warnings`), `format-check` (`.github/workflows/format.yml`) and the `Release
+warnings`), `format-check` (`.github/workflows/format.yml`), the `Release
 gate` step of `.github/workflows/image.yml`, which runs
-`scripts/check-release-image.sh` on each built image.
+`scripts/check-release-image.sh` on each built image, and the four jobs of
+`.github/workflows/security.yml`, which run on every pull request, on pushes to
+`main` and each Monday: `Secrets (gitleaks)`, `Dependencies (OSV)`, `Workflows
+(zizmor)` and `CodeQL`. What each one checks and misses is in
+`docs/security/README.md`.
 
 ## 1. App confinement (release blocking)
 
@@ -144,10 +148,10 @@ gate` step of `.github/workflows/image.yml`, which runs
 
 - [ ] Private keys and credentials are not stored in app-readable config,
   logs, package assets or source-controlled files.
-  - Today: not yet enforced on `main`, which has no secret scanner.
-    [PR #49](https://github.com/mikevocalz/Marathon-Shell/pull/49) adds a
-    gitleaks job for source-controlled files. Nothing scans built images, logs
-    or package assets.
+  - Today: partly. `Secrets (gitleaks)` scans every commit reachable from the
+    branch with gitleaks' default rules and fails on a match; `.gitleaks.toml`
+    allows three strings, each named with its reason. Nothing scans built images,
+    logs or package assets.
 - [ ] Sensitive persistent data is encrypted where the device supports it;
   key derivation, backup, recovery, rotation and device reset are tested.
   - Today: partly. `docs/ENCRYPTION.md` describes the LUKS2 data partition per
@@ -173,15 +177,19 @@ gate` step of `.github/workflows/image.yml`, which runs
 
 - [ ] CI runs CodeQL, secret scanning, dependency/advisory scanning, workflow
   pinning checks, Rust formatting/lints/tests and native build/test suites.
-  - Today: partly. `build-and-test` and `format-check` run the Rust
-    formatting, lints and tests and the native build and ctest suite. `main`
-    has no CodeQL, secret, dependency or workflow-pinning job. PR #49 adds
-    `.github/workflows/security.yml` with gitleaks, OSV-Scanner, zizmor and
-    CodeQL jobs.
+  - Today: enforced in CI. `build-and-test` and `format-check` run the Rust
+    formatting, lints and tests and the native build and ctest suite.
+    `security.yml` runs gitleaks, OSV-Scanner over every lockfile (exceptions
+    in `osv-scanner.toml`, each with a reason and a 2027-03-31 end date),
+    zizmor, which fails on an action not pinned by commit, and CodeQL for
+    Actions, C/C++, JavaScript/TypeScript, Python and Rust. CodeQL reports to
+    the Security tab and fails no job, so its findings need someone to read
+    them.
 - [ ] The security remediation and scanner hardening in
   [PR #49](https://github.com/mikevocalz/Marathon-Shell/pull/49) is merged and
   green before release.
-  - Today: not met. PR #49 is open.
+  - Today: met once PR #49 merges with its checks green; this line was
+    changed in that pull request.
 - [ ] Generate an SBOM for the exact release image and app packages, including
   Rust crates, native packages, kernel modules, Qt/WebKit and bundled assets.
   - Today: not yet enforced. `image.yml` records the image's installed apk
@@ -196,11 +204,19 @@ gate` step of `.github/workflows/image.yml`, which runs
 - [ ] Build runners use least-privilege identities, ephemeral workspaces and
   protected signing credentials. Untrusted PR code never runs with release
   signing secrets.
-  - Today: not yet enforced. No job checks workflow permissions on `main`;
-    the zizmor job in PR #49 would.
+  - Today: partly. Every workflow sets no permissions or read-only ones at the
+    top and grants write per job, and no workflow reads a repository secret
+    besides `github.token`. `Workflows (zizmor)` fails on a workflow with no
+    `permissions` block or one that grants write to all its jobs. The OTA
+    signing key is not in GitHub: it stays in `~/.marathon-secrets/ota/gnupg`
+    on the build host (`docs/OTA.md`), and no check covers that machine.
 - [ ] Vulnerability intake has an owner, severity policy, remediation SLA and
   a published coordinated-disclosure path.
-  - Today: not met. `main` has no `SECURITY.md`; PR #49 adds one.
+  - Today: partly. `SECURITY.md` sends reports to GitHub's private
+    vulnerability reporting, which is enabled on this repository, and
+    `docs/security/README.md` names the owner and the severity rule for a
+    release. No remediation SLA is set; `SECURITY.md` says no response time
+    is promised.
 
 ## 6. Required device evidence
 

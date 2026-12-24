@@ -11,7 +11,7 @@
 # and it follows a branch.
 pkgname=marathon-tohd
 pkgver=0.1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="The Other Half back-cover service for the Jolla Phone (2026)"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
