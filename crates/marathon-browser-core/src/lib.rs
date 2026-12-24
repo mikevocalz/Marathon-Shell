@@ -31,6 +31,8 @@ pub enum RendererState {
     Crashed,
 }
 
+/// A tab as its engine adapter has reported it. Change it only through
+/// [`TabState::apply`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TabState {
     Open {
@@ -62,7 +64,9 @@ pub enum TabEvent {
 /// The engine adapter reported an event that cannot follow the tab's state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TransitionError {
+    /// The state the tab stays in.
     pub from: TabState,
+    /// The event that was refused.
     pub event: TabEvent,
 }
 
