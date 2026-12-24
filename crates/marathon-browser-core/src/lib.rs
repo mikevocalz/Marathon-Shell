@@ -107,7 +107,14 @@ pub struct TabState {
 impl TabState {
     #[must_use]
     pub fn new(id: TabId, engine: EngineKind, profile: ProfileKind) -> Self {
-        Self { id, lifecycle: TabLifecycle::Created, engine, profile, url: None, title: None }
+        Self {
+            id,
+            lifecycle: TabLifecycle::Created,
+            engine,
+            profile,
+            url: None,
+            title: None,
+        }
     }
 
     /// Apply a native-engine lifecycle event, rejecting impossible transitions.
@@ -116,18 +123,29 @@ impl TabState {
         use TabLifecycle as S;
 
         let next = match (self.lifecycle, event) {
-            (S::Created, E::NavigationStarted) | (S::Discarded, E::RendererRestarted)
+            (S::Created, E::NavigationStarted)
+            | (S::Discarded, E::RendererRestarted)
             | (S::Crashed, E::RendererRestarted) => S::Loading,
             (S::Loading, E::FirstContentfulPaint) => S::Interactive,
-            (S::Interactive, E::NavigationStarted) | (S::Background, E::NavigationStarted) => S::Loading,
+            (S::Interactive, E::NavigationStarted) | (S::Background, E::NavigationStarted) => {
+                S::Loading
+            }
             (S::Interactive, E::Backgrounded) | (S::Loading, E::Backgrounded) => S::Background,
             (S::Background, E::Foregrounded) => S::Interactive,
             (S::Interactive, E::Discarded) | (S::Background, E::Discarded) => S::Discarded,
-            (S::Created, E::RendererCrashed) | (S::Loading, E::RendererCrashed)
-            | (S::Interactive, E::RendererCrashed) | (S::Background, E::RendererCrashed) => S::Crashed,
-            (S::Created, E::Closed) | (S::Loading, E::Closed) | (S::Interactive, E::Closed)
-            | (S::Background, E::Closed) | (S::Discarded, E::Closed) | (S::Crashed, E::Closed) => S::Closed,
-            (from, event) => return Err(TransitionError::InvalidTransition { from, event }),
+            (S::Created, E::RendererCrashed)
+            | (S::Loading, E::RendererCrashed)
+            | (S::Interactive, E::RendererCrashed)
+            | (S::Background, E::RendererCrashed) => S::Crashed,
+            (S::Created, E::Closed)
+            | (S::Loading, E::Closed)
+            | (S::Interactive, E::Closed)
+            | (S::Background, E::Closed)
+            | (S::Discarded, E::Closed)
+            | (S::Crashed, E::Closed) => S::Closed,
+            (from, event) => {
+                return Err(TransitionError::InvalidTransition { from, event });
+            }
         };
         self.lifecycle = next;
         Ok(next)
@@ -141,26 +159,50 @@ mod tests {
     #[test]
     fn tab_lifecycle_tracks_navigation_and_backgrounding() {
         let mut tab = TabState::new(TabId(7), EngineKind::PacificWpe, ProfileKind::Persistent);
-        assert_eq!(tab.transition(LifecycleEvent::NavigationStarted), Ok(TabLifecycle::Loading));
-        assert_eq!(tab.transition(LifecycleEvent::FirstContentfulPaint), Ok(TabLifecycle::Interactive));
-        assert_eq!(tab.transition(LifecycleEvent::Backgrounded), Ok(TabLifecycle::Background));
-        assert_eq!(tab.transition(LifecycleEvent::Foregrounded), Ok(TabLifecycle::Interactive));
+        assert_eq!(
+            tab.transition(LifecycleEvent::NavigationStarted),
+            Ok(TabLifecycle::Loading)
+        );
+        assert_eq!(
+            tab.transition(LifecycleEvent::FirstContentfulPaint),
+            Ok(TabLifecycle::Interactive)
+        );
+        assert_eq!(
+            tab.transition(LifecycleEvent::Backgrounded),
+            Ok(TabLifecycle::Background)
+        );
+        assert_eq!(
+            tab.transition(LifecycleEvent::Foregrounded),
+            Ok(TabLifecycle::Interactive)
+        );
     }
 
     #[test]
     fn invalid_transition_is_rejected_without_mutating_state() {
         let mut tab = TabState::new(TabId(8), EngineKind::BerryChromium, ProfileKind::Ephemeral);
         let error = tab.transition(LifecycleEvent::FirstContentfulPaint);
-        assert!(matches!(error, Err(TransitionError::InvalidTransition { .. })));
+        assert!(matches!(
+            error,
+            Err(TransitionError::InvalidTransition { .. })
+        ));
         assert_eq!(tab.lifecycle, TabLifecycle::Created);
     }
 
     #[test]
     fn crashed_renderer_can_restart_but_closed_tab_cannot() {
         let mut tab = TabState::new(TabId(9), EngineKind::PacificWpe, ProfileKind::Persistent);
-        assert_eq!(tab.transition(LifecycleEvent::RendererCrashed), Ok(TabLifecycle::Crashed));
-        assert_eq!(tab.transition(LifecycleEvent::RendererRestarted), Ok(TabLifecycle::Loading));
-        assert_eq!(tab.transition(LifecycleEvent::Closed), Ok(TabLifecycle::Closed));
+        assert_eq!(
+            tab.transition(LifecycleEvent::RendererCrashed),
+            Ok(TabLifecycle::Crashed)
+        );
+        assert_eq!(
+            tab.transition(LifecycleEvent::RendererRestarted),
+            Ok(TabLifecycle::Loading)
+        );
+        assert_eq!(
+            tab.transition(LifecycleEvent::Closed),
+            Ok(TabLifecycle::Closed)
+        );
         assert!(tab.transition(LifecycleEvent::RendererRestarted).is_err());
     }
 }
