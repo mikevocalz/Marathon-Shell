@@ -33,10 +33,13 @@ run=1
 while [ "$run" -le "$runs" ]; do
     {
         echo "=== run $run/$runs ==="
-        PACIFIC_TRACE_LOAD=1 "$browser" --timeout 90 "$url"
-        status=$?
-        echo "exit_status=$status"
-        [ "$status" -eq 0 ] || exit "$status"
+        if PACIFIC_TRACE_LOAD=1 "$browser" --timeout 90 "$url"; then
+            echo "exit_status=0"
+        else
+            status=$?
+            echo "exit_status=$status"
+            exit "$status"
+        fi
     } >> "$output" 2>&1 || {
         echo "performance run $run failed; see $output" >&2
         exit 1
