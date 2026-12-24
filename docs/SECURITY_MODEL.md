@@ -344,3 +344,5 @@ that ever changes.
 
 Package signing and install-time verification: `docs/CODE_SIGNING_GUIDE.md`.
 Lock screen authentication: `docs/ARCHITECTURE.md`.
+Release-blocking security acceptance criteria and per-device evidence:
+[`docs/SECURITY_RELEASE_GATES.md`](SECURITY_RELEASE_GATES.md).
