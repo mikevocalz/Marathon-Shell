@@ -6,47 +6,47 @@
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0574"
 ignoreUntil = 2027-03-31
-reason = "heapless 0.7: linked-list, map and view bugs. marathon-telephonyd gets it through phonenumber > postcard. Whether postcard reaches the affected types has not been checked. Needs a postcard or phonenumber release."
+reason = "heapless 0.7: unsound list, queue, deque, map, pool and Vec-iterator code. postcard 1.1.3 enables it by default, and phonenumber (marathon-telephonyd) depends on postcard. Not reached: phonenumber calls only postcard::from_bytes on data compiled into it, and to_io in its build script, and neither uses a heapless type (read in phonenumber 0.3.10 and postcard 1.1.3). Needs phonenumber to turn postcard's default features off or move to postcard 2."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0575"
 ignoreUntil = 2027-03-31
-reason = "heapless 0.7: linked-list, map and view bugs. marathon-telephonyd gets it through phonenumber > postcard. Whether postcard reaches the affected types has not been checked. Needs a postcard or phonenumber release."
+reason = "heapless 0.7: unsound list, queue, deque, map, pool and Vec-iterator code. postcard 1.1.3 enables it by default, and phonenumber (marathon-telephonyd) depends on postcard. Not reached: phonenumber calls only postcard::from_bytes on data compiled into it, and to_io in its build script, and neither uses a heapless type (read in phonenumber 0.3.10 and postcard 1.1.3). Needs phonenumber to turn postcard's default features off or move to postcard 2."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0576"
 ignoreUntil = 2027-03-31
-reason = "heapless 0.7: linked-list, map and view bugs. marathon-telephonyd gets it through phonenumber > postcard. Whether postcard reaches the affected types has not been checked. Needs a postcard or phonenumber release."
+reason = "heapless 0.7: unsound list, queue, deque, map, pool and Vec-iterator code. postcard 1.1.3 enables it by default, and phonenumber (marathon-telephonyd) depends on postcard. Not reached: phonenumber calls only postcard::from_bytes on data compiled into it, and to_io in its build script, and neither uses a heapless type (read in phonenumber 0.3.10 and postcard 1.1.3). Needs phonenumber to turn postcard's default features off or move to postcard 2."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0577"
 ignoreUntil = 2027-03-31
-reason = "heapless 0.7: linked-list, map and view bugs. marathon-telephonyd gets it through phonenumber > postcard. Whether postcard reaches the affected types has not been checked. Needs a postcard or phonenumber release."
+reason = "heapless 0.7: unsound list, queue, deque, map, pool and Vec-iterator code. postcard 1.1.3 enables it by default, and phonenumber (marathon-telephonyd) depends on postcard. Not reached: phonenumber calls only postcard::from_bytes on data compiled into it, and to_io in its build script, and neither uses a heapless type (read in phonenumber 0.3.10 and postcard 1.1.3). Needs phonenumber to turn postcard's default features off or move to postcard 2."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0578"
 ignoreUntil = 2027-03-31
-reason = "heapless 0.7: linked-list, map and view bugs. marathon-telephonyd gets it through phonenumber > postcard. Whether postcard reaches the affected types has not been checked. Needs a postcard or phonenumber release."
+reason = "heapless 0.7: unsound list, queue, deque, map, pool and Vec-iterator code. postcard 1.1.3 enables it by default, and phonenumber (marathon-telephonyd) depends on postcard. Not reached: phonenumber calls only postcard::from_bytes on data compiled into it, and to_io in its build script, and neither uses a heapless type (read in phonenumber 0.3.10 and postcard 1.1.3). Needs phonenumber to turn postcard's default features off or move to postcard 2."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0579"
 ignoreUntil = 2027-03-31
-reason = "heapless 0.7: linked-list, map and view bugs. marathon-telephonyd gets it through phonenumber > postcard. Whether postcard reaches the affected types has not been checked. Needs a postcard or phonenumber release."
+reason = "heapless 0.7: unsound list, queue, deque, map, pool and Vec-iterator code. postcard 1.1.3 enables it by default, and phonenumber (marathon-telephonyd) depends on postcard. Not reached: phonenumber calls only postcard::from_bytes on data compiled into it, and to_io in its build script, and neither uses a heapless type (read in phonenumber 0.3.10 and postcard 1.1.3). Needs phonenumber to turn postcard's default features off or move to postcard 2."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0580"
 ignoreUntil = 2027-03-31
-reason = "heapless 0.7: linked-list, map and view bugs. marathon-telephonyd gets it through phonenumber > postcard. Whether postcard reaches the affected types has not been checked. Needs a postcard or phonenumber release."
+reason = "heapless 0.7: unsound list, queue, deque, map, pool and Vec-iterator code. postcard 1.1.3 enables it by default, and phonenumber (marathon-telephonyd) depends on postcard. Not reached: phonenumber calls only postcard::from_bytes on data compiled into it, and to_io in its build script, and neither uses a heapless type (read in phonenumber 0.3.10 and postcard 1.1.3). Needs phonenumber to turn postcard's default features off or move to postcard 2."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0581"
 ignoreUntil = 2027-03-31
-reason = "heapless 0.7: linked-list, map and view bugs. marathon-telephonyd gets it through phonenumber > postcard. Whether postcard reaches the affected types has not been checked. Needs a postcard or phonenumber release."
+reason = "heapless 0.7: unsound list, queue, deque, map, pool and Vec-iterator code. postcard 1.1.3 enables it by default, and phonenumber (marathon-telephonyd) depends on postcard. Not reached: phonenumber calls only postcard::from_bytes on data compiled into it, and to_io in its build script, and neither uses a heapless type (read in phonenumber 0.3.10 and postcard 1.1.3). Needs phonenumber to turn postcard's default features off or move to postcard 2."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0582"
 ignoreUntil = 2027-03-31
-reason = "heapless 0.7: linked-list, map and view bugs. marathon-telephonyd gets it through phonenumber > postcard. Whether postcard reaches the affected types has not been checked. Needs a postcard or phonenumber release."
+reason = "heapless 0.7: unsound list, queue, deque, map, pool and Vec-iterator code. postcard 1.1.3 enables it by default, and phonenumber (marathon-telephonyd) depends on postcard. Not reached: phonenumber calls only postcard::from_bytes on data compiled into it, and to_io in its build script, and neither uses a heapless type (read in phonenumber 0.3.10 and postcard 1.1.3). Needs phonenumber to turn postcard's default features off or move to postcard 2."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2023-0089"
