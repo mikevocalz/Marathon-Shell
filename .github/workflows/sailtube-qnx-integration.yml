@@ -1,0 +1,78 @@
+name: SailTube QNX integration
+
+on:
+  pull_request:
+    paths:
+      - "apps/sailtube/**"
+      - ".github/workflows/sailtube-qnx-integration.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sailtube-qnx-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out Marathon
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: marathon
+
+      - name: Check out React Native QNX
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: mikevocalz/react-native-qnx
+          ref: 4b62fbd5bca323af510760184fcfa87c2d443226
+          path: dependencies/react-native-qnx
+
+      - name: Check out NYC-Tron QNX controls
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: mikevocalz/NYC-Tron-UI
+          ref: 08874605544ab0089c801ad856806cffacb4ecba
+          path: dependencies/nyc-tron-ui
+
+      - name: Use the React Native QNX Node runtime
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "26"
+
+      - name: Install pinned package managers
+        run: npm install --global corepack@0.34.6
+
+      - name: Install React Native QNX
+        working-directory: dependencies/react-native-qnx
+        run: corepack pnpm@12.26.0 install --frozen-lockfile
+
+      - name: Build NYC-Tron QNX controls
+        working-directory: dependencies/nyc-tron-ui
+        run: |
+          corepack pnpm@12.18.0 install --frozen-lockfile
+          corepack pnpm@12.18.0 build
+
+      - name: Check the app and build its Hermes bundle
+        working-directory: marathon/apps/sailtube
+        run: |
+          set -eu
+          output="$RUNNER_TEMP/sailtube-qnx"
+          mkdir -p "$output"
+          node check.cjs "$GITHUB_WORKSPACE/dependencies/react-native-qnx" "$GITHUB_WORKSPACE/dependencies/nyc-tron-ui" "$output"
+          node bundle.cjs "$GITHUB_WORKSPACE/dependencies/react-native-qnx" "$GITHUB_WORKSPACE/dependencies/nyc-tron-ui" "$output"
+          test -s "$output/SailTube.hbc"
+          bytes=$(stat -c %s "$output/SailTube.hbc")
+          digest=$(sha256sum "$output/SailTube.hbc" | cut -d ' ' -f 1)
+          {
+            echo "### SailTube QNX integration"
+            echo ""
+            echo "- React Native QNX: \`4b62fbd5bca323af510760184fcfa87c2d443226\`"
+            echo "- NYC-Tron QNX controls: \`08874605544ab0089c801ad856806cffacb4ecba\`"
+            echo "- Hermes bytecode: \`${bytes} bytes\`"
+            echo "- SHA-256: \`${digest}\`"
+            echo "- Scope: type check, state-hook ban, Nitro binding currency, input and request tests, routes mounted through Expo Router in Node, Metro Marathon resolution and Hermes bytecode"
+            echo "- Not established: QNX compilation of the native objects, Qt plugin mount, Google OAuth, playback, or any behavior on a Rabbit R1"
+          } >> "$GITHUB_STEP_SUMMARY"
