@@ -9,7 +9,7 @@
 
 ## Shuri browser
 
-- Read `docs/design/shuri-r1-browser-architecture.md` before engine changes. It is not on `main` yet: until PR #53 merges, read it on the `docs/shuri-r1-browser-architecture` branch.
+- Read `docs/design/shuri-r1-browser-architecture.md` before engine changes.
 - Current `main` contains Pacific WebView (`apps/pacific/webview`), which embeds WPE WebKit in Qt Quick, and a QML browser UI (`apps/pacific/ui`). Preserve this working path while evaluating the Berry Chromium/QNX port.
 - The old `feat/shuri-r1-search` branch is 1,907 commits behind `main` and 353 ahead (counted 2026-12-24); do not merge it wholesale. Reconstruct only verified Shuri work on current `main`.
 - Use a backend-neutral native engine contract. Do not load two engines for one tab.
