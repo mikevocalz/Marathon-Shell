@@ -17,8 +17,9 @@ concurrency:
 # Configures with -DBUILD_TESTING=ON, builds, runs ctest under
 # QT_QPA_PLATFORM=offscreen (Rust_Crates runs `cargo test` for crates/), then
 # cargo clippy -D warnings for crates/. All of it is scripts/ci/build-and-test.sh
-# inside alpine:edge on an arm64 runner: the same base and arch the
-# marathon-shell apk is built on (release.yml). The Keel Silica QML suites
+# inside an Alpine release (build-and-test's ALPINE says which and why) on an
+# arm64 runner, the arch the marathon-shell apk is built for (release.yml).
+# The Keel Silica QML suites
 # (Qml_tests_ui, the apps' suites, Shell_Loads) run against keel-silica/ built
 # by scripts/keel-host.sh; tests/ui runs again under en_US.UTF-8.
 # Alpine has no busctl, so Shell_KeelActivation is not registered.
@@ -128,6 +129,16 @@ jobs:
     if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
+    env:
+      # The shell links Qt's static InputSupport and DeviceDiscoverySupport,
+      # which Alpine ships as LTO bytecode alone, and GCC reads the bytecode
+      # of its own major version only. A release's Qt and GCC match; edge's
+      # do not from a GCC major bump until Alpine rebuilds Qt (GCC 16 landed
+      # there on 2026-12-24 beside a Qt 6.12.1 built with GCC 15). The apk
+      # (release.yml) builds in edge against our qt6-qtbase aport, compiled
+      # there. Move this to the release whose Qt is the qt6-qtdeclarative
+      # aport's pkgver when that changes.
+      ALPINE: docker.io/library/alpine:3.25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -147,7 +158,7 @@ jobs:
       # Keel links Qt's private API, so its build is cached per Qt version as
       # well as per keel-silica/ source.
       - id: qt
-        run: echo "version=$(docker run --rm docker.io/library/alpine:edge apk search -x qt6-qtbase)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(docker run --rm "$ALPINE" apk search -x qt6-qtbase)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/keel/qml
@@ -157,14 +168,13 @@ jobs:
       - name: Test migrated home preservation
         run: python3 scripts/qemu/test_userconfig_seed.py
 
-      - name: Build and test in alpine:edge
+      - name: Build and test in Alpine
         id: build
         timeout-minutes: 80
         run: |
           mkdir -p "$RUNNER_TEMP/ci-cache" "$RUNNER_TEMP/keel"
-          CONTAINER_ENGINE=docker bash scripts/ci/alpine-compat.sh "$RUNNER_TEMP"
           docker run --rm --name ci-build -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/ci-cache:/cache" -v "$RUNNER_TEMP/keel:/keel" \
-            docker.io/library/alpine:edge /src/scripts/ci/build-and-test.sh
+            "$ALPINE" /src/scripts/ci/build-and-test.sh
 
       - name: Stop the build and own its caches
         if: always() && steps.build.outcome != 'skipped' && steps.ci-cache.outputs.cache-hit != 'true'
