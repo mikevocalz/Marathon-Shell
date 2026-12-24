@@ -1,99 +1,76 @@
 # Shuri browser Rust native services
 
-Status: implementation plan. The modules below are proposed; only `marathon-websearch` is confirmed to exist today.
+Status: one crate added (`marathon-browser-core`), built and tested on a development host only. Nothing here has been cross-built for QNX or run on a Rabbit R1.
 
-## Existing foundation
+## What already exists
 
-The current Rust workspace is `crates/Cargo.toml`. It already uses thin LTO in release builds and has a `marathon-websearch` crate with `dom_query`, `dom_smoothie`, `ureq`, `tiny_http`, `serde`, `serde_json`, `libloading` and `marathon-rt`.
+Pacific, the browser on `main`, already has its Rust services. Read them before adding any.
 
-`marathon-websearch` provides search/content extraction and optional WPE-related integration. It is not the page renderer. Keep its existing public behavior stable while extracting any browser-owned service APIs.
+| Where | What it owns |
+| --- | --- |
+| `apps/pacific/core` (`pacific-core`, its own Cargo workspace) | Profile database on SQLite (`db`), history and frecency, bookmarks, address-bar suggestions and search engines, the session file (`session`), the live-tab budget and discard policy (`lifecycle`), content blocking, HTTPS-first (`https`), reader mode, download records and safe file names (`downloads`), site settings, clearing private data (`privacy`), the Shoal Keys autofill client. One error type, `pacific_core::Error`, on `thiserror`. |
+| `apps/pacific/app` (`shipwright-pacific`, its own Cargo workspace) | The QML plugin `Shipwright.Pacific 1.0` through CXX-Qt 0.10: the `Pacific` singleton, `TabModel`, `SuggestionModel`, `PacificList`. One core thread (`worker.rs`) owns the databases, the session store and the filter engine; results return through `CxxQtThread::queue`. |
+| `apps/pacific/webview` (C++) | The page: WPE WebKit in a Qt Quick item, the profile, requests and downloads as the engine reports them. |
+| `crates/marathon-websearch` | Pilot's web search service on `127.0.0.1:8089`: DuckDuckGo's HTML results and page text, rendered headless in WPE when a page needs JavaScript. It is a search service for the assistant, and no part of browsing. |
 
-## Proposed crate boundaries
+`pacific-core` keeps private tabs in an in-memory database and never writes them to the session file (`apps/pacific/core/src/session.rs`, `apps/pacific/README.md`).
 
-Create crates only when there is a concrete caller and tested responsibility. Avoid a crate-per-struct architecture.
+An earlier draft of this document proposed three new crates: `marathon-browser-storage`, `marathon-browser-downloads` and `marathon-browser-security`. Each would have duplicated a `pacific-core` module listed above, so they are dropped. Storage, download and policy work for Shuri goes into `pacific-core`.
 
-### `marathon-browser-core`
+## What this change adds
 
-- Backend-neutral browser domain types and state machines.
-- Tab/session identity, navigation state, load lifecycle and capability reporting.
-- Typed errors and cancellation semantics.
-- No Qt, Chromium, WPE or JavaScript-engine dependencies.
+`crates/marathon-browser-core` is the one piece `pacific-core` does not have: the order in which an engine may report events for a tab.
 
-### `marathon-browser-storage`
+`pacific-core::lifecycle` decides which background tabs to discard. It takes each tab's condition as booleans (`live`, `foreground`), and `TabModel` stores `loading` and `live` the same way. Nothing checks that an engine's reports are consistent, which matters once a second engine adapter has to produce the same reports as the first.
 
-- Versioned persistence for bookmarks, history metadata, sessions and recently closed tabs.
-- Atomic writes, migrations, corruption recovery and bounded retention.
-- Private-mode storage is memory-only and must not create persistent records.
-- Never persist cookies or page credentials here; the engine profile owns them.
+The crate has no dependencies and three types:
 
-### `marathon-browser-downloads`
+- `TabState` is `Open { visibility, renderer }` or `Closed`. `visibility` is foreground or background. `renderer` is idle, loading, discarded or crashed.
+- `TabEvent` is what an adapter reports. The events are the ones Pacific's web view already has:
 
-- Download job metadata, destination policy, progress, cancellation and completion state.
-- Safe filename normalization, path traversal protection and collision handling.
-- The engine owns the actual HTTP request and transfer stream; Rust coordinates policy and metadata without duplicating engine networking.
+  | `TabEvent` | Pacific web view (`apps/pacific/webview/src`) |
+  | --- | --- |
+  | `NavigationStarted` | `LoadRequest::Started` |
+  | `NavigationSucceeded` | `LoadRequest::Succeeded` |
+  | `NavigationFailed` | `LoadRequest::Failed` |
+  | `NavigationStopped` | `LoadRequest::Stopped` |
+  | `Backgrounded`, `Foregrounded` | `active` changing |
+  | `Discarded` | `webProcessTerminated(TerminatedByApi)` |
+  | `RendererCrashed` | `webProcessTerminated(Crashed)` or `(ExceededMemoryLimit)` |
+  | `RendererRestarted` | `webProcessRunningChanged` to running |
+  | `Closed` | the view is destroyed |
 
-### `marathon-browser-security`
+- `TabState::apply(event)` returns the next state, or a `TransitionError { from, event }` when the event cannot follow the state. It takes the state by value, so a rejected event changes nothing.
 
-- URL and scheme policy, origin-scoped permission decisions, download risk metadata and safe external-protocol routing.
-- Typed policy results with deny-by-default behavior.
-- No homemade TLS, certificate validation or cookie store.
+The rules it enforces:
 
-### Existing `marathon-websearch`
+- A navigation ends once, by succeeding, failing or being stopped. Stopping is how a navigation is cancelled. A new navigation supersedes the one in flight.
+- Loading and visibility are independent: a tab opened in the background loads there.
+- Only a background tab is discarded, as in `pacific-core::lifecycle`. A discarded or crashed tab accepts nothing but a renderer restart or a close.
+- A closed tab accepts nothing.
 
-- Keep search providers, HTML extraction and readability.
-- Make extraction explicitly separate from normal browser navigation.
-- Do not use `ureq` or `dom_query` to pretend to render interactive websites.
-- Keep any headless WPE rendering behind an explicit capability and process boundary.
+The crate does not hold URLs, titles, cookies or any page data, and has no engine names in it. It issues no commands to an engine: both adapters are C++ and call their engine directly, so a Rust trait for that would have no implementor.
 
-## Native integration
+### Not done
 
-- C++ remains the browser-engine and Qt Quick integration layer.
-- Rust services expose narrow C ABI / cxx-compatible interfaces only where the repository already has a supported bridge pattern.
-- Do not introduce a second async runtime solely to call a small synchronous helper.
-- Avoid repeated JS -> C++ -> Rust -> C++ -> JS hops. Batch operations and return typed snapshots.
-- Keep long I/O and parsing work off UI/render threads.
-- Define ownership for strings, buffers, callbacks, cancellation tokens and error conversion.
-- Do not hold Rust locks while calling Qt, Chromium, WPE or JS callbacks.
-- Ensure shutdown cancels outstanding work and joins owned workers before unloading libraries.
+Nothing on `main` calls the crate yet. Its first caller is the engine adapter work: the WPE adapter feeds it the events in the table, and `TabModel`'s `loading` and `live` are derived from `TabState`. Until that lands, the crate is tested only by its own unit tests.
 
-## State model
+## Rules for Rust browser services
 
-Use explicit enums and structs rather than loosely related booleans:
+- The engine owns DOM, JavaScript, TLS, cookies, cache, storage and page networking. Rust does not duplicate them, and does not use `ureq` or `dom_query` to stand in for navigation.
+- C++ is the engine and Qt Quick layer. Rust reaches QML through CXX-Qt, as `apps/pacific/app` does. Do not add a second bridge framework.
+- Slow work runs on the core thread or the tokio runtime that `apps/pacific/app` already has. Do not add another runtime to call a synchronous helper.
+- Do not hold a Rust lock while calling Qt, the engine or a JS callback.
+- Batch calls across the JS, C++ and Rust boundaries and return typed snapshots.
+- Shutdown cancels outstanding work and joins the workers a service owns before its library is unloaded.
+- The engine's events are authoritative. Rust may keep a snapshot for the UI or for history, and is never the source of truth for load state.
+- Use enums for states, bounded queues with backpressure, and validate everything deserialized or received over IPC.
+- Keep cookies, credentials, page content and private-tab URLs out of logs.
+- Before adding a dependency, check QNX target support, MSRV, licence, maintenance and transitive size.
 
-- Browser session: normal / private / closed.
-- Tab lifecycle: created / loading / interactive / background / discarded / crashed / closed.
-- Download: queued / in-progress / paused / completed / failed / cancelled.
-- Permission: unknown / ask / allow-once / allow-session / deny.
-- Engine capability: supported / unsupported / unavailable-with-reason.
+## Tests
 
-Do not make the Rust service the source of truth for engine-owned load state. Rust may store snapshots for UI/history, but the native engine emits authoritative navigation and renderer events.
-
-## Dependencies and quality
-
-- Prefer standard library and already approved workspace dependencies.
-- Evaluate crates against QNX support, MSRV, license, maintenance and transitive dependency size before adding them.
-- No speculative dependency additions.
-- Use `thiserror` only if already accepted by workspace policy or a clear error-model benefit exists; do not add multiple overlapping error crates.
-- Use bounded channels/queues and explicit backpressure.
-- Validate all deserialized and IPC-supplied data at trust boundaries.
-- Keep secrets and page content out of logs.
-
-## Test requirements
-
-- Unit tests for URL policy, state transitions, filename normalization and migrations.
-- Property tests for serialization/migration invariants where useful.
-- Fuzz targets for URL parsing, IPC payloads and imported browser data.
-- Integration tests for private-mode cleanup and interrupted download recovery.
-- QNX cross-compilation and on-device lifecycle tests.
-- A regression test must accompany every bug fix.
-- Benchmarks should measure actual user-visible latency, not only native call throughput.
-
-## Implementation order
-
-1. Inventory current `marathon-websearch` APIs and callers.
-2. Add only the browser-core types needed by the engine adapter.
-3. Add storage migrations with backward compatibility.
-4. Add download coordination around engine-owned transfer callbacks.
-5. Add security policy tests before wiring permissions into UI.
-6. Integrate with the Qt/C++ host and existing app state.
-7. Measure allocations, IPC hops, startup time and memory before optimizing.
+- `marathon-browser-core`: one unit test per rule above, run by `Rust_Crates` in CI.
+- `pacific-core` and `shipwright-pacific` keep their own suites (`Rust_PacificCore`, `Rust_PacificApp`).
+- A bug fix comes with a regression test.
+- Host tests say nothing about QNX. A QNX claim needs a cross-build and a run on a named R1 image.
