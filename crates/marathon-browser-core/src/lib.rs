@@ -158,9 +158,9 @@ mod tests {
     #[test]
     fn crashed_renderer_can_restart_but_closed_tab_cannot() {
         let mut tab = TabState::new(TabId(9), EngineKind::PacificWpe, ProfileKind::Persistent);
-        tab.transition(LifecycleEvent::RendererCrashed).expect("crash from created");
+        assert_eq!(tab.transition(LifecycleEvent::RendererCrashed), Ok(TabLifecycle::Crashed));
         assert_eq!(tab.transition(LifecycleEvent::RendererRestarted), Ok(TabLifecycle::Loading));
-        tab.transition(LifecycleEvent::Closed).expect("close loading tab");
+        assert_eq!(tab.transition(LifecycleEvent::Closed), Ok(TabLifecycle::Closed));
         assert!(tab.transition(LifecycleEvent::RendererRestarted).is_err());
     }
 }
