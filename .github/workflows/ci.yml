@@ -15,8 +15,8 @@ concurrency:
 # Configures with -DBUILD_TESTING=ON, builds, runs ctest under
 # QT_QPA_PLATFORM=offscreen (Rust_Crates runs `cargo test` for crates/), then
 # cargo clippy -D warnings for crates/. All of it is scripts/ci/build-and-test.sh
-# inside alpine:edge on an arm64 runner: the same base and arch the
-# marathon-shell apk is built on (release.yml), with Qt 6.11.
+# inside an Alpine release (build-and-test's ALPINE says which and why) on an
+# arm64 runner, the arch the marathon-shell apk is built for (release.yml).
 #
 # The separate native-ui job builds pinned real Keel plugins and production
 # icons, then requires all 16 product app suites, shared controls, real Notes
@@ -29,6 +29,16 @@ jobs:
   build-and-test:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
+    env:
+      # The shell links Qt's static InputSupport and DeviceDiscoverySupport,
+      # which Alpine ships as LTO bytecode alone, and GCC reads the bytecode
+      # of its own major version only. A release's Qt and GCC match; edge's
+      # do not from a GCC major bump until Alpine rebuilds Qt (GCC 16 landed
+      # there on 2026-12-24 beside a Qt 6.12.1 built with GCC 15). native-ui
+      # and r1-host stay on edge: they link only Qt's shared libraries. Move
+      # this to the release whose Qt is the qt6-qtdeclarative aport's pkgver
+      # when that changes.
+      ALPINE: docker.io/library/alpine:3.25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
@@ -36,9 +46,9 @@ jobs:
       - name: Test migrated home preservation
         run: python3 scripts/qemu/test_userconfig_seed.py
 
-      - name: Build and test in alpine:edge
+      - name: Build and test in Alpine
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" docker.io/library/alpine:edge \
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" "$ALPINE" \
             /src/scripts/ci/build-and-test.sh
 
   native-ui:
