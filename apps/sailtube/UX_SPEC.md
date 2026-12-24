@@ -1,0 +1,70 @@
+# SailTube R1 UI/UX specification
+
+## Canvas and layout
+
+Design against the R1 square viewport and query the active device profile at runtime. Use a 1:1 layout with safe-area insets; validate at 480x480 physical pixels and smaller simulator sizes. Keep content density stable across sizes by scaling spacing and typography through Tron tokens, not by clipping a phone layout.
+
+The default screen frame has:
+- compact top rail: back/context, screen title and one status affordance;
+- content area: one primary focus region;
+- lower action rail: no more than three visible primary actions;
+- transient overlays: queue, captions, playback settings and contextual menus.
+
+Do not add a persistent bottom tab bar. It consumes too much of the square canvas. Use a compact top-level home/search/library route switch and keep the player one action away.
+
+## Home
+
+1. Top row: app mark/title and search affordance.
+2. Continue Watching: one prominent compact row with thumbnail, progress and title.
+3. Featured: one 16:9 crop presented inside a square card, with title and channel below.
+4. For You: single-column list with 16:9 thumbnail, two-line title and compact channel/age metadata.
+5. The next item must be partially visible to communicate scrollability without making the layout feel cramped.
+
+Use skeletons only for thumbnail/text regions actually loading. Cached titles and playback progress appear immediately. Empty and offline states have one clear retry or search action.
+
+## Search
+
+- Search field is the first focus target.
+- Show recent queries before the first query; do not prefetch network results on empty input.
+- Debounce remote suggestions, cancel the previous request on each new query and retain a local recent-query result.
+- Search results use a compact horizontal row: thumbnail, title, channel and duration. The whole row is one activation target.
+- Hardware keyboard input, wheel focus and the R1 action button remain usable while the software keyboard is visible.
+- Search history is local and user-clearable.
+
+## Player
+
+- Video surface occupies the upper ~58% of the square canvas in portrait orientation, with a stable aspect-fit/crop policy chosen from stream metadata. Avoid layout jumps when metadata arrives.
+- Controls appear on interaction and fade after a short idle period; reduced-motion and always-show-controls preferences override the fade.
+- Central play/pause target is at least 56 units. Seek backward/forward are separate 44+ unit targets.
+- A thin seek rail sits below the surface with a large draggable thumb and a high-contrast buffered segment.
+- Title is limited to two lines; channel and playback status share a compact row.
+- Secondary actions live in a bottom sheet: queue, captions, playback speed, quality, share/open externally.
+- Queue and captions overlays preserve the playback surface and current playback position.
+- Audio-only/background mode is exposed only when native audio focus and lifecycle behavior are supported.
+
+## Focus and hardware semantics
+
+Focus order is deterministic and follows visual reading order. Focus rings use Tron focus tokens and remain visible in reduced motion. On screen transitions, restore focus to the originating control when returning from an overlay.
+
+The physical wheel is context-sensitive:
+- Home/search/library list: scroll one item at a time with acceleration after sustained rotation.
+- Player: seek in 5-second increments; long press or a dedicated focus state switches to 1-second increments.
+- Queue: reorder only after explicit activation of reorder mode; otherwise the wheel scrolls.
+- Text input: wheel moves the caret/selection only if the platform input method explicitly owns that event; otherwise it does not seek or scroll the page.
+
+All hardware events are translated once in the native input adapter and delivered as semantic actions. Avoid parallel QML and React Native event handlers for the same key.
+
+## Motion, feedback and accessibility
+
+- Motion is short, purposeful and interruptible. No perpetual ambient animation.
+- Use Tron motion tokens; disable nonessential transitions when reduced motion is enabled.
+- Every icon-only control has a meaningful accessibility label and a minimum hit area.
+- Announce loading, playback failure, buffering, captions state and queue changes.
+- Haptics are subtle and only used for confirmed actions; no vibration on every wheel tick.
+- Contrast must remain readable in both Tron light/dark schemes and under outdoor glare.
+
+## State model
+
+Use Zustand slices for route/focus, feed/search, queue and player UI state. Keep high-frequency playback clock and decoder state native; publish a coalesced progress snapshot to JS. Do not put frame-by-frame progress in the global store.
+
+Represent asynchronous requests with discriminated states (idle/loading/ready/error), request IDs and cancellation. A stale search or stale player response must never overwrite the current route or media item.
