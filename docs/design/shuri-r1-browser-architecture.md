@@ -11,6 +11,16 @@ Status: RFC for implementation PRs. This document records the target architectur
 - The previous `feat/shuri-r1-search` branch contains an older Shuri UI based on Qt WebEngine and React Native QNX/Fabric controls. It is 353 commits ahead and 1,907 behind current `main`; it must not be merged wholesale.
 - The previous branch's `apps/browser/CMakeLists.txt` makes Qt WebEngine optional through `HAVE_WEBENGINE`. That is not proof that a complete, supported engine is available on the Rabbit R1.
 
+## Existing browser UI baseline
+
+The current `main` branch already contains a substantial Pacific browser UI, not just a WebView demo:
+
+- `apps/pacific/ui/qml/components/Browser.qml` owns normal/private tab models, view registration, tab opening/closing, session restore/save, background lifecycle, content-filter settings and private-profile cleanup.
+- `apps/pacific/ui/qml/pages/BrowserPage.qml` implements the browser page, toolbar behavior, gestures, tab switching and back/forward swipe navigation.
+- `apps/pacific/webview` exposes the native WPE WebKit view and minibrowser test harness.
+
+The first implementation pass must preserve and regression-test this existing QML/Silica browser. Do not replace it with a new shell or discard its tab/session/private-mode behavior while reconstructing Shuri. React Native QNX / NYC Tron can be a separate browser-chrome frontend where that app target is present; it must consume the same native engine contract rather than fork engine behavior.
+
 ## Product goal
 
 Shuri must behave as a complete, responsive browser on Rabbit R1 and Marathon Desktop:
