@@ -5,15 +5,16 @@
 This is the design target. The built app (see README.md, "What exists today") covers part of it:
 
 - Every screen is a compact top rail over one single-column list of 64-unit rows. There is no bottom tab bar and no lower action rail except the player's transport row.
-- Home lists Search, Library, Settings and the feed. Continue Watching, the featured card, thumbnails and skeletons are not built; no image is loaded anywhere yet.
+- Home lists Search, Library, Settings and the feed, with a 16:9 thumbnail per video. Continue Watching, the featured card and skeletons are not built.
 - Search has the field, recent queries for this run and result rows. Remote suggestions are not built.
-- The player shows the session's state as text where the video surface will go, a seek rail, title and channel, and Play/Pause (56 units) between two 10-second seek buttons (44 units). Controls are always visible. Queue, captions, speed and quality are not built; the options sheet holds the wheel-step setting and Go to channel.
-- The wheel moves the focused row one row per detent, without acceleration, and seeks 5 seconds per detent in the player, or 1 second with the setting on. Nothing is persisted between runs.
+- The player has the picture at full width, a seek rail, title and channel, Play/Pause (56 units) between two 10-second seek buttons (44 units), and Full screen. The options sheet has captions, picture quality, speed, the wheel-step setting and Go to channel. Controls stay visible outside full screen. A queue is not built, and the seek rail does not take touches.
+- Full screen turns a landscape picture to fill the portrait panel. The wheel seeks and shows a thin progress line, the side button plays or pauses, and a tap or Back leaves.
+- The wheel moves the focused row one row per detent, without acceleration, and seeks 5 seconds per detent in the player, or 1 second with the setting on. Nothing is kept between runs.
 - Pairing shows the URL, the code and the expiry time. There is no QR code and no copy action.
 
 ## Canvas and layout
 
-Design against the R1 square viewport and query the active device profile at runtime. Use a 1:1 layout with safe-area insets; validate at 480x480 physical pixels and smaller simulator sizes. Keep content density stable across sizes by scaling spacing and typography through Tron tokens, not by clipping a phone layout.
+The R1 panel is 480 × 640, portrait. The shell keeps the bottom strip for Home, so a full-page app gets 480 × 622. While the shell's keyboard is up, the page turns to landscape and is shorter. Validate at those sizes. Keep content density stable across sizes by scaling spacing and typography through Tron tokens, not by clipping a phone layout.
 
 The default screen frame has:
 - compact top rail: back/context, screen title and one status affordance;
@@ -21,13 +22,13 @@ The default screen frame has:
 - lower action rail: no more than three visible primary actions;
 - transient overlays: queue, captions, playback settings and contextual menus.
 
-Do not add a persistent bottom tab bar. It consumes too much of the square canvas. Use a compact top-level home/search/library route switch and keep the player one action away.
+Do not add a persistent bottom tab bar. It consumes too much of the canvas. Use a compact top-level home/search/library route switch and keep the player one action away.
 
 ## Home
 
 1. Top row: app mark/title and search affordance.
 2. Continue Watching: one prominent compact row with thumbnail, progress and title.
-3. Featured: one 16:9 crop presented inside a square card, with title and channel below.
+3. Featured: one 16:9 crop presented inside a card, with title and channel below.
 4. For You: single-column list with 16:9 thumbnail, two-line title and compact channel/age metadata.
 5. The next item must be partially visible to communicate scrollability without making the layout feel cramped.
 
@@ -44,7 +45,7 @@ Use skeletons only for thumbnail/text regions actually loading. Cached titles an
 
 ## Player
 
-- Video surface occupies the upper ~58% of the square canvas in portrait orientation, with a stable aspect-fit/crop policy chosen from stream metadata. Avoid layout jumps when metadata arrives.
+- The video surface is the full width at 16:9, 480 × 270, whatever the stream's shape. A picture of another shape is fitted inside it, so nothing moves when metadata arrives.
 - Controls appear on interaction and fade after a short idle period; reduced-motion and always-show-controls preferences override the fade.
 - Central play/pause target is at least 56 units. Seek backward/forward are separate 44+ unit targets.
 - A thin seek rail sits below the surface with a large draggable thumb and a high-contrast buffered segment.

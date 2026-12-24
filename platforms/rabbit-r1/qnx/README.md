@@ -45,6 +45,20 @@ Swipe up to minimize an app. Select its tile to reopen it, tap × to close it or
 
 The [browser build](src/devices/qnx/browser/README.md) uses the React Native QNX Marathon target for navigation and bookmarks. The development image uses a separate QuickJS process for page scripts. See [Chromium port](chromium/README.md) for the separate Blink and V8 build.
 
+## SailTube
+
+[SailTube](../../../apps/sailtube/README.md) is a React Native app with its own runtime. To include it, build its bundle and pass it to the exporter that prepares the browser controls. The framework build needs `RNQNX_ENABLE_NITRO_QT_DISPATCHER=ON`, `RNQNX_ENABLE_TEXT_INPUT_CONTRACT=ON` and Qt Multimedia.
+
+```sh
+node apps/sailtube/bundle.cjs "$RNQNX" "$TRON" "$OUT/sailtube"
+python3 "$browser/react/export-sdk.py" "$RNQNX_BUILD" "$OUT/fabric" \
+  --sailtube "$OUT/sailtube/SailTube.hbc" --framework "$RNQNX"
+```
+
+The image then also needs `/qt/SailTube.hbc`, Qt Multimedia and its FFmpeg plugin. Without the option the shell has no SailTube tile. This export has not been run against a QNX SDK yet.
+
+While a video moves, the shell presents a frame every second timer tick, about 31 a second, and holds the lock timer and the panel's dimmer. App sound goes to the audio worker through `/marathon-pcm-v1`. The worker plays it only on request, stops after two seconds without samples, and gives an alarm priority.
+
 ## Hardware integration limits
 
 `libmarathon-r1.a` contains the native workers. `board-link` checks whole-archive symbol resolution. It does not start services. Start each worker only after the board owner supplies its verified resources. Keep grants pinned through worker shutdown and retain quarantined DMA allocations until recovery.
