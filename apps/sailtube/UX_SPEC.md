@@ -68,3 +68,12 @@ All hardware events are translated once in the native input adapter and delivere
 Use Zustand slices for route/focus, feed/search, queue and player UI state. Keep high-frequency playback clock and decoder state native; publish a coalesced progress snapshot to JS. Do not put frame-by-frame progress in the global store.
 
 Represent asynchronous requests with discriminated states (idle/loading/ready/error), request IDs and cancellation. A stale search or stale player response must never overwrite the current route or media item.
+
+
+## Expo Router route and transition contract
+
+Expo Router is required and owns the route tree, route params, screen lifecycle and Back history. Use a root Stack with nested layouts for Home, Search, Library, Channel, Watch and Settings. Keep the native playback controller/host persistent above route content so pushing a new route never implicitly destroys playback. The Watch route selects the active media by stable ID; comments/replies/queue may be nested routes or presentation overlays, but must preserve the same player session.
+
+Use Expo Router Stack options for screen-level enter/exit and presentation behavior. Use a separate shared-element coordinator for thumbnail/video geometry, title/channel continuity, focus transfer and native surface readiness. Do not duplicate Expo Router route identity in Zustand; Zustand stores only overlay/presentation intent and focus restoration targets. Hardware Back dismisses the active overlay first, then delegates to Expo Router.
+
+Native-stack/Reanimated shared-element transitions are an optional optimization, not a prerequisite: the documented React Navigation implementation is experimental and its docs do not establish QNX support. Verify the exact Expo Router, React Native QNX, Fabric, Reanimated and native-stack versions on the R1. If unsupported, retain Expo Router and use a QNX-supported animation driver for shared-element choreography. No Expo Modules, handwritten JSI or second router.
