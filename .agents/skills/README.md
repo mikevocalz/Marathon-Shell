@@ -56,7 +56,7 @@ The following local skills are maintained with this repository:
 
 - Do not replace Chromium or WPE with HTML extraction or a remote screenshot service.
 - Do not duplicate browser-engine networking, TLS, cookies or cache in Rust.
-- Do not introduce Expo Modules. Use the existing native QNX host and Nitro V1 only where a JS/native boundary is required.
+- Do not add Expo native modules (the Expo Modules API) at an app/native boundary. Use the existing native QNX host, and a Nitro V1 HybridObject only where a JS/native boundary is required. Expo Router is allowed for routing, through react-native-qnx's `expo-router-qnx` port.
 - Prefer C++/Rust native implementations for QNX. Kotlin and Swift skills apply only to their respective platforms.
 - In React Native UI code, use the project's Zustand state model; do not introduce React `useState` for application state.
 - Read the current source, build configuration and tests before editing. Do not invent APIs, toolchain versions or device capabilities.

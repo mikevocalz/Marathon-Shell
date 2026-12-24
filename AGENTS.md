@@ -9,14 +9,15 @@
 
 ## Shuri browser
 
-- Read `docs/design/shuri-r1-browser-architecture.md` before engine changes.
-- Current `main` contains Pacific WebView, which embeds WPE WebKit in Qt Quick. Preserve this working path while evaluating the Berry Chromium/QNX port.
-- The old `feat/shuri-r1-search` branch is substantially behind `main`; do not merge it wholesale. Reconstruct only verified Shuri work on current `main`.
+- Read `docs/design/shuri-r1-browser-architecture.md` before engine changes. It is not on `main` yet: until PR #53 merges, read it on the `docs/shuri-r1-browser-architecture` branch.
+- Current `main` contains Pacific WebView (`apps/pacific/webview`), which embeds WPE WebKit in Qt Quick, and a QML browser UI (`apps/pacific/ui`). Preserve this working path while evaluating the Berry Chromium/QNX port.
+- The old `feat/shuri-r1-search` branch is 1,907 commits behind `main` and 353 ahead (counted 2026-12-24); do not merge it wholesale. Reconstruct only verified Shuri work on current `main`.
 - Use a backend-neutral native engine contract. Do not load two engines for one tab.
 - Browser engines own DOM, JavaScript, TLS, cookies, cache, storage and page networking. Rust must not duplicate those systems.
-- React Native QNX / NYC Tron owns browser chrome. Qt Quick/native host owns the page surface and platform input. Keep rendering native.
-- Do not introduce Expo Modules. Use Nitro V1/C++ only where a JS/native boundary is necessary.
+- Target architecture, from the design document: React Native QNX / NYC Tron owns browser chrome. Qt Quick/native host owns the page surface and platform input. Keep rendering native. `main` has no React Native code yet.
+- Do not add Expo native modules (the Expo Modules API) at an app/native boundary. Where a JS/native boundary is necessary, it is a Nitro V1 HybridObject in C++. Expo Router is allowed for routing, through react-native-qnx's `expo-router-qnx` port (https://github.com/mikevocalz/react-native-qnx, `packages/expo-router-qnx`).
 - In React Native UI, use Zustand for application state; do not introduce React `useState`.
+- Run `scripts/install-agent-skills.sh` to install the upstream Margelo and Callstack skills described in `.agents/skills/README.md`. Use `react-native-best-practices` for React Native UI performance work.
 
 ## Native and Rust code
 
