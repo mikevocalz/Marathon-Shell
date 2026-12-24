@@ -1,237 +1,225 @@
-//! Backend-neutral browser domain types shared by native engine adapters.
+//! The contract between a browser engine adapter and the rest of the
+//! browser: which events an engine may report for a tab, and in which
+//! order.
 //!
-//! This crate deliberately does not render pages or perform network requests.
-//! WPE WebKit and Chromium remain authoritative for DOM, JavaScript, TLS,
-//! cookies, cache, storage, and navigation execution.
+//! The engine loads, renders and stores the page. An adapter reports what
+//! the engine did as a [`TabEvent`], and [`TabState::apply`] either gives
+//! the tab's next state or says the event cannot follow the last one. The
+//! events are the ones Pacific's web view already reports
+//! (`LoadRequest::Status`, `TerminationReason` and `active` in
+//! `apps/pacific/webview/src`); nothing here names an engine.
 
 use std::fmt;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct SessionId(pub u64);
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct TabId(pub u64);
-
+/// Whether the tab is the one the person is looking at.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ProfileKind {
-    Persistent,
-    Ephemeral,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EngineKind {
-    PacificWpe,
-    BerryChromium,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CapabilityState {
-    Supported,
-    Unsupported,
-    Unavailable,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Capability {
-    pub state: CapabilityState,
-    pub reason: Option<String>,
-}
-
-impl Capability {
-    #[must_use]
-    pub fn supported() -> Self {
-        Self { state: CapabilityState::Supported, reason: None }
-    }
-
-    #[must_use]
-    pub fn unsupported(reason: impl Into<String>) -> Self {
-        Self { state: CapabilityState::Unsupported, reason: Some(reason.into()) }
-    }
-
-    #[must_use]
-    pub fn unavailable(reason: impl Into<String>) -> Self {
-        Self { state: CapabilityState::Unavailable, reason: Some(reason.into()) }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum TabLifecycle {
-    Created,
-    Loading,
-    Interactive,
+pub enum Visibility {
+    Foreground,
     Background,
-    BackgroundLoading,
+}
+
+/// The tab's renderer process and what it is doing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RendererState {
+    /// Running, with no navigation in flight.
+    Idle,
+    /// Running, with a navigation in flight.
+    Loading,
+    /// Let go to save memory. The tab's history stays with the engine.
     Discarded,
+    /// Ended without being asked to.
     Crashed,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TabState {
+    Open {
+        visibility: Visibility,
+        renderer: RendererState,
+    },
     Closed,
 }
 
+/// What an engine adapter reports about a tab.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LifecycleEvent {
+pub enum TabEvent {
+    /// A navigation began. One already in flight is superseded.
     NavigationStarted,
-    FirstContentfulPaint,
+    NavigationSucceeded,
+    /// The engine gave up on the navigation and shows its own error page.
+    NavigationFailed,
+    /// The navigation was cancelled before it finished.
+    NavigationStopped,
     Backgrounded,
     Foregrounded,
     Discarded,
     RendererCrashed,
+    /// A new renderer started for a discarded or crashed tab, and reloads it.
     RendererRestarted,
     Closed,
 }
 
+/// The engine adapter reported an event that cannot follow the tab's state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum TransitionError {
-    InvalidTransition { from: TabLifecycle, event: LifecycleEvent },
+pub struct TransitionError {
+    pub from: TabState,
+    pub event: TabEvent,
 }
 
 impl fmt::Display for TransitionError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidTransition { from, event } => {
-                write!(formatter, "cannot apply {event:?} while tab is {from:?}")
-            }
-        }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?} cannot follow {:?}", self.event, self.from)
     }
 }
 
 impl std::error::Error for TransitionError {}
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TabState {
-    pub id: TabId,
-    pub lifecycle: TabLifecycle,
-    pub engine: EngineKind,
-    pub profile: ProfileKind,
-    pub url: Option<String>,
-    pub title: Option<String>,
-}
-
 impl TabState {
-    #[must_use]
-    pub fn new(id: TabId, engine: EngineKind, profile: ProfileKind) -> Self {
-        Self {
-            id,
-            lifecycle: TabLifecycle::Created,
-            engine,
-            profile,
-            url: None,
-            title: None,
+    /// A new tab: its renderer runs and has loaded nothing.
+    pub const fn new(visibility: Visibility) -> Self {
+        Self::Open {
+            visibility,
+            renderer: RendererState::Idle,
         }
     }
 
-    /// Apply a native-engine lifecycle event, rejecting impossible transitions.
-    pub fn transition(&mut self, event: LifecycleEvent) -> Result<TabLifecycle, TransitionError> {
-        use LifecycleEvent as E;
-        use TabLifecycle as S;
+    /// The state after `event`, or an error that leaves `self` as it was.
+    pub fn apply(self, event: TabEvent) -> Result<Self, TransitionError> {
+        use RendererState::{Crashed, Discarded, Idle, Loading};
+        use Visibility::{Background, Foreground};
 
-        let next = match (self.lifecycle, event) {
-            (S::Created, E::NavigationStarted)
-            | (S::Discarded, E::RendererRestarted)
-            | (S::Crashed, E::RendererRestarted) => S::Loading,
-            (S::Loading, E::FirstContentfulPaint) => S::Interactive,
-            (S::Loading, E::Backgrounded) => S::BackgroundLoading,
-            (S::Interactive, E::NavigationStarted) => S::Loading,
-            (S::Background, E::NavigationStarted) => S::BackgroundLoading,
-            (S::BackgroundLoading, E::NavigationStarted) => S::BackgroundLoading,
-            (S::Interactive, E::Backgrounded) => S::Background,
-            (S::Background, E::Foregrounded) => S::Interactive,
-            (S::BackgroundLoading, E::Foregrounded) => S::Loading,
-            (S::BackgroundLoading, E::FirstContentfulPaint) => S::Background,
-            (S::Interactive, E::Discarded)
-            | (S::Background, E::Discarded)
-            | (S::BackgroundLoading, E::Discarded) => S::Discarded,
-            (S::Created, E::RendererCrashed)
-            | (S::Loading, E::RendererCrashed)
-            | (S::Interactive, E::RendererCrashed)
-            | (S::Background, E::RendererCrashed)
-            | (S::BackgroundLoading, E::RendererCrashed) => S::Crashed,
-            (S::Created, E::Closed)
-            | (S::Loading, E::Closed)
-            | (S::Interactive, E::Closed)
-            | (S::Background, E::Closed)
-            | (S::BackgroundLoading, E::Closed)
-            | (S::Discarded, E::Closed)
-            | (S::Crashed, E::Closed) => S::Closed,
-            (from, event) => {
-                return Err(TransitionError::InvalidTransition { from, event });
-            }
+        let rejected = TransitionError { from: self, event };
+        let Self::Open {
+            visibility,
+            renderer,
+        } = self
+        else {
+            return Err(rejected);
         };
-        self.lifecycle = next;
-        Ok(next)
+        let open = |visibility, renderer| {
+            Ok(Self::Open {
+                visibility,
+                renderer,
+            })
+        };
+        match (event, visibility, renderer) {
+            (TabEvent::Closed, _, _) => Ok(Self::Closed),
+            (TabEvent::Backgrounded, Foreground, _) => open(Background, renderer),
+            (TabEvent::Foregrounded, Background, _) => open(Foreground, renderer),
+            (TabEvent::NavigationStarted, _, Idle | Loading)
+            | (TabEvent::RendererRestarted, _, Discarded | Crashed) => open(visibility, Loading),
+            (
+                TabEvent::NavigationSucceeded
+                | TabEvent::NavigationFailed
+                | TabEvent::NavigationStopped,
+                _,
+                Loading,
+            ) => open(visibility, Idle),
+            // The tab in front is never discarded (pacific-core's lifecycle policy).
+            (TabEvent::Discarded, Background, Idle | Loading) => open(visibility, Discarded),
+            (TabEvent::RendererCrashed, _, Idle | Loading) => open(visibility, Crashed),
+            _ => Err(rejected),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use RendererState::{Crashed, Discarded, Idle, Loading};
+    use Visibility::{Background, Foreground};
+
+    const fn open(visibility: Visibility, renderer: RendererState) -> TabState {
+        TabState::Open {
+            visibility,
+            renderer,
+        }
+    }
 
     #[test]
-    fn tab_lifecycle_tracks_navigation_and_backgrounding() {
-        let mut tab = TabState::new(TabId(7), EngineKind::PacificWpe, ProfileKind::Persistent);
+    fn a_navigation_ends_by_succeeding_failing_or_being_stopped() {
+        let loading = TabState::new(Foreground).apply(TabEvent::NavigationStarted);
+        assert_eq!(loading, Ok(open(Foreground, Loading)));
+        for end in [
+            TabEvent::NavigationSucceeded,
+            TabEvent::NavigationFailed,
+            TabEvent::NavigationStopped,
+        ] {
+            assert_eq!(
+                open(Foreground, Loading).apply(end),
+                Ok(open(Foreground, Idle))
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_navigation_supersedes_the_one_in_flight() {
         assert_eq!(
-            tab.transition(LifecycleEvent::NavigationStarted),
-            Ok(TabLifecycle::Loading)
-        );
-        assert_eq!(
-            tab.transition(LifecycleEvent::FirstContentfulPaint),
-            Ok(TabLifecycle::Interactive)
-        );
-        assert_eq!(
-            tab.transition(LifecycleEvent::Backgrounded),
-            Ok(TabLifecycle::Background)
-        );
-        assert_eq!(
-            tab.transition(LifecycleEvent::Foregrounded),
-            Ok(TabLifecycle::Interactive)
+            open(Foreground, Loading).apply(TabEvent::NavigationStarted),
+            Ok(open(Foreground, Loading))
         );
     }
 
     #[test]
-    fn background_navigation_keeps_loading_state_until_first_paint() {
-        let mut tab = TabState::new(TabId(10), EngineKind::PacificWpe, ProfileKind::Persistent);
+    fn an_end_without_a_navigation_in_flight_is_rejected() {
+        let idle = TabState::new(Foreground);
         assert_eq!(
-            tab.transition(LifecycleEvent::NavigationStarted),
-            Ok(TabLifecycle::Loading)
-        );
-        assert_eq!(
-            tab.transition(LifecycleEvent::Backgrounded),
-            Ok(TabLifecycle::BackgroundLoading)
-        );
-        assert_eq!(
-            tab.transition(LifecycleEvent::FirstContentfulPaint),
-            Ok(TabLifecycle::Background)
-        );
-        assert_eq!(
-            tab.transition(LifecycleEvent::Foregrounded),
-            Ok(TabLifecycle::Interactive)
+            idle.apply(TabEvent::NavigationStopped),
+            Err(TransitionError {
+                from: idle,
+                event: TabEvent::NavigationStopped
+            })
         );
     }
 
     #[test]
-    fn invalid_transition_is_rejected_without_mutating_state() {
-        let mut tab = TabState::new(TabId(8), EngineKind::BerryChromium, ProfileKind::Ephemeral);
-        let error = tab.transition(LifecycleEvent::FirstContentfulPaint);
-        assert!(matches!(
-            error,
-            Err(TransitionError::InvalidTransition { .. })
-        ));
-        assert_eq!(tab.lifecycle, TabLifecycle::Created);
+    fn a_tab_loads_the_same_in_the_background() {
+        let tab = TabState::new(Background).apply(TabEvent::NavigationStarted);
+        assert_eq!(tab, Ok(open(Background, Loading)));
+        assert_eq!(
+            open(Background, Loading).apply(TabEvent::Foregrounded),
+            Ok(open(Foreground, Loading))
+        );
+        assert!(open(Background, Loading)
+            .apply(TabEvent::Backgrounded)
+            .is_err());
     }
 
     #[test]
-    fn crashed_renderer_can_restart_but_closed_tab_cannot() {
-        let mut tab = TabState::new(TabId(9), EngineKind::PacificWpe, ProfileKind::Persistent);
+    fn only_a_background_tab_is_discarded_and_a_restart_reloads_it() {
+        assert!(open(Foreground, Idle).apply(TabEvent::Discarded).is_err());
         assert_eq!(
-            tab.transition(LifecycleEvent::RendererCrashed),
-            Ok(TabLifecycle::Crashed)
+            open(Background, Idle).apply(TabEvent::Discarded),
+            Ok(open(Background, Discarded))
+        );
+        assert!(open(Background, Discarded)
+            .apply(TabEvent::NavigationStarted)
+            .is_err());
+        assert_eq!(
+            open(Background, Discarded).apply(TabEvent::RendererRestarted),
+            Ok(open(Background, Loading))
+        );
+    }
+
+    #[test]
+    fn a_crashed_renderer_restarts_into_a_load() {
+        assert_eq!(
+            open(Foreground, Loading).apply(TabEvent::RendererCrashed),
+            Ok(open(Foreground, Crashed))
         );
         assert_eq!(
-            tab.transition(LifecycleEvent::RendererRestarted),
-            Ok(TabLifecycle::Loading)
+            open(Foreground, Crashed).apply(TabEvent::RendererRestarted),
+            Ok(open(Foreground, Loading))
         );
+    }
+
+    #[test]
+    fn a_closed_tab_accepts_nothing() {
         assert_eq!(
-            tab.transition(LifecycleEvent::Closed),
-            Ok(TabLifecycle::Closed)
+            open(Background, Crashed).apply(TabEvent::Closed),
+            Ok(TabState::Closed)
         );
-        assert!(tab.transition(LifecycleEvent::RendererRestarted).is_err());
+        assert!(TabState::Closed.apply(TabEvent::RendererRestarted).is_err());
+        assert!(TabState::Closed.apply(TabEvent::Closed).is_err());
     }
 }
