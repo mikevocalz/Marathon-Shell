@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Capture Pacific's native navigation trace on host or device.
-# Usage: PACIFIC_MINIBROWSER=/path/to/pacific-minibrowser ./perf-run.sh URL [runs] [output]
+# Usage: PACIFIC_MINIBROWSER=/path/to/pacific-minibrowser sh perf-run.sh URL [runs] [output]
 set -eu
 
 browser=${PACIFIC_MINIBROWSER:-pacific-minibrowser}
