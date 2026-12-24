@@ -7,7 +7,7 @@ description: Port, integrate, debug and validate native browser engines on QNX, 
 
 ## Start with repository evidence
 
-1. Read `docs/design/shuri-r1-browser-architecture.md` and the current browser engine sources. The document is not on `main` yet: until PR #53 merges, read it on the `docs/shuri-r1-browser-architecture` branch.
+1. Read `docs/design/shuri-r1-browser-architecture.md` and the current browser engine sources.
 2. Inspect `apps/pacific/webview/README.md` and its CMake/source before proposing a replacement. Pacific currently embeds WPE WebKit in Qt Quick.
 3. Inspect the exact target QNX image, ABI, SDK, compiler, GPU and compositor. Never infer these from another BlackBerry or QNX device.
 4. Inspect the `berry-v3`, `berry-v3-mp-experiment` and `qnx-bb10-v3` branches of Berry's Chromium port (https://github.com/sw7ft/chromium-for-bb10) by commit SHA. Branch names alone are not a reproducible dependency. The Berry Browser repository (https://github.com/sw7ft/berry-browser) has only `main` and holds the product, not the engine.
