@@ -5,6 +5,7 @@ SailTube is a Marathon application for discovering and watching YouTube content 
 ## Non-negotiable architecture
 
 - **Application UI:** React Native QNX, rendered with NYC Tron UI. Qt Quick is not the application UI and must not host a competing screen tree.
+- **Routing and navigation:** Expo Router is the canonical route system. Use file-based routes, nested layouts and Expo Router's Stack/router APIs for screen lifecycle, Back behavior, route params and screen-level transitions. Do not introduce a parallel React Navigation container or custom route registry.
 - **State:** Zustand stores only. Do not introduce React useState, Redux, or a second state container.
 - **Native boundary:** Nitro v1 HybridObjects, generated with Nitrogen. No Expo Modules and no handwritten JSI bridge.
 - **Native playback:** use existing Marathon media/player services and the QNX multimedia backend after verifying target codec and surface capabilities. React Native owns presentation and intent; native owns decoder, audio focus, surface lifetime and playback session.
@@ -12,6 +13,42 @@ SailTube is a Marathon application for discovering and watching YouTube content 
 - **Design system:** NYC Tron components and theme tokens. No parallel bespoke component library and no Qt Quick controls in the app.
 
 The existing browser Fabric integration is the local reference for mounting NYC Tron controls in the React Native QNX host. Existing Rust workspace and Marathon media services are integration points, not reasons to duplicate platform services.
+
+## Expo Router architecture
+
+Expo Router owns all user-visible navigation. The intended route tree is:
+
+```text
+apps/sailtube/
+  app/
+    _layout.tsx             # root Stack, providers, persistent player host
+    index.tsx               # home/feed
+    search.tsx
+    library/
+      index.tsx
+      history.tsx
+    channel/[channelId].tsx
+    watch/[videoId].tsx     # player presentation route
+    settings.tsx
+```
+
+This is the proposed route contract, not a claim that these files already exist. Verify the repository's QNX entry point, Metro resolver, Expo Router version and native-stack integration before adding the route files.
+
+- Use Expo Router's root Stack and nested layouts; use `router.push`, `router.replace`, `router.back`, typed route params and route groups rather than hand-maintained navigation state.
+- Configure screen-level enter/exit animations and presentation options in route layouts. Keep R1 transitions restrained and deterministic; disable default headers where Tron owns the chrome.
+- Keep the playback session in a persistent player controller/host above route content (root layout or a dedicated persistent layout). The `/watch/[videoId]` route changes presentation and selected media; it must not create a second decoder just because a route was pushed.
+- Use a single navigation/transition coordinator to connect Expo Router route actions with shared-element geometry, focus restoration and native surface readiness. Zustand stores semantic navigation/presentation state only; Expo Router remains the source of route truth.
+- Route params contain stable media/channel IDs, never access tokens, signed URLs or large media objects.
+- Hardware Back delegates to Expo Router after the active overlay has had first refusal. Preserve player session and feed/search scroll context when navigating back.
+
+### Shared-element strategy and QNX gate
+
+The desired YouTube-style thumbnail-to-player and player-to-mini-player motion is a first-class requirement, but it must not be tied to an unverified platform feature.
+
+1. First implement a reusable shared-element layer with stable media IDs and coordinated source/destination geometry (bounds, crop, radius, opacity), driven by one transition progress value.
+2. Use native-stack/Reanimated shared transitions (`sharedTransitionTag`) only if the pinned Reanimated version, Fabric configuration, React Native QNX renderer and QNX native-stack implementation all support it in a real build. React Navigation documents this capability as experimental; do not assume it is production-ready or available on QNX.
+3. If that gate fails, keep Expo Router for routing and implement the element morph in a QNX-supported animation driver within the persistent RN surface. Do not fall back to a second router or an Expo Module.
+4. Expo Router's screen transitions and React transition/preloading features are separate from shared-element geometry. Enable experimental navigation transition modes only after verifying the pinned Expo Router SDK and QNX behavior.
 
 ## Product principles
 
@@ -72,9 +109,10 @@ Mobbin references are for interaction patterns, not assets or pixel copying:
 
 ## Delivery slices
 
-1. R1 shell, navigation, home/search/player UX and input/focus tests.
-2. Nitro v1 playback session and hardware-input adapter over existing Marathon native media.
-3. Rust provider/catalog/cache adapters with explicit policy gates and bounded concurrency.
-4. Playback reliability, accessibility, offline-safe library, performance profiling and physical-device acceptance.
+1. Expo Router integration, R1 shell, home/search/player routes and input/focus tests.
+2. Shared-element transition coordinator and persistent player host, with QNX animation-driver verification.
+3. Nitro v1 playback session and hardware-input adapter over existing Marathon native media.
+4. Rust provider/catalog/cache adapters with explicit policy gates and bounded concurrency.
+5. Playback reliability, accessibility, offline-safe library, performance profiling and physical-device acceptance.
 
-A draft PR is intentionally not a claim that streaming, YouTube authentication or the R1 native media path is already implemented.
+A draft PR is intentionally not a claim that routing, shared-element animation, streaming, YouTube authentication or the R1 native media path is already implemented.
