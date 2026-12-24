@@ -150,7 +150,7 @@ gate` step of `.github/workflows/image.yml`, which runs
   logs, package assets or source-controlled files.
   - Today: partly. `Secrets (gitleaks)` scans every commit reachable from the
     branch with gitleaks' default rules and fails on a match; `.gitleaks.toml`
-    allows two strings, each named with its reason. Nothing scans built images,
+    allows three strings, each named with its reason. Nothing scans built images,
     logs or package assets.
 - [ ] Sensitive persistent data is encrypted where the device supports it;
   key derivation, backup, recovery, rotation and device reset are tested.

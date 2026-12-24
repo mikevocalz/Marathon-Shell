@@ -1,4 +1,4 @@
-# gitleaks' own rules, less two strings read as keys in this history.
+# gitleaks' own rules, less three strings read as keys in this history.
 [extend]
 useDefault = true
 
@@ -8,4 +8,11 @@ regexTarget = "match"
 regexes = [
     '''ClientSecret", "abcdef123456789''',
     '''kPendingSecretRemovals = "dav/pendingSecretRemovals''',
+]
+
+[[allowlists]]
+description = "Prose in docs/SECURITY_RELEASE_GATES.md (f56d827f2): generic-api-key reads the word after \"secret scanning,\" as a key"
+regexTarget = "match"
+regexes = [
+    '''secret scanning, dependency/advisory ''',
 ]
