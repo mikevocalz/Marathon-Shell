@@ -42,6 +42,17 @@ Use skeletons only for thumbnail/text regions actually loading. Cached titles an
 - Queue and captions overlays preserve the playback surface and current playback position.
 - Audio-only/background mode is exposed only when native audio focus and lifecycle behavior are supported.
 
+## Google / YouTube account pairing
+
+- Settings → Account presents a clear signed-out state and a single **Connect YouTube** action.
+- The pairing route shows Google's exact returned verification URL and case-sensitive user code in large, high-contrast Tron typography. Include a QR code only when the runtime can reliably render it; never make QR the only path.
+- Keep the screen focused: pairing instructions, code, expiry/countdown, and one cancel action. Avoid dense OAuth jargon.
+- Waiting state communicates **Waiting for approval on your phone** with a restrained progress indicator. Do not imply approval until the token endpoint confirms it.
+- On success, show account display name/avatar and a connected indicator. Never render tokens or raw OAuth responses.
+- Denied, expired, offline and cancelled states have distinct plain-language messages and a retry action where appropriate.
+- Wheel moves focus between actions; hardware Back cancels the active device authorization before leaving the route.
+- Disconnect is available from Account settings and requires a clear confirmation. Local credentials are cleared even if remote revocation cannot be reached.
+
 ## Focus and hardware semantics
 
 Focus order is deterministic and follows visual reading order. Focus rings use Tron focus tokens and remain visible in reduced motion. On screen transitions, restore focus to the originating control when returning from an overlay.
@@ -51,6 +62,7 @@ The physical wheel is context-sensitive:
 - Player: seek in 5-second increments; long press or a dedicated focus state switches to 1-second increments.
 - Queue: reorder only after explicit activation of reorder mode; otherwise the wheel scrolls.
 - Text input: wheel moves the caret/selection only if the platform input method explicitly owns that event; otherwise it does not seek or scroll the page.
+- Account pairing: wheel navigation changes focus only; it must not alter or truncate the user code.
 
 All hardware events are translated once in the native input adapter and delivered as semantic actions. Avoid parallel QML and React Native event handlers for the same key.
 
@@ -67,8 +79,7 @@ All hardware events are translated once in the native input adapter and delivere
 
 Use Zustand slices for route/focus, feed/search, queue and player UI state. Keep high-frequency playback clock and decoder state native; publish a coalesced progress snapshot to JS. Do not put frame-by-frame progress in the global store.
 
-Represent asynchronous requests with discriminated states (idle/loading/ready/error), request IDs and cancellation. A stale search or stale player response must never overwrite the current route or media item.
-
+Represent asynchronous requests with discriminated states (idle/loading/ready/error), request IDs and cancellation. A stale search or stale player response must never overwrite the current route or media item. Account presentation state in Zustand is non-secret only; OAuth credentials and device codes are owned by the native auth boundary.
 
 ## Expo Router route and transition contract
 
