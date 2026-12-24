@@ -7,10 +7,10 @@ description: Port, integrate, debug and validate native browser engines on QNX, 
 
 ## Start with repository evidence
 
-1. Read `docs/design/shuri-r1-browser-architecture.md` and the current browser engine sources.
+1. Read `docs/design/shuri-r1-browser-architecture.md` and the current browser engine sources. The document is not on `main` yet: until PR #53 merges, read it on the `docs/shuri-r1-browser-architecture` branch.
 2. Inspect `apps/pacific/webview/README.md` and its CMake/source before proposing a replacement. Pacific currently embeds WPE WebKit in Qt Quick.
 3. Inspect the exact target QNX image, ABI, SDK, compiler, GPU and compositor. Never infer these from another BlackBerry or QNX device.
-4. Inspect Berry's `berry-v3`, `berry-v3-mp-experiment` and `qnx-bb10-v3` branches by commit SHA. Branch names alone are not a reproducible dependency.
+4. Inspect the `berry-v3`, `berry-v3-mp-experiment` and `qnx-bb10-v3` branches of Berry's Chromium port (https://github.com/sw7ft/chromium-for-bb10) by commit SHA. Branch names alone are not a reproducible dependency. The Berry Browser repository (https://github.com/sw7ft/berry-browser) has only `main` and holds the product, not the engine.
 
 ## Architecture rules
 
@@ -20,8 +20,8 @@ description: Port, integrate, debug and validate native browser engines on QNX, 
 - The engine owns HTML, JavaScript, TLS, cookies, cache, storage and page networking.
 - Rust services own browser metadata and policy helpers, not a second browser network stack.
 - Use Qt Quick/native surfaces for rendering. Never embed a WebView to render the browser chrome.
-- Preserve the existing React Native QNX/Fabric + NYC Tron controls where their current integration is verified.
-- Do not add Expo Modules. Use Nitro V1/C++ only for a necessary native JS boundary.
+- The React Native QNX/Fabric + NYC Tron browser controls are on the `feat/shuri-r1-search` branch, not on `main`. Carry them over only where their integration is verified.
+- Do not add Expo native modules (the Expo Modules API). Use a Nitro V1 HybridObject in C++ only for a necessary JS/native boundary. Expo Router through react-native-qnx's `expo-router-qnx` port is allowed for routing.
 
 ## Graphics and process validation
 
@@ -50,4 +50,4 @@ description: Port, integrate, debug and validate native browser engines on QNX, 
 
 ## Definition of done
 
-A build is not a working browser. Require actual-device HTTPS rendering, JavaScript, input/IME, back/forward, tabs, profile isolation, downloads/media capability reporting, renderer recovery and memory/handle soak tests. Report unsupported features honestly.
+A build is not a working browser. Require actual-device HTTPS rendering, JavaScript, input/IME, back/forward, tabs, profile isolation, downloads/media capability reporting, renderer recovery and memory/handle soak tests. Report unsupported features as unsupported.

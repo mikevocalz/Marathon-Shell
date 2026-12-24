@@ -7,7 +7,7 @@ description: Establish and improve reproducible browser startup, navigation, ren
 
 ## Measure before changing
 
-Read `docs/design/shuri-browser-performance-validation.md`. Establish a baseline on actual target hardware before changing flags, allocators, caching, process models or graphics paths.
+Read `docs/design/shuri-browser-performance-validation.md`. It is not on `main` yet: until PR #56 merges, read it on the `docs/shuri-browser-performance-validation` branch. Establish a baseline on actual target hardware before changing flags, allocators, caching, process models or graphics paths.
 
 Record hardware revision, OS image, kernel/runtime, GPU driver, browser engine commit, Berry patch commit, compiler/linker, build type and all relevant build flags.
 
