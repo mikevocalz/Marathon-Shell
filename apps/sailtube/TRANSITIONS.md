@@ -1,15 +1,16 @@
 # SailTube screen and element transition specification
 
+None of the motion in this document is built. SailTube has no animation code yet, routes change without a transition, and the NYC-Tron sheet opens without one (`animationType: "none"` in its QNX build). With nothing to reduce, the reduced-motion setting changes nothing today; state and focus do not depend on motion. What is built from this document is the input and overlay behavior under "Input parity and interruption".
+
 This document is an acceptance contract for the motion system. The goal is the continuity of the real YouTube player: a video remains the same playback session while its presentation changes between feed, full player, minimized player, comments, queue and channel surfaces. Do not treat these as unrelated pages with hard cuts.
 
 ## Navigation foundation: Expo Router
 
-Expo Router is the canonical routing layer, not an optional convenience. Use file-based routes and a root Stack with nested layouts for Home, Search, Library, Channel, Watch and Settings. Route changes, params, history and Back behavior must flow through Expo Router APIs. Do not mount a second NavigationContainer or maintain a competing route registry in Zustand.
+Expo Router is the canonical routing layer, not an optional convenience. Use file-based routes under a root `Slot`; the pinned React Native QNX has no native stack navigator. Route changes, params, history and Back behavior must flow through Expo Router APIs. Do not mount a second NavigationContainer or maintain a competing route registry in Zustand.
 
 The root layout (or a persistent player layout above route content) owns the playback host/controller. The Watch route selects which media is presented; pushing comments, queue or channel routes must not destroy the underlying native playback session. Keep route params to stable IDs and restore feed/search scroll state when returning.
 
-Expo Router handles route-level screen transitions. A separate shared-element coordinator handles matched media/control geometry and element-level continuity. They are coordinated but not conflated:
-- Expo Router Stack options provide screen enter/exit/presentation behavior.
+Expo Router changes routes without a screen transition at the pinned versions. A separate shared-element coordinator handles matched media/control geometry and element-level continuity:
 - Stable shared-element IDs identify the same thumbnail, video surface, channel identity or action across route presentations.
 - The shared-element coordinator interpolates bounds, crop, radius, opacity and focus using one transition progress value.
 - Native playback surface readiness gates thumbnail-to-video crossfade; route animation completion does not imply media readiness.

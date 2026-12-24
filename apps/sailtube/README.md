@@ -2,12 +2,47 @@
 
 SailTube is a Marathon application for discovering and watching YouTube content on the Rabbit R1. It takes focused video-first behavior from Sailfish-era players as a product reference, but uses a purpose-built Marathon UI.
 
+## What exists today
+
+The app shell is built and checked in CI. Playback, the catalog and Google sign-in are not: their native halves do not exist yet, and every screen that needs one says so on screen.
+
+Built, under `apps/sailtube/`:
+
+- **Routes** (`app/`): the ten Expo Router routes in the tree below, in TypeScript, rendered with NYC-Tron components only.
+- **Input** (`src/input/`): one dispatcher for the wheel, the side button, Back and touch, with an overlay stack. `src/input/dispatcher.ts` holds the rules as plain functions.
+- **State** (`src/stores/`): Zustand stores only. `check.cjs` fails on `useState` or `useReducer` anywhere in `app/`, `src/` or `native/specs/`.
+- **Native boundary** (`native/specs/*.nitro.ts`): Nitro v1 specs for `SailTubePlaybackSession`, `SailTubeInput`, `SailTubeSecureStore` and `SailTubeGoogleAuth`, with the generated C++ registration in `native/generated/`. `src/native/` creates each object or reports why it cannot. No C++ implementation of these classes exists.
+- **Catalog boundary** (`src/catalog/catalog.ts`): the `CatalogProvider` interface. No provider is installed, so Home, Search and Channel show "No video catalog yet".
+- **Checks**: `check.cjs` and `bundle.cjs`, run by `.github/workflows/sailtube-qnx-integration.yml` against `mikevocalz/react-native-qnx` at `4b62fbd5bca323af510760184fcfa87c2d443226` and `mikevocalz/NYC-Tron-UI` at `08874605544ab0089c801ad856806cffacb4ecba`.
+
+```sh
+node check.cjs  <react-native-qnx> <nyc-tron-ui> <output dir>
+node bundle.cjs <react-native-qnx> <nyc-tron-ui> <output dir>
+```
+
+Both need the framework checkout installed (`pnpm@12.26.0 install --frozen-lockfile`) and the NYC-Tron checkout installed and built (`pnpm@12.18.0`). `check.cjs` runs the state-hook ban, the Nitro binding currency check, `tsc`, the dispatcher and request tests, and two mounted tests that render every route through the real `ExpoRoot` in Node: once with no native objects, once with test doubles from `tests/doubles.cjs`. `bundle.cjs` builds the Metro bundle for the `marathon` platform and compiles it to Hermes bytecode (`SailTube.hbc`, 2,346,181 bytes when the 2.5 MiB ceiling was set).
+
+Not established by anything in this directory:
+
+- QNX compilation of the native objects. The generated bindings include `SailTube*.hpp` headers that have not been written.
+- The Qt plugin mount, and registration of SailTube in the R1 image.
+- Any behavior on a Rabbit R1 or any other device. The mounted tests run in Node against a stand-in for React Native.
+- Google OAuth. No client ID is configured and no request has been made to Google.
+- Playback. No video surface view and no playback backend exist.
+
+### Where the pinned toolchain differs from the first draft of these specs
+
+- **No native stack.** `packages/expo-router-qnx` at the pin substitutes `react-native-screens` with a shim and its README says no stack navigator is provided. The root layout is therefore a `Slot`. Expo Router still owns history, params and Back through its JavaScript stack router, but there are no screen-level enter or exit animations, and a route's component unmounts when another is pushed. List position survives because the focused row lives in the input store.
+- **Nitrogen has no QNX or Marathon target.** The bindings come from the pinned repository's own `scripts/nitro-platform-codegen.mjs` (`tools/nitro-codegen.mjs` calls its `parseHybridSpec` and `renderGeneralBinding`). That generator accepts one class per file with `number`, `boolean`, `string`, `string[]`, flat structs, `Promise` returns and callback parameters. It has no unions, no optional fields and no HybridObject return types, so string states cross as plain strings that `src/native/` validates, listeners return a numeric id for `removeListener(id)`, and there is no `SailTubePlayback` factory: `new SailTubePlaybackSession()` opens the session.
+- **The Expo Router adapter acts only for the `qnx` platform.** `bundle.cjs` builds for `marathon` and asks the adapter's resolver as `qnx`, so the same shims apply. Nothing is copied from the adapter.
+- **NYC-Tron styles with class names and Marathon has no Uniwind compiler.** `src/tron/native-peer.tsx` is what the built NYC-Tron components get as `react-native`; it resolves their class names against the active Tron theme. The mounted test fails on any class name it cannot resolve.
+
 ## Non-negotiable architecture
 
 - **Application UI:** React Native QNX, rendered with NYC Tron UI. Qt Quick is not the application UI and must not host a competing screen tree.
-- **Routing and navigation:** Expo Router is the canonical route system. Use file-based routes, nested layouts and Expo Router's Stack/router APIs for screen lifecycle, Back behavior, route params and screen-level transitions. Do not introduce a parallel React Navigation container or custom route registry.
+- **Routing and navigation:** Expo Router is the canonical route system. Use file-based routes, nested layouts and Expo Router's `Slot` and `router` APIs for screen lifecycle, Back behavior and route params. Do not introduce a parallel React Navigation container or custom route registry.
 - **State:** Zustand stores only. Do not introduce React useState, Redux, or a second state container.
-- **Native boundary:** Nitro v1 HybridObjects, generated with Nitrogen. No Expo Modules and no handwritten JSI bridge.
+- **Native boundary:** Nitro v1 HybridObjects, generated with the pinned `react-native-qnx` platform codegen. No Expo Modules and no handwritten JSI bridge.
 - **Native playback:** use existing Marathon media/player services and the QNX multimedia backend after verifying target codec and surface capabilities. React Native owns presentation and intent; native owns decoder, audio focus, surface lifetime and playback session.
 - **Engine:** Rust for bounded metadata normalization, URL parsing/validation, cache indexing, queue persistence and policy-safe provider adapters. Keep network I/O cancellable and off the UI thread.
 - **Design system:** NYC Tron components and theme tokens. No parallel bespoke component library and no Qt Quick controls in the app.
@@ -16,12 +51,12 @@ The existing browser Fabric integration is the local reference for mounting NYC 
 
 ## Expo Router architecture
 
-Expo Router owns all user-visible navigation. The intended route tree is:
+Expo Router owns all user-visible navigation. The route tree is:
 
 ```text
 apps/sailtube/
   app/
-    _layout.tsx             # root Stack, providers, persistent player host
+    _layout.tsx             # root Slot, theme provider, input and account start-up
     index.tsx               # home/feed
     search.tsx
     library/
@@ -34,17 +69,18 @@ apps/sailtube/
     auth/youtube.tsx        # device-code pairing flow
 ```
 
-This is the proposed route contract, not a claim that these files already exist. Verify the repository's QNX entry point, Metro resolver, Expo Router version and native-stack integration before adding the route files.
+These files exist. `index.js` registers the `SailTube` component, which renders `ExpoRoot` inside the pinned adapter's `QnxRouterProvider`.
 
-- Use Expo Router's root Stack and nested layouts; use `router.push`, `router.replace`, `router.back`, typed route params and route groups rather than hand-maintained navigation state.
-- Configure screen-level enter/exit animations and presentation options in route layouts. Keep R1 transitions restrained and deterministic; disable default headers where Tron owns the chrome.
-- Keep the playback session in a persistent player controller/host above route content (root layout or a dedicated persistent layout). The `/watch/[videoId]` route changes presentation and selected media; it must not create a second decoder just because a route was pushed.
-- Keep Google device authorization polling in a root-level auth controller/native Nitro object so route transitions do not restart it. The pairing route receives only non-secret pairing metadata.
+- Use Expo Router's root `Slot`; use `router.push`, `router.back` and route params rather than hand-maintained navigation state.
+- The playback session lives in `src/player/controller.ts`, above every route. The `/watch/[videoId]` route asks it for a media id; opening the same id again does not load it again, and leaving the route does not stop it.
+- Google device authorization lives in `src/auth/controller.ts` and the native object it owns, so route changes do not restart it. The pairing route reads only the verification URL, the user code and the expiry from the store.
 - Use a single navigation/transition coordinator to connect Expo Router route actions with shared-element geometry, focus restoration and native surface readiness. Zustand stores semantic navigation/presentation state only; Expo Router remains the source of route truth.
 - Route params contain stable media/channel IDs, never access tokens, device codes, signed URLs or large media objects.
 - Hardware Back delegates to Expo Router after the active overlay has had first refusal. Preserve player session and feed/search scroll context when navigating back.
 
 ### Shared-element strategy and QNX gate
+
+Nothing in this section is built. SailTube has no animation code of its own yet.
 
 The desired YouTube-style thumbnail-to-player and player-to-mini-player motion is a first-class requirement, but it must not be tied to an unverified platform feature.
 
@@ -123,11 +159,10 @@ Mobbin references are for interaction patterns, not assets or pixel copying:
 
 ## Delivery slices
 
-1. Expo Router integration, R1 shell, home/search/player routes and input/focus tests.
-2. Shared-element transition coordinator and persistent player host, with QNX animation-driver verification.
-3. Nitro v1 playback session and hardware-input adapter over existing Marathon native media.
-4. Google OAuth device authorization, secure refresh-token lifecycle, account UI and disconnect.
-5. Rust provider/catalog/cache adapters with explicit auth/quota/policy gates.
-6. Playback reliability, accessibility, offline-safe library, performance profiling and physical-device acceptance.
-
-A draft PR is intentionally not a claim that routing, shared-element animation, streaming, YouTube authentication or the R1 native media path is already implemented.
+1. Done: Expo Router integration, R1 shell, all routes, input dispatcher, Nitro specs and the checks above.
+2. Next: the native playback backend and its media source.
+3. C++ implementations of the four Nitro objects over Marathon's media, input and credential services, compiled for QNX, and SailTube registered in the R1 image.
+4. Google OAuth device authorization in the native auth object, with a registered client ID supplied through build configuration.
+5. Shared-element transition coordinator, with QNX animation-driver verification.
+6. Rust provider/catalog/cache adapters with explicit auth/quota/policy gates.
+7. Playback reliability, accessibility, offline-safe library, performance profiling and physical-device acceptance.

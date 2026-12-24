@@ -1,5 +1,9 @@
 # SailTube Google / YouTube account authorization
 
+## Status
+
+Built: the `SailTubeGoogleAuth` and `SailTubeSecureStore` Nitro specs, their generated bindings, the JS controller (`src/auth/controller.ts`), the store and the two routes. They are tested in Node against a test double of the native object. Not built: the native object itself. No OAuth client is registered, no request has been made to Google, and nothing below under "Protocol and lifecycle" has run. On a host without the native object the account screen says account connection isn't available.
+
 ## Goal
 
 Provide a first-class Google account connection flow on Rabbit R1 without asking the user to type a password on the device. Use Google's OAuth 2.0 device authorization grant for the registered **TVs and Limited Input Devices** client type.
@@ -44,24 +48,28 @@ The pairing screen must support the R1 square viewport, wheel/focus navigation, 
 
 ## Native / Rust architecture
 
-Use a Nitro v1 HybridObject contract (Nitrogen-generated; no Expo Modules, handwritten JSI or TurboModule fallback):
+The contract is `native/specs/SailTubeGoogleAuth.nitro.ts`, a Nitro v1 HybridObject (no Expo Modules, handwritten JSI or TurboModule fallback):
 
-- `SailTubeGoogleAuth.beginDeviceAuthorization()` → non-secret pairing details and expiry/interval metadata.
-- `SailTubeGoogleAuth.waitForAuthorization(sessionId)` → typed terminal outcome; polling is cancellable and native-owned.
-- `SailTubeGoogleAuth.cancel(sessionId)` → idempotent cancellation.
-- `SailTubeGoogleAuth.getAccount()` → non-secret account presentation (stable subject, display name, email, avatar URL, granted scopes).
-- `SailTubeGoogleAuth.getAccessTokenForApi(audienceOrPurpose)` → performs refresh internally and returns a short-lived token only to the native API adapter; do not expose tokens to React state or UI.
-- `SailTubeGoogleAuth.disconnect()` → revoke best-effort and delete local secrets.
+- `isConfigured` → false when the build carries no OAuth client ID.
+- `startPairing()` → verification URL, user code, interval and expiry. Starts native polling. One pairing at a time, so there is no session id.
+- `cancelPairing()` → idempotent cancellation.
+- `addOnStateChangedListener(listener)` / `removeListener(id)` → `signed-out`, `pending`, `slow-down`, `denied`, `expired`, `cancelled`, `connected` or `failed` with an error code.
+- `getAccount()` → stable subject, display name, email and avatar URL. No token fields.
+- `disconnect()` → revoke best-effort and delete local secrets.
+
+Access tokens for API calls stay inside native code and are not on this JS-facing class.
 
 The auth object owns HTTP requests, polling cadence, refresh, credential persistence, cancellation and redacted diagnostics. Prefer the existing Marathon secure credential backend through `SailTubeSecureStore`; verify its real QNX implementation before wiring it. Rust may own typed protocol parsing/state transitions if the repository's Rust/QNX ABI supports it, but do not add a new generic networking or credential framework just for this feature.
 
 ## Zustand presentation state
 
-Zustand stores only:
-- `status: signedOut | pairing | waiting | connected | expired | error`
-- non-secret `account: { subject, displayName, email, avatarUrl }`
-- pairing `verificationUrl`, `userCode`, and `expiresAt` while the session is active
-- a safe, user-facing error code/message
+`src/stores/auth.ts` stores one of:
+- `unavailable` with the reason the native object is missing
+- `not-configured`
+- `signed-out`, with an optional notice (`denied`, `expired`, `cancelled`, `start-failed` or an error code)
+- `starting`
+- `waiting` with `verificationUrl`, `userCode` and `expiresAtMs`
+- `connected` with `account: { subject, displayName, email, avatarUrl? }`
 
 Never put access tokens, refresh tokens, ID tokens, device codes, authorization headers, cookies or raw OAuth responses in Zustand, route params, analytics, crash reports, logs or ordinary key-value storage. Clear transient pairing data on completion, cancellation and expiry.
 
@@ -73,7 +81,7 @@ Expo Router remains the only router:
 - Keep the auth session alive in a root-level controller so route transitions do not restart polling. Route params contain no secrets.
 - Hardware Back cancels the authorization flow before delegating to Expo Router.
 
-Use NYC Tron UI components and the existing shared transition coordinator. Do not add a parallel navigation stack.
+Use NYC Tron UI components. Do not add a parallel navigation stack.
 
 ## Acceptance tests
 

@@ -1,5 +1,16 @@
 # SailTube R1 UI/UX specification
 
+## Status
+
+This is the design target. The built app (see README.md, "What exists today") covers part of it:
+
+- Every screen is a compact top rail over one single-column list of 64-unit rows. There is no bottom tab bar and no lower action rail except the player's transport row.
+- Home lists Search, Library, Settings and the feed. Continue Watching, the featured card, thumbnails and skeletons are not built; no image is loaded anywhere yet.
+- Search has the field, recent queries for this run and result rows. Remote suggestions are not built.
+- The player shows the session's state as text where the video surface will go, a seek rail, title and channel, and Play/Pause (56 units) between two 10-second seek buttons (44 units). Controls are always visible. Queue, captions, speed and quality are not built; the options sheet holds the wheel-step setting and Go to channel.
+- The wheel moves the focused row one row per detent, without acceleration, and seeks 5 seconds per detent in the player, or 1 second with the setting on. Nothing is persisted between runs.
+- Pairing shows the URL, the code and the expiry time. There is no QR code and no copy action.
+
 ## Canvas and layout
 
 Design against the R1 square viewport and query the active device profile at runtime. Use a 1:1 layout with safe-area insets; validate at 480x480 physical pixels and smaller simulator sizes. Keep content density stable across sizes by scaling spacing and typography through Tron tokens, not by clipping a phone layout.
@@ -83,8 +94,8 @@ Represent asynchronous requests with discriminated states (idle/loading/ready/er
 
 ## Expo Router route and transition contract
 
-Expo Router is required and owns the route tree, route params, screen lifecycle and Back history. Use a root Stack with nested layouts for Home, Search, Library, Channel, Watch and Settings. Keep the native playback controller/host persistent above route content so pushing a new route never implicitly destroys playback. The Watch route selects the active media by stable ID; comments/replies/queue may be nested routes or presentation overlays, but must preserve the same player session.
+Expo Router is required and owns the route tree, route params, screen lifecycle and Back history. The root layout is a `Slot`, because the pinned React Native QNX has no native stack navigator. Keep the native playback controller persistent above route content so pushing a new route never implicitly destroys playback. The Watch route selects the active media by stable ID; comments/replies/queue may be nested routes or presentation overlays, but must preserve the same player session.
 
-Use Expo Router Stack options for screen-level enter/exit and presentation behavior. Use a separate shared-element coordinator for thumbnail/video geometry, title/channel continuity, focus transfer and native surface readiness. Do not duplicate Expo Router route identity in Zustand; Zustand stores only overlay/presentation intent and focus restoration targets. Hardware Back dismisses the active overlay first, then delegates to Expo Router.
+Screen-level enter and exit animations are not available without a stack navigator. Use a separate shared-element coordinator for thumbnail/video geometry, title/channel continuity, focus transfer and native surface readiness. Do not duplicate Expo Router route identity in Zustand; Zustand stores only overlay/presentation intent and focus restoration targets. Hardware Back dismisses the active overlay first, then delegates to Expo Router.
 
 Native-stack/Reanimated shared-element transitions are an optional optimization, not a prerequisite: the documented React Navigation implementation is experimental and its docs do not establish QNX support. Verify the exact Expo Router, React Native QNX, Fabric, Reanimated and native-stack versions on the R1. If unsupported, retain Expo Router and use a QNX-supported animation driver for shared-element choreography. No Expo Modules, handwritten JSI or second router.

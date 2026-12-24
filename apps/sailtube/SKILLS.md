@@ -48,4 +48,4 @@ Pinned to `59e9d17446a248b21d86f078fcd0bd2d36db1ca4`:
 
 ## Evidence status
 
-The referenced skill documents and Mobbin references were reviewed for this PR. A native QNX build, Nitro code generation, R1 device profiling and end-to-end media playback are still required before claiming implementation readiness.
+The referenced skill documents and Mobbin references were reviewed for this PR. Nitro code generation runs in CI with the pinned `react-native-qnx` generator. A native QNX build, R1 device profiling and end-to-end media playback are still required before claiming implementation readiness.
