@@ -27,6 +27,16 @@ Pinned commit: `d774c5108c38ecf33dd9ecef5c55ee699ce268d0` (`main` on 2026-12-24)
 
 License status at that commit: the repository has no LICENSE file and GitHub reports no license for it. Of the five skills installed here, only `build-nitro-modules` declares `license: MIT` in its `SKILL.md` frontmatter; `cpp`, `api-design`, `kotlin` and `swift` declare none. Install these skills from upstream; do not copy them into this repository. Check the license again before vendoring any of them.
 
+## Upstream Callstack React Native skill
+
+- `react-native-best-practices`: React Native performance guidance, covering FPS, time to interactive, bundle size, memory, re-renders and animations. Use it for React Native UI in this repository. Its profiling steps assume iOS and Android tooling; on QNX, measure on the device (see `browser-performance-lab`) instead of trusting a number from another platform.
+
+Upstream: https://github.com/callstackincubator/agent-skills
+
+Pinned commit: `59e9d17446a248b21d86f078fcd0bd2d36db1ca4` (`main` on 2026-12-24).
+
+License status at that commit: MIT. The repository has a root `LICENSE`, and the skill's `SKILL.md` frontmatter declares `license: MIT`. It is installed, not vendored, like the Margelo skills; the installed copy is 6.4 MB, most of it reference images.
+
 ## No AI Slop
 
 The MIT-licensed No AI Slop skill is vendored under `.agents/skills/no-ai-slop/`, with its upstream evaluation checklist and license notice. It applies to prose, release notes, PR descriptions and documentation. It must not alter code semantics or remove necessary technical detail.

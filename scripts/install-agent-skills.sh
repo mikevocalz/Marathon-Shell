@@ -38,3 +38,6 @@ install_skills() {
 
 install_skills margelo/react-native-skills#d774c5108c38ecf33dd9ecef5c55ee699ce268d0 \
     build-nitro-modules cpp api-design kotlin swift
+
+install_skills callstackincubator/agent-skills#59e9d17446a248b21d86f078fcd0bd2d36db1ca4 \
+    react-native-best-practices
