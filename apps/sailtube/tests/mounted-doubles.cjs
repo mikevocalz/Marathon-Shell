@@ -1,4 +1,4 @@
-// The whole app through the real Expo Router with test doubles for the four
+// The whole app through the real Expo Router with test doubles for the
 // native objects and the catalog: the wheel, the side button and Back drive
 // it the way the R1 would.
 const assert = require('node:assert/strict');
@@ -25,7 +25,7 @@ async function main() {
 
   // The side button opens the focused video in the one playback session.
   await hardware('action');
-  assert.deepEqual(calls(), [['load', 'video-2'], ['play']]);
+  assert.deepEqual(calls(), [['load', 'video-2', 'https://media.test/video-2-360.mp4', 360, 0], ['play']]);
   assert.ok(screen.texts().includes(VIDEOS[1].title));
   assert.ok(screen.texts().includes('0:00 / 1:00'));
 
@@ -37,6 +37,40 @@ async function main() {
   await screen.press(copy.player.play);
   assert.deepEqual(calls(), [['play']]);
 
+  // The video is drawn where the player leaves its region open.
+  const region = screen.tree.root.find(node => node.type === 'View' && node.props.onLayout !== undefined);
+  const layout = {x: 0, y: 52, width: 480, height: 270};
+  await screen.act(() => region.props.onLayout({nativeEvent: {layout}}));
+  assert.deepEqual(native.surface, [0, 52, 480, 270, 0]);
+
+  // Captions, quality and speed are in the options. A caption follows the position.
+  await screen.press(copy.player.more);
+  await screen.press(copy.player.captions);
+  await screen.act(() => native.emitSnapshot({...native.snapshot, positionMs: 11_000}));
+  assert.equal(native.caption, 'Bonjour');
+  await screen.act(() => native.emitSnapshot({...native.snapshot, positionMs: 12_000}));
+  assert.equal(native.caption, '');
+  await screen.press(copy.player.speed);
+  assert.deepEqual(calls(), [['setRate', 1.25]]);
+  await screen.act(() => native.emitSnapshot((native.snapshot = {...native.snapshot, positionMs: 20_000})));
+  await screen.press(copy.player.quality);
+  assert.deepEqual(calls(), [['load', 'video-2', 'https://media.test/video-2-720.mp4', 720, 20_000], ['play']]);
+  await hardware('back');
+
+  // Full screen turns a landscape picture on the portrait screen and is still the player.
+  await screen.press(copy.player.fullscreen);
+  const full = screen.tree.root.find(node => node.type === 'View' && node.props.onLayout !== undefined);
+  await screen.act(() => full.props.onLayout({nativeEvent: {layout: {x: 0, y: 0, width: 480, height: 640}}}));
+  assert.deepEqual(native.surface, [0, 0, 480, 640, 90]);
+  assert.ok(!screen.texts().includes(VIDEOS[1].title));
+  await hardware('wheel', -1);
+  assert.deepEqual(calls(), [['seekTo', 15_000]]);
+  await hardware('action');
+  await hardware('action');
+  assert.deepEqual(calls(), [['pause'], ['play']]);
+  await hardware('back');
+  assert.ok(screen.texts().includes(VIDEOS[1].title));
+
   // A long press opens player options; Back closes them and stays in the player.
   await hardware('action-long');
   assert.ok(screen.texts().includes(copy.player.preciseSeek));
@@ -47,7 +81,10 @@ async function main() {
   // Back leaves the player without stopping playback, and returns to the same row.
   await hardware('back');
   assert.deepEqual(calls(), []);
-  assert.equal(reactNative.scrollOffsets.at(-1), 3 * ROW_HEIGHT);
+  assert.deepEqual(native.surface, [0, 0, 0, 0, 0]);
+  // Now playing pushed that row down by one, and focus went with it.
+  assert.equal(useInputStore.getState().focusedRow.home, 5);
+  assert.equal(reactNative.scrollOffsets.at(-1), 4 * ROW_HEIGHT);
   assert.ok(screen.texts().includes(copy.home.nowPlaying));
 
   // A position tick does not render the feed.

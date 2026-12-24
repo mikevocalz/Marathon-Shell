@@ -11,7 +11,8 @@ import {NowPlayingBar} from '../src/ui/NowPlayingBar';
 // The pinned React Native QNX has no native stack navigator, so the root is a
 // Slot: Expo Router keeps the route history and Back in JavaScript. The
 // playback session and the account object live in controllers above it and
-// are not tied to any route.
+// are not tied to any route. The root paints no background: the native video
+// is drawn behind the app and shows wherever a route leaves its own out.
 export default function RootLayout() {
   useEffect(() => {
     startAuth();
@@ -23,7 +24,7 @@ export default function RootLayout() {
   }, []);
   return (
     <TronThemeProvider>
-      <View className="flex-1 bg-surface-sunken">
+      <View className="flex-1">
         <Slot />
         <NowPlayingBar />
       </View>

@@ -1,17 +1,35 @@
 import {router} from 'expo-router';
-import type {Video} from '../catalog/catalog';
+import type {CatalogErrorCode, Video} from '../catalog/catalog';
 import type {Loadable} from '../stores/catalog';
 import {clockText, copy} from './copy';
 import type {Row} from './RowList';
 
 export function videoRow(video: Video): Row {
-  const row = {
+  return {
     key: video.id,
     title: video.title,
     detail: video.channelTitle,
     onActivate: () => router.push(`/watch/${encodeURIComponent(video.id)}`),
+    ...(video.durationMs === undefined ? {} : {trailing: clockText(video.durationMs)}),
+    ...(video.thumbnailUrl === undefined ? {} : {imageUrl: video.thumbnailUrl}),
   };
-  return video.durationMs === undefined ? row : {...row, trailing: clockText(video.durationMs)};
+}
+
+/** Trying again is offered for every failure, and named for the ones it can fix. */
+function errorDetail(code: CatalogErrorCode): string {
+  const {catalog} = copy;
+  switch (code) {
+    case 'network-unavailable':
+    case 'timeout':
+      return catalog.offlineDetail;
+    case 'unavailable-content':
+    case 'auth-required':
+    case 'invalid-media-id':
+      return catalog.missingDetail;
+    case 'malformed-response':
+    case 'unsupported-format':
+      return catalog.serverDetail;
+  }
 }
 
 /** The rows for a catalog request: its videos, or one row that says why there are none. */
@@ -29,7 +47,7 @@ export function catalogRows(
     case 'loading':
       return [{key: 'catalog', title: catalog.loading}];
     case 'error':
-      return [{key: 'catalog', title: catalog.errorTitle, detail: catalog.errorDetail, onActivate: retry}];
+      return [{key: 'catalog', title: catalog.errorTitle, detail: errorDetail(request.code), onActivate: retry}];
     case 'ready':
       if (request.data.length > 0) return request.data.map(videoRow);
       return [

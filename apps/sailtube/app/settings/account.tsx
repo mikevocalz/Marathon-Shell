@@ -67,20 +67,21 @@ export default function Account() {
         bodyMode="custom">
         {confirming ? (
           <RowList
-          listKey="disconnect-confirm"
-          label={account.confirmTitle}
-          rows={[
-            {key: 'detail', title: account.confirmDetail},
-            {
-              key: 'confirm',
-              title: account.confirmAction,
-              onActivate: () => {
-                closeConfirm();
-                void disconnect();
+            listKey="disconnect-confirm"
+            fitRows
+            label={account.confirmTitle}
+            rows={[
+              {key: 'detail', title: account.confirmDetail},
+              {
+                key: 'confirm',
+                title: account.confirmAction,
+                onActivate: () => {
+                  closeConfirm();
+                  void disconnect();
+                },
               },
-            },
-            {key: 'keep', title: account.keepAction, onActivate: closeConfirm},
-          ]}
+              {key: 'keep', title: account.keepAction, onActivate: closeConfirm},
+            ]}
           />
         ) : null}
       </Sheet>

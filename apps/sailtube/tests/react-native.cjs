@@ -71,6 +71,8 @@ module.exports = function createReactNative(React) {
     scrollOffsets,
     listRenders,
     TextInput,
+    codegenNativeCommands: ({supportedCommands}) =>
+      Object.fromEntries(supportedCommands.map(name => [name, ref => ref[name]()])),
     Modal: props => (props.visible ? React.createElement('Modal', props) : null),
     Animated: strict('Animated.', {
       Value,

@@ -11,11 +11,15 @@ export function Screen(props: {
   /** The home route has nothing to go back to. */
   root?: boolean;
   actions?: ReactNode;
+  /** Leaves the content region unpainted, so the native video behind the app shows through it. */
+  overVideo?: boolean;
+  /** Hides the top rail. */
+  bare?: boolean;
   children: ReactNode;
 }) {
   return (
-    <View className="flex-1 bg-surface-sunken">
-      <Toolbar
+    <View className={props.overVideo ? 'flex-1' : 'flex-1 bg-surface-sunken'}>
+      {props.bare ? null : <Toolbar
         density="compact"
         title={props.title}
         leading={
@@ -30,7 +34,7 @@ export function Screen(props: {
           )
         }
         actions={props.actions}
-      />
+      />}
       {props.children}
     </View>
   );

@@ -3,6 +3,7 @@ import type {ComponentRef} from 'react';
 import {TextField} from '@nyc-tron/ui/components/TextField';
 import {getCatalogProvider} from '../src/catalog/catalog';
 import {registerText} from '../src/input/controller';
+import {Commands as textField} from '../src/native/textField';
 import {useCatalogStore} from '../src/stores/catalog';
 import {useInputStore} from '../src/stores/input';
 import {View} from '../src/tron/native-peer';
@@ -23,11 +24,15 @@ export default function Search() {
   const configured = getCatalogProvider() !== undefined;
   const submit = () => submitSearch(useCatalogStore.getState().draft);
   useEffect(
-    () => registerText({submit, blur: () => field.current?.blur()}),
+    () => registerText({submit, blur: () => field.current && textField.blur(field.current)}),
     // `submit` reads the store when it runs, so one registration stays correct.
     []
   );
-  useEffect(() => () => setTextFocused(false), [setTextFocused]);
+  // React Native QNX does not read `autoFocus`.
+  useEffect(() => {
+    if (configured && field.current) textField.focus(field.current);
+    return () => setTextFocused(false);
+  }, [configured, setTextFocused]);
 
   let rows: Row[];
   if (!configured) rows = catalogRows({status: 'not-configured'}, submit);
@@ -46,7 +51,6 @@ export default function Search() {
           id="sailtube-search"
           label={search.fieldLabel}
           editable={configured}
-          autoFocus={configured}
           returnKeyType="search"
           autoCorrect={false}
           defaultValue={useCatalogStore.getState().draft}

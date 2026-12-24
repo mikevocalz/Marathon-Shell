@@ -21,6 +21,7 @@ async function main() {
     ['/channel/UC123', copy.catalog.notConfiguredTitle],
     ['/watch/abc', missing],
     ['/settings', copy.settings.notSetUp],
+    ['/settings/server', copy.server.save],
     ['/settings/account', copy.account.unavailableTitle],
     ['/auth/youtube', missing],
   ];
