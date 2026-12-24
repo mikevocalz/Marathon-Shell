@@ -30,6 +30,8 @@ apps/sailtube/
     channel/[channelId].tsx
     watch/[videoId].tsx     # player presentation route
     settings.tsx
+    settings/account.tsx    # Google / YouTube account status
+    auth/youtube.tsx        # device-code pairing flow
 ```
 
 This is the proposed route contract, not a claim that these files already exist. Verify the repository's QNX entry point, Metro resolver, Expo Router version and native-stack integration before adding the route files.
@@ -37,8 +39,9 @@ This is the proposed route contract, not a claim that these files already exist.
 - Use Expo Router's root Stack and nested layouts; use `router.push`, `router.replace`, `router.back`, typed route params and route groups rather than hand-maintained navigation state.
 - Configure screen-level enter/exit animations and presentation options in route layouts. Keep R1 transitions restrained and deterministic; disable default headers where Tron owns the chrome.
 - Keep the playback session in a persistent player controller/host above route content (root layout or a dedicated persistent layout). The `/watch/[videoId]` route changes presentation and selected media; it must not create a second decoder just because a route was pushed.
+- Keep Google device authorization polling in a root-level auth controller/native Nitro object so route transitions do not restart it. The pairing route receives only non-secret pairing metadata.
 - Use a single navigation/transition coordinator to connect Expo Router route actions with shared-element geometry, focus restoration and native surface readiness. Zustand stores semantic navigation/presentation state only; Expo Router remains the source of route truth.
-- Route params contain stable media/channel IDs, never access tokens, signed URLs or large media objects.
+- Route params contain stable media/channel IDs, never access tokens, device codes, signed URLs or large media objects.
 - Hardware Back delegates to Expo Router after the active overlay has had first refusal. Preserve player session and feed/search scroll context when navigating back.
 
 ### Shared-element strategy and QNX gate
@@ -67,7 +70,8 @@ The desired YouTube-style thumbnail-to-player and player-to-mini-player motion i
 - **Queue:** current item plus compact next-up list; reorder and remove actions have explicit focus states.
 - **Channel:** channel identity, latest videos and subscribe state.
 - **Library:** history, saved playlists and liked items where provider authorization permits.
-- **Settings:** playback quality preference, captions, reduced motion, data saver, cache budget and account status.
+- **Settings / Account:** playback preferences, cache budget, Google account connection and disconnect.
+- **YouTube pairing:** a one-time code and verification URL entered on a phone/computer; no password entry or embedded Google login webview on the R1.
 
 ## R1 interaction model
 
@@ -75,7 +79,7 @@ The desired YouTube-style thumbnail-to-player and player-to-mini-player motion i
 - A single vertical feed is used on the 1:1 screen. No two-column card grids.
 - The physical wheel scrolls the active list; while the player is focused it seeks in bounded increments. A long press enters precise seek mode.
 - The side/action button toggles playback when the player is focused. A short press elsewhere activates the focused item; a long press opens contextual actions only when hardware reports a distinct long-press event.
-- Back dismisses the topmost transient layer first (captions, queue, search keyboard), then returns to the previous route. It never silently stops playback.
+- Back dismisses the topmost transient layer first (captions, queue, search keyboard, auth pairing), then returns to the previous route. It never silently stops playback.
 - Focus is visible, stable and restored after overlays. Touch and hardware input share one action dispatcher.
 - Respect rotation and device-profile geometry. Do not assume a phone status bar, bottom tab bar or Android navigation gesture.
 
@@ -98,6 +102,16 @@ Targets to validate on Rabbit R1 hardware (not claims until measured):
 
 Use official YouTube APIs and supported playback mechanisms where available. Any stream-resolution adapter must be reviewed against current YouTube terms, API policies and content rights before it is enabled. Do not bypass DRM, authentication, ads, rate limits or access controls. Offline playback/downloads are not enabled unless an official provider capability and content rights permit it. Never store OAuth refresh tokens in Zustand or ordinary app storage; use the approved secure native credential store.
 
+## YouTube account authorization
+
+See [AUTH_SPEC.md](./AUTH_SPEC.md) for the full Google OAuth device authorization design, scopes, native token lifecycle, disconnect behavior and acceptance tests.
+
+- Use Google's **TVs and Limited Input Devices** OAuth client type and device-code pairing flow.
+- Initial scopes are `openid`, `profile`, `email` and `https://www.googleapis.com/auth/youtube.readonly`.
+- Public search/metadata remains available when signed out; private account data requires consent.
+- The device flow does not support `youtube.force-ssl`; do not expose features that require it.
+- Account authorization does not supply raw video stream URLs or replace a compliant YouTube playback path.
+
 ## References
 
 Mobbin references are for interaction patterns, not assets or pixel copying:
@@ -112,7 +126,8 @@ Mobbin references are for interaction patterns, not assets or pixel copying:
 1. Expo Router integration, R1 shell, home/search/player routes and input/focus tests.
 2. Shared-element transition coordinator and persistent player host, with QNX animation-driver verification.
 3. Nitro v1 playback session and hardware-input adapter over existing Marathon native media.
-4. Rust provider/catalog/cache adapters with explicit policy gates and bounded concurrency.
-5. Playback reliability, accessibility, offline-safe library, performance profiling and physical-device acceptance.
+4. Google OAuth device authorization, secure refresh-token lifecycle, account UI and disconnect.
+5. Rust provider/catalog/cache adapters with explicit auth/quota/policy gates.
+6. Playback reliability, accessibility, offline-safe library, performance profiling and physical-device acceptance.
 
 A draft PR is intentionally not a claim that routing, shared-element animation, streaming, YouTube authentication or the R1 native media path is already implemented.
