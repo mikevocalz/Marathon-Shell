@@ -30,11 +30,11 @@ gate` step of `.github/workflows/image.yml`, which runs
     or mounts.
 - [ ] seccomp installation is fail-closed: if the filter cannot be installed,
   the app runner exits before loading Qt or app code.
-  - Today: not yet enforced until
-    [PR #51](https://github.com/mikevocalz/Marathon-Shell/pull/51) merges.
-    Without it the runner logs the failure and starts the app. PR #51 makes
-    the runner exit with status 77 and adds
-    `an_app_does_not_start_without_the_filter`.
+  - Today: enforced in the app runner since
+    [PR #51](https://github.com/mikevocalz/Marathon-Shell/pull/51). When the
+    filter cannot be installed the runner exits with status 77, and
+    `an_app_does_not_start_without_the_filter` covers it. Not checked on a
+    device.
 - [ ] Every supported kernel is checked for `CONFIG_SECCOMP_FILTER`; device
   images that lack it must not silently run apps without seccomp.
   - Today: not yet enforced. `docs/KERNEL_CONFIG.md` asks for the option. No
@@ -50,9 +50,8 @@ gate` step of `.github/workflows/image.yml`, which runs
     records the effective ABI per device.
 - [ ] Negative tests prove that forbidden syscalls, filesystem writes, device
   access, namespace creation and cross-app process access are denied.
-  - Today: not yet enforced. On `main` no test confines a process and then
-    tries a forbidden call. PR #51 adds one for a denied syscall
-    (`request_key`). Filesystem writes, device access, namespace creation and
+  - Today: partly covered. One test confines a process and tries a denied
+    syscall (`request_key`), added in PR #51. Filesystem writes, device access, namespace creation and
     cross-app process access have no negative test.
 - [ ] `MARATHON_DISABLE_SANDBOX=1` is unavailable in production images or is
   guarded by a development-only build/boot policy with visible audit logging.
