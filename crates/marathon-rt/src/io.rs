@@ -98,7 +98,7 @@ static SESSION: Bus = Bus::new("session");
 /// next call, and a connection the bus closed is replaced.
 pub async fn system_bus() -> zbus::Result<zbus::Connection> {
     SYSTEM
-        .get(|| connect(zbus::connection::Builder::system()))
+        .get(|| listening(zbus::connection::Builder::system()))
         .await
 }
 
@@ -106,21 +106,28 @@ pub async fn system_bus() -> zbus::Result<zbus::Connection> {
 /// next call, and a connection the bus closed is replaced.
 pub async fn session_bus() -> zbus::Result<zbus::Connection> {
     SESSION
-        .get(|| connect(zbus::connection::Builder::session()))
+        .get(|| listening(zbus::connection::Builder::session()))
         .await
 }
 
-/// Served from the start, so the connection's object server is listening
-/// before the connection reads anything. zbus otherwise starts it when the
-/// first object is exported, listening a moment later, and a call that
-/// arrives in between is never answered: `GeoClue`'s read of the location
-/// agent, sent as the shell registered it, timed out after 25 s.
 struct Listening;
 
 #[zbus::interface(name = "org.marathonos.Listening1")]
 impl Listening {}
 
-async fn connect(builder: zbus::connection::Builder<'static>) -> zbus::Result<zbus::Connection> {
+/// A connection whose object server listens before it reads anything: use it
+/// for every connection that calls `object_server().at()`. zbus otherwise
+/// starts the server when the first object is exported, listening a moment
+/// later, and a call that arrives in between is never answered: `GeoClue`'s
+/// read of the location agent, sent as the shell registered it, timed out
+/// after 25 s, and a caller with no timeout waits forever.
+///
+/// Objects known before connecting can be given to `Builder::serve_at`
+/// instead, which listens in time too.
+///
+/// Never for a bus monitor: this answers the calls it sees, and the bus drops
+/// a monitor that sends anything.
+pub async fn listening(builder: zbus::connection::Builder<'_>) -> zbus::Result<zbus::Connection> {
     builder
         .serve_at("/org/marathonos/Listening", Listening)
         .build()
@@ -342,6 +349,34 @@ mod tests {
                 closed.is_some(),
                 "the bus kept a connection that sent an invalid body"
             );
+        }
+
+        /// A plain connection answers no call before its first export, and a
+        /// call that arrives just then waits for good.
+        #[test]
+        fn a_listening_connection_answers_before_its_first_export() {
+            let Some(private) = PrivateBus::start() else {
+                return;
+            };
+            async_io::block_on(async {
+                let server =
+                    listening(zbus::connection::Builder::address(private.address.as_str()))
+                        .await
+                        .unwrap();
+                let client = connect(&private.address).await.unwrap();
+                let name = server.unique_name().unwrap().to_owned();
+                let call = client.call_method(
+                    Some(name),
+                    "/probe",
+                    Some("org.marathonos.Probe1"),
+                    "Any",
+                    &(),
+                );
+                let answer = timeout(Duration::from_secs(5), call)
+                    .await
+                    .expect("the call was never answered");
+                assert!(answer.is_err(), "nothing is exported yet");
+            });
         }
 
         async fn owner(observer: &fdo::DBusProxy<'_>) -> Option<String> {
