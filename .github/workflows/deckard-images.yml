@@ -27,8 +27,7 @@ on:
         description: Name of the new vendor image asset
         required: true
 
-permissions:
-  contents: write
+permissions: {}
 
 defaults:
   run:
@@ -37,6 +36,8 @@ defaults:
 jobs:
   vendor:
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write # reads two releases, uploads the image to the target one
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}

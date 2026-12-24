@@ -18,8 +18,7 @@ on:
         description: Keep everything stored in the last this many days
         default: "7"
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: prune-store
@@ -27,6 +26,8 @@ concurrency:
 jobs:
   prune:
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write # deletes assets from the ci-packages release
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

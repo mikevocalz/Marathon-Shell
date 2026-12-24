@@ -32,6 +32,9 @@ on:
 # and its own comment warns against relying on it. Going through the
 # script means the tag you push is the tree that ships.
 
+# Each job asks for what it needs.
+permissions: {}
+
 jobs:
   apk:
     runs-on: ubuntu-24.04-arm
