@@ -8,7 +8,9 @@ description: Design and implement Rust services in Marathon's Cargo workspace, e
 ## Repository-first workflow
 
 - Read `crates/Cargo.toml`, the target crate manifest, workspace lint policy and nearby implementations.
-- `marathon-websearch` already exists. Inspect its callers before extracting or adding services.
+- Pacific's browser services already exist in `apps/pacific/core` (`pacific-core`: profile database, sessions, downloads, site settings, HTTPS-first, tab discard policy) and reach QML through `apps/pacific/app`. Extend them; do not add a crate that repeats one of their modules.
+- `crates/marathon-websearch` is Pilot's web search service, and no part of browsing.
+- `crates/marathon-browser-core` holds the tab event contract for engine adapters (`docs/design/shuri-browser-rust-native-services.md`).
 - Add a crate only when it has a concrete caller, a stable responsibility and meaningful tests.
 
 ## Boundaries
