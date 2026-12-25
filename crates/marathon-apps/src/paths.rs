@@ -14,6 +14,18 @@ pub fn system_apps() -> PathBuf {
         .map_or_else(|| PathBuf::from("/usr/share/marathon-apps"), PathBuf::from)
 }
 
+/// The React Native QNX host the OS installs for apps with a `reactNative`
+/// entry, with its `rnqnx-runtime.json` beside it. `MARATHON_RN_HOST` points
+/// a development shell at another build; an app's manifest never chooses it.
+pub fn react_native_host() -> PathBuf {
+    std::env::var_os("MARATHON_RN_HOST")
+        .filter(|v| !v.is_empty())
+        .map_or_else(
+            || PathBuf::from("/usr/libexec/react-native-qnx/rnqnx-host"),
+            PathBuf::from,
+        )
+}
+
 pub fn system_app(app_id: &str) -> PathBuf {
     system_apps().join(app_id)
 }

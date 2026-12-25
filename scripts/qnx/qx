@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# qx TOOL ARGS...
+# Runs a QNX SDP 8 host tool (qcc, ntoaarch64-ar, ntoaarch64-readelf, ...)
+# inside a Linux x86_64 container that has the SDP at /work/qnx800 and a valid
+# licence in /root/.qnx/license. For hosts the SDP has no tools for (macOS).
+# Input files named on the command line that sit under QX_ROOTS are copied
+# into the container at the same absolute paths, the tool runs in the same
+# working directory, and its outputs (-o FILE, or the archive for ar) are
+# copied back. The container's mounts are not changed. Outputs must sit
+# under QX_ROOTS too; qx refuses to write anywhere else.
+#
+# Needs bsdtar as `tar` (macOS): the input archive is made with
+# --no-xattrs --no-mac-metadata, which GNU tar does not accept.
+#
+#   QX_CONTAINER  container to run in (required)
+#   QX_ROOTS      colon-separated host directories whose files may be inputs:
+#                 the build tree, CARGO_TARGET_DIR and the Rust sysroot
+set -euo pipefail
+tool=$1; shift
+C=${QX_CONTAINER:?set QX_CONTAINER to the SDP container}
+ROOTS=${QX_ROOTS:?set QX_ROOTS to the host directories that hold inputs}
+
+under_roots() {
+    local p=$1 r
+    IFS=: read -ra rs <<< "$ROOTS"
+    for r in "${rs[@]}"; do [[ $p == "$r"/* || $p == "$r" ]] && return 0; done
+    return 1
+}
+absp() { [[ $1 == /* ]] && printf '%s' "$1" || printf '%s/%s' "$PWD" "$1"; }
+
+args=("$@")
+# Expand one level of @response files (rustc writes one argument per line).
+expanded=()
+rsp=()
+for a in ${args[@]+"${args[@]}"}; do
+    if [[ $a == @* && -f ${a#@} ]]; then
+        rsp+=("$(absp "${a#@}")")
+        while IFS= read -r line || [[ -n $line ]]; do
+            line=${line//\\ / }; expanded+=("$line")
+        done < "${a#@}"
+    fi
+    expanded+=("$a")
+done
+
+files=() dirs=() outs=()
+# The response files themselves: the tool reads them inside the container.
+for r in ${rsp[@]+"${rsp[@]}"}; do under_roots "$r" && files+=("$r"); done
+prev=
+for a in ${expanded[@]+"${expanded[@]}"}; do
+    cand=
+    case $prev in -o|-I|-L|-include|-isystem|-MF) cand=$a ;; esac
+    case $a in
+        -I?*) cand=${a#-I} ;;
+        -L?*) cand=${a#-L} ;;
+        -o?*) cand=${a#-o} ;;
+        -*)   ;;
+        *)    [[ -z $cand ]] && cand=$a ;;
+    esac
+    if [[ $prev == -o || $a == -o?* ]]; then outs+=("$(absp "$cand")"); fi
+    if [[ -n $cand ]]; then
+        p=$(absp "$cand")
+        if under_roots "$p"; then
+            if [[ -f $p ]]; then files+=("$p")
+            elif [[ -d $p ]]; then
+                if [[ $prev == -I || $a == -I?* ]]; then files+=("$p")   # headers: whole dir
+                else dirs+=("$p"); for f in "$p"/*.a "$p"/*.so; do [[ -f $f ]] && files+=("$f"); done
+                fi
+            fi
+        fi
+    fi
+    prev=$a
+done
+
+# ar: first non-option argument after the operation letters is the archive.
+base=$(basename "$tool")
+if [[ $base == *ar ]]; then
+    for ((i=1; i<${#args[@]}; i++)); do
+        [[ ${args[$i]} == -* ]] && continue
+        outs+=("$(absp "${args[$i]}")"); break
+    done
+fi
+
+for o in ${outs[@]+"${outs[@]}"}; do
+    if ! under_roots "$o"; then
+        echo "qx: refusing output outside QX_ROOTS: $o" >&2
+        exit 1
+    fi
+done
+
+mkd=("$PWD")
+for o in ${outs[@]+"${outs[@]}"}; do mkd+=("$(dirname "$o")"); done
+mkd+=(${dirs[@]+"${dirs[@]}"})
+
+q() { printf '%q ' "$@"; }
+script="mkdir -p $(q "${mkd[@]}") && cd $(q "$PWD") && source /work/qnx800/qnxsdp-env.sh >/dev/null && $(q "$tool" "$@")"
+
+if ((${#files[@]})); then
+    COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -cPf - "${files[@]}" | docker exec -i "$C" bash -c "tar --warning=no-unknown-keyword -xPf - && $script"
+else
+    docker exec "$C" bash -c "$script" </dev/null
+fi
+
+for o in ${outs[@]+"${outs[@]}"}; do
+    mkdir -p "$(dirname "$o")"
+    if ! docker exec "$C" cat "$o" > "$o.qx-tmp"; then
+        rm -f "$o.qx-tmp"
+        echo "qx: could not copy $o back from $C" >&2
+        exit 1
+    fi
+    mv "$o.qx-tmp" "$o"
+    if docker exec "$C" test -x "$o"; then chmod +x "$o"; fi
+done

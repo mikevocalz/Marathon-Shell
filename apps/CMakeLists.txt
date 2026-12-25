@@ -244,6 +244,26 @@ function(install_keel_actions APP_NAME MANIFEST)
   install(FILES ${_service} DESTINATION share/dbus-1/services)
 endfunction()
 
+# Apps the React Native QNX host runs (a manifest "reactNative" entry). Each
+# app's bundle.cjs builds its Hermes bundle with the react-native-qnx and
+# NYC-Tron checkouts, which this build does not have, so the install takes
+# bundles built ahead: MARATHON_RN_BUNDLE_DIR is the directory bundle.cjs
+# wrote them to. Without the bundle the app is not installed, so the launcher
+# never lists an app whose bundle is missing.
+set(MARATHON_RN_BUNDLE_DIR "" CACHE PATH "Directory with prebuilt Hermes bundles of the React Native apps")
+
+function(add_react_native_app APP_NAME BUNDLE)
+  set(_app "${CMAKE_CURRENT_SOURCE_DIR}/${APP_NAME}")
+  set(_bundle "${MARATHON_RN_BUNDLE_DIR}/${BUNDLE}")
+  if(NOT MARATHON_RN_BUNDLE_DIR OR NOT EXISTS "${_bundle}")
+    message(STATUS "${APP_NAME} not installed: no ${BUNDLE} in MARATHON_RN_BUNDLE_DIR")
+    return()
+  endif()
+  set(_install "${MARATHON_APPS_DIR}/${APP_NAME}")
+  install(FILES "${_app}/manifest.json" "${_bundle}" DESTINATION "${_install}")
+  install(DIRECTORY "${_app}/assets" DESTINATION "${_install}")
+endfunction()
+
 add_subdirectory(browser)
 add_subdirectory(settings)
 add_subdirectory(clock)
@@ -259,6 +279,8 @@ add_subdirectory(maps)
 add_subdirectory(terminal)
 add_subdirectory(test)
 add_subdirectory(email)
+add_react_native_app(photos-rn MarathonPhotos.hbc)
+add_react_native_app(camera-rn MarathonCamera.hbc)
 
 message(STATUS "==========================================")
 message(STATUS "Marathon Apps Build Configuration")

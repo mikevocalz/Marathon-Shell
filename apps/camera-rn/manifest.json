@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 2,
+  "id": "camera-rn",
+  "name": "Camera",
+  "version": "1.0.0",
+  "reactNative": { "bundle": "MarathonCamera.hbc", "component": "MarathonCamera" },
+  "icon": "assets/icon.svg",
+  "author": "Marathon OS",
+  "description": "Take photos with the device's cameras.",
+  "permissions": ["camera", "storage"],
+  "permissionReasons": {
+    "camera": "Shows the viewfinder and takes photos",
+    "storage": "Saves photos to Pictures and DCIM"
+  },
+  "minShellVersion": "1.0.0",
+  "protected": true,
+  "categories": ["Entertainment"],
+  "searchKeywords": ["camera", "photo", "capture", "picture"],
+  "testedOn": { "widths": [480], "inputModes": ["touch"] },
+  "dataLifecycle": { "appData": "remove", "cache": "remove", "userFiles": "preserve" }
+}
