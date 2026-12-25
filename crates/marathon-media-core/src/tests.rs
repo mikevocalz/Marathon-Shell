@@ -936,7 +936,8 @@ fn listings_use_an_index_in_order() {
 }
 
 /// A library with an in-memory store of `total` bytes holding `kept`
-/// photos and `trashed` trashed ones (trashed oldest first), 100 bytes each.
+/// photos and `trashed` trashed ones (trashed oldest first), 100 bytes
+/// each, and no reserve: these test the trash, not the headroom.
 fn full(
     dir: &Path,
     total: u64,
@@ -944,7 +945,7 @@ fn full(
     trashed: usize,
 ) -> (Library, MemoryStore, Vec<i64>, Vec<i64>) {
     let lib = Library::open(&dir.join("lib.db"), dir.join("thumbs"), 64).unwrap();
-    let mut store = MemoryStore::new(total);
+    let mut store = MemoryStore::with_reserve(total, 0);
     let mut add = |n: usize| {
         lib.import(
             &mut store,
@@ -983,11 +984,78 @@ fn a_store_reports_what_is_used_free_and_left() {
     let (_, store, _, _) = full(dir.path(), 1000, 3, 1);
     let space = store.space().unwrap();
     assert_eq!((space.used, space.total, space.files), (400, 1000, 4));
-    assert_eq!((space.free(), space.photos_remaining()), (600, Some(6)));
+    assert_eq!((space.free(), space.photos_remaining_estimate()), (600, 6));
+}
+
+#[test]
+fn photos_remaining_is_estimated_above_the_reserve() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(&dir.path().join("lib.db"), dir.path().join("thumbs"), 64).unwrap();
+    let mut store = MemoryStore::new(RESERVE + 690_000);
+    // Nothing stored yet: R1's mean frame.
+    assert_eq!(store.space().unwrap().photos_remaining_estimate(), 10);
+    for (n, len) in [50_000, 70_000].into_iter().enumerate() {
+        lib.import(
+            &mut store,
+            &format!("p{n}.jpg"),
+            &vec![0; len],
+            Kind::Photo,
+            JUNE,
+        )
+        .unwrap();
+    }
+    // 570 000 above the reserve over a mean of 60 000.
+    assert_eq!(store.space().unwrap().photos_remaining_estimate(), 9);
     assert_eq!(
-        MemoryStore::new(10).space().unwrap().photos_remaining(),
-        None
+        MemoryStore::new(RESERVE - 1)
+            .space()
+            .unwrap()
+            .photos_remaining_estimate(),
+        0
     );
+}
+
+#[test]
+fn the_reserve_always_fits_a_worst_case_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(&dir.path().join("lib.db"), dir.path().join("thumbs"), 64).unwrap();
+    let mut store = MemoryStore::new(RESERVE + 200_000);
+    let import = |store: &mut MemoryStore, name: &str, len: usize| {
+        lib.import(store, name, &vec![0; len], Kind::Photo, JUNE)
+    };
+    let a = import(&mut store, "a.jpg", 100_000).unwrap();
+    let b = import(&mut store, "b.jpg", 100_000).unwrap();
+    // Exactly the reserve is free: not full, and R1's largest frame fits.
+    assert!(!store.space().unwrap().is_full());
+    let worst = import(&mut store, "worst.jpg", 121_000).unwrap();
+    let space = store.space().unwrap();
+    assert!(space.is_full());
+    assert_eq!(space.photos_remaining_estimate(), 0);
+
+    // Full with no trash: even a tiny photo is refused, nothing deleted.
+    let err = import(&mut store, "tiny.jpg", 1_000).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            LibraryError::StorageFull {
+                needed: RESERVE,
+                free: 10_072
+            }
+        ),
+        "{err}"
+    );
+    assert_eq!(ids_in(&lib), [a, b, worst]);
+
+    // One trashed photo does not bring back the reserve: still refused,
+    // and the trash is left alone.
+    lib.trash(&[a], JUNE).unwrap();
+    assert!(import(&mut store, "tiny.jpg", 1_000).is_err());
+    assert_eq!(ids_in(&lib), [a, b, worst]);
+
+    // Two do: both go, oldest first, and the kept frame stays.
+    lib.trash(&[b], JUNE + 1).unwrap();
+    let tiny = import(&mut store, "tiny.jpg", 1_000).unwrap();
+    assert_eq!(ids_in(&lib), [worst, tiny]);
 }
 
 #[test]

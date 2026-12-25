@@ -528,9 +528,7 @@ pub unsafe extern "C" fn mmc_capacity(
         let capacity = MmcCapacity {
             used_bytes: space.used,
             total_bytes: space.total,
-            photos_remaining: space
-                .photos_remaining()
-                .map_or(-1, |n| i64::try_from(n).unwrap_or(i64::MAX)),
+            photos_remaining: i64::try_from(space.photos_remaining_estimate()).unwrap_or(i64::MAX),
             trash_days: u32::try_from(TRASH_DAYS).unwrap_or(u32::MAX),
             reserved: 0,
         };

@@ -126,7 +126,7 @@ typedef struct MmcConfig {
 typedef struct MmcCapacity {
     uint64_t used_bytes;       /* what files under roots[0] use */
     uint64_t total_bytes;      /* used plus free, capped at capacity_bytes */
-    int64_t  photos_remaining; /* at the average size so far; -1 = no photos yet */
+    int64_t  photos_remaining; /* estimate; see mmc_capacity */
     uint32_t trash_days;       /* how long the trash keeps an item */
     uint32_t reserved;
 } MmcCapacity;
@@ -197,6 +197,11 @@ MmcStatus mmc_delete(MmcLibrary lib, const int64_t *ids, size_t n, size_t *out_d
  * could not be removed (they stay in the trash). */
 MmcStatus mmc_purge_expired(MmcLibrary lib, int64_t now_ms, size_t *out_deleted, MmcError *err);
 
+/* How full the store is. It keeps 128 KiB free so R1's largest frame
+ * (121 KB) always fits, and is full (mmc_import fails with MMC_FULL) when
+ * less than that is free with the trash emptied. photos_remaining is an
+ * estimate, never a count: the space above that reserve over the mean
+ * size of the files held, or over 69 KB (R1's mean frame) before any. */
 MmcStatus mmc_capacity(MmcLibrary lib, MmcCapacity *out, MmcError *err);
 /* Writes bytes into roots[0] as name (a plain file name, never replacing
  * a file) and indexes it. Makes room by deleting trashed items, longest
