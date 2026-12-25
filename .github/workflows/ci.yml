@@ -67,6 +67,18 @@ jobs:
           path: ${{ runner.temp }}/native-review
           retention-days: 14
 
+  # marathon-media-core's C ABI driven from C++ under ASan and UBSan.
+  # glibc, because Alpine's musl has no ASan runtime.
+  media-core-capi:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Run the C ABI harness under ASan and UBSan
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" docker.io/library/rust:1-trixie \
+            /src/scripts/ci/media-core-capi-sanitizers.sh
+
   # The Rabbit R1 QNX shell as a Linux host build: link, ctest and F1 captures.
   r1-host:
     runs-on: ubuntu-24.04-arm
