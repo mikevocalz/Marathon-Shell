@@ -1,6 +1,6 @@
 //! QNX 8 probe for marathon-media-core: indexes two pictures into a file
-//! database, lists them, reopens the database and checks the rows are still
-//! there. Prints `MCG_QNX_PROBE_OK ...` and exits 0, or prints
+//! database, lists them, reopens the database and pages through the rows
+//! one at a time. Prints `MCG_QNX_PROBE_OK ...` and exits 0, or prints
 //! `MCG_QNX_PROBE_FAIL <step>: <error>` and exits 1.
 
 use std::fs;
@@ -12,6 +12,8 @@ use image::{ImageFormat, RgbImage};
 use marathon_media_core::{walk, Item, Kind, Library, Query};
 
 const THUMB_SIZE: u32 = 64;
+/// The probe writes one PNG and one JPEG.
+const PICTURES: usize = 2;
 
 fn fail(step: &str, e: impl std::fmt::Display) -> String {
     format!("{step}: {e}")
@@ -45,18 +47,59 @@ fn write_pictures(album: &Path) -> Result<(), String> {
 }
 
 fn check_items(items: &[Item], step: &str) -> Result<(), String> {
-    if items.len() != 2 {
-        return Err(format!("{step}: expected 2 items, got {}", items.len()));
+    if items.len() != PICTURES {
+        return Err(format!(
+            "{step}: expected {PICTURES} items, got {}",
+            items.len()
+        ));
     }
     for item in items {
         if item.kind != Kind::Photo || item.width != 160 || item.height != 120 {
             return Err(format!("{step}: unexpected row {item:?}"));
         }
-        if item.thumbnail_path.is_empty() || !Path::new(&item.thumbnail_path).is_file() {
-            return Err(format!("{step}: no thumbnail for {}", item.path));
+        let thumb_len = if item.thumbnail_path.is_empty() {
+            0
+        } else {
+            fs::metadata(&item.thumbnail_path).map_or(0, |m| if m.is_file() { m.len() } else { 0 })
+        };
+        if thumb_len == 0 {
+            return Err(format!(
+                "{step}: no thumbnail, or an empty one, for {}",
+                item.path
+            ));
         }
     }
     Ok(())
+}
+
+/// Every item of the default listing, one per page, following each page's
+/// cursor. Returns the items and the number of pages read.
+fn page_through(library: &Library) -> Result<(Vec<Item>, usize), String> {
+    let mut items = Vec::new();
+    let mut from = None;
+    let mut pages = 0;
+    loop {
+        let page = library
+            .query(&Query::default(), from, 1)
+            .map_err(|e| fail("query", e))?;
+        pages += 1;
+        if page.items.len() != 1 {
+            return Err(format!(
+                "query page {pages}: expected 1 item, got {}",
+                page.items.len()
+            ));
+        }
+        items.extend(page.items);
+        match page.next {
+            Some(cursor) if pages < PICTURES => from = Some(cursor),
+            Some(_) => return Err(format!("query page {pages}: cursor past the last row")),
+            None => break,
+        }
+    }
+    if items[0].id == items[items.len() - 1].id {
+        return Err("query: the same row on two pages".to_owned());
+    }
+    Ok((items, pages))
 }
 
 fn run(dir: &Path) -> Result<String, String> {
@@ -85,15 +128,13 @@ fn run(dir: &Path) -> Result<String, String> {
         check_items(&items, "items")?;
         added
     };
+    if added != PICTURES {
+        return Err(format!("add: expected {PICTURES} new rows, got {added}"));
+    }
 
     let library = Library::open(&db, thumbs, THUMB_SIZE).map_err(|e| fail("reopen", e))?;
-    let page = library
-        .query(&Query::default(), None, 10)
-        .map_err(|e| fail("query", e))?;
-    check_items(&page.items, "query after reopen")?;
-    if page.next.is_some() {
-        return Err("query after reopen: cursor past the last page".to_owned());
-    }
+    let (items, pages) = page_through(&library)?;
+    check_items(&items, "query after reopen")?;
     let todo = library
         .reconcile(walk(&[root]))
         .map_err(|e| fail("reconcile after reopen", e))?
@@ -105,10 +146,10 @@ fn run(dir: &Path) -> Result<String, String> {
         ));
     }
     Ok(format!(
-        "sqlite={} added={added} rows_after_reopen={} album={}",
+        "sqlite={} added={added} rows_after_reopen={} pages={pages} album={}",
         rusqlite::version(),
-        page.items.len(),
-        page.items[0].album
+        items.len(),
+        items[0].album
     ))
 }
 
