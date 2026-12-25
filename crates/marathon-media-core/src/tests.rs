@@ -1010,3 +1010,35 @@ fn a_directory_store_writes_new_files_and_counts_them() {
     ));
     assert_eq!(fs::read(&path).unwrap(), vec![1; 300]);
 }
+
+#[test]
+fn trashed_at_the_same_moment_goes_in_id_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, mut store, keep, bin) = full(dir.path(), 400, 1, 3);
+    lib.restore(&bin).unwrap();
+    lib.trash(&bin, JUNE).unwrap();
+    lib.import(&mut store, "new.jpg", &[0; 100], Kind::Photo, JUNE)
+        .unwrap();
+    let left = ids_in(&lib);
+    assert!(!left.contains(&bin[0]) && left.contains(&bin[1]) && left.contains(&keep[0]));
+}
+
+#[test]
+fn trash_outside_the_store_is_not_counted_or_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(&dir.path().join("lib.db"), dir.path().join("thumbs"), 64).unwrap();
+    let elsewhere = dir.path().join("Pictures/Old/a.jpg");
+    fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
+    fs::write(&elsewhere, [0; 500]).unwrap();
+    lib.add(&Found::new(elsewhere.to_str().unwrap(), Kind::Photo, JUNE))
+        .unwrap();
+    let old = ids_in(&lib);
+    lib.trash(&old, JUNE).unwrap();
+    let mut store = DirectoryStore::new(dir.path().join("DCIM"), Some(50));
+    let err = lib
+        .import(&mut store, "new.jpg", &[0; 100], Kind::Photo, JUNE)
+        .unwrap_err();
+    assert!(matches!(err, LibraryError::StorageFull { .. }), "{err}");
+    assert_eq!(ids_in(&lib), old);
+    assert!(elsewhere.exists());
+}

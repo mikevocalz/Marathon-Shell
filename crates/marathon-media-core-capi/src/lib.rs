@@ -504,8 +504,8 @@ pub unsafe extern "C" fn mmc_capacity(
 
 /// Writes a new photo or video into the store and indexes it. Makes room
 /// by deleting trashed items, longest in the trash first; never deletes
-/// anything else. `MMC_FULL` (message starting `r1/storage-full`) when
-/// even an empty trash leaves too little room; then nothing changed.
+/// anything else. When the whole trash would not free enough, `MMC_FULL`
+/// (message starting `r1/storage-full`) and nothing is deleted.
 ///
 /// # Safety
 /// `name` is valid for the call; `bytes` points to `len` readable bytes

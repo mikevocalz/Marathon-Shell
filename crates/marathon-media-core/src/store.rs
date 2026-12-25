@@ -10,7 +10,7 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use rusqlite::params;
+use rusqlite::{params, TransactionBehavior};
 use walkdir::WalkDir;
 
 use crate::{is_thumbnail, remove, Found, Kind, Library, LibraryError};
@@ -51,7 +51,8 @@ pub trait Store: Send {
     fn write(&mut self, name: &str, bytes: &[u8]) -> Result<PathBuf, LibraryError>;
     /// Removes the file at `path`; one that is not there is already removed.
     fn remove(&mut self, path: &Path) -> Result<(), LibraryError>;
-    /// The size of the file at `path`; `None` if it is not there.
+    /// The size of the file at `path`; `None` if it is not there or not
+    /// in this store (removing it would free nothing here).
     fn len(&self, path: &Path) -> Option<u64>;
 }
 
@@ -91,7 +92,11 @@ impl Store for DirectoryStore {
     fn space(&self) -> Result<Space, LibraryError> {
         let (mut used, mut files) = (0_u64, 0_u64);
         if self.dir.exists() {
-            for entry in WalkDir::new(&self.dir).into_iter().filter_map(Result::ok) {
+            for entry in WalkDir::new(&self.dir) {
+                let entry = entry.map_err(|e| LibraryError::Io {
+                    path: e.path().unwrap_or(&self.dir).to_string_lossy().into_owned(),
+                    source: e.into(),
+                })?;
                 if let Some(meta) = entry.metadata().ok().filter(std::fs::Metadata::is_file) {
                     used += meta.len();
                     files += 1;
@@ -116,15 +121,30 @@ impl Store for DirectoryStore {
         fs::create_dir_all(&self.dir).map_err(create)?;
         let path = self.dir.join(name);
         // create_new: a camera never overwrites a photo it already took.
-        fs::OpenOptions::new()
+        let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&path)
-            .and_then(|mut f| io::Write::write_all(&mut f, bytes))
             .map_err(|source| LibraryError::Io {
                 path: path.to_string_lossy().into_owned(),
                 source,
             })?;
+        if let Err(source) = io::Write::write_all(&mut file, bytes).and_then(|()| file.sync_all()) {
+            drop(file);
+            // Our own partial file: nothing else could have it.
+            fs::remove_file(&path).ok();
+            return Err(if source.kind() == io::ErrorKind::StorageFull {
+                LibraryError::StorageFull {
+                    needed: bytes.len() as u64,
+                    free: 0,
+                }
+            } else {
+                LibraryError::Io {
+                    path: path.to_string_lossy().into_owned(),
+                    source,
+                }
+            });
+        }
         Ok(path)
     }
 
@@ -133,6 +153,9 @@ impl Store for DirectoryStore {
     }
 
     fn len(&self, path: &Path) -> Option<u64> {
+        if !path.starts_with(&self.dir) {
+            return None;
+        }
         fs::metadata(path)
             .ok()
             .filter(fs::Metadata::is_file)
@@ -216,42 +239,10 @@ impl Library {
         let needed = bytes.len() as u64;
         let free = store.space()?.free();
         if free < needed {
-            // Plan first: delete only if the trash frees enough, so a
-            // photo too big for the store does not empty the trash for
-            // nothing.
-            let mut oldest = self.db.prepare(
-                "SELECT id, path, thumbnail_path FROM media
-                 WHERE trashed_at IS NOT NULL ORDER BY trashed_at, id",
-            )?;
-            let mut plan = Vec::new();
-            let mut freed = free;
-            for row in oldest.query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, Option<String>>(2)?,
-                ))
-            })? {
-                if freed >= needed {
-                    break;
-                }
-                let row = row?;
-                freed = freed.saturating_add(store.len(Path::new(&row.1)).unwrap_or(0));
-                plan.push(row);
-            }
-            if freed < needed {
-                return Err(LibraryError::StorageFull {
-                    needed,
-                    free: freed,
-                });
-            }
-            for (id, path, thumb) in plan {
-                store.remove(Path::new(&path))?;
-                if let Some(thumb) = thumb.filter(|t| is_thumbnail(t)) {
-                    remove(thumb)?;
-                }
-                self.db
-                    .execute("DELETE FROM media WHERE id = ?", params![id])?;
+            self.evict(store, needed, free)?;
+            let free = store.space()?.free();
+            if free < needed {
+                return Err(LibraryError::StorageFull { needed, free });
             }
         }
         let path = store.write(name, bytes)?;
@@ -260,5 +251,60 @@ impl Library {
         Ok(self
             .db
             .query_row("SELECT id FROM media WHERE path = ?", [path], |r| r.get(0))?)
+    }
+
+    /// Deletes trashed items in `store`, longest in the trash first, until
+    /// `needed` bytes are free; deletes nothing if the whole trash is not
+    /// enough. Rows go first, in one transaction that re-checks each is
+    /// still trashed, so an item restored meanwhile is never touched; then
+    /// the files. A file that cannot be removed is found again by the next
+    /// scan, as a kept photo, rather than lost.
+    fn evict(&self, store: &mut dyn Store, needed: u64, free: u64) -> Result<(), LibraryError> {
+        let tx = rusqlite::Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        let mut plan = Vec::new();
+        let mut freed = free;
+        {
+            let mut oldest = tx.prepare(
+                "SELECT id, path, thumbnail_path FROM media
+                 WHERE trashed_at IS NOT NULL ORDER BY trashed_at, id",
+            )?;
+            let mut rows = oldest.query([])?;
+            while freed < needed {
+                let Some(row) = rows.next()? else { break };
+                let (id, path, thumb): (i64, String, Option<String>) =
+                    (row.get(0)?, row.get(1)?, row.get(2)?);
+                // Files elsewhere (another root, already gone) free nothing here.
+                let Some(len) = store.len(Path::new(&path)) else {
+                    continue;
+                };
+                freed = freed.saturating_add(len);
+                plan.push((id, path, thumb));
+            }
+        }
+        if freed < needed {
+            return Err(LibraryError::StorageFull {
+                needed,
+                free: freed,
+            });
+        }
+        let mut gone = Vec::with_capacity(plan.len());
+        for (id, path, thumb) in plan {
+            if tx.execute(
+                "DELETE FROM media WHERE id = ? AND trashed_at IS NOT NULL",
+                params![id],
+            )? > 0
+            {
+                gone.push((path, thumb));
+            }
+        }
+        tx.commit()?;
+        for (path, thumb) in gone {
+            // ponytail: a failed unlink is left for the next scan to find.
+            store.remove(Path::new(&path)).ok();
+            if let Some(thumb) = thumb.filter(|t| is_thumbnail(t)) {
+                remove(thumb).ok();
+            }
+        }
+        Ok(())
     }
 }

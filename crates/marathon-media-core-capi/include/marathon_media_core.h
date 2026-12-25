@@ -160,8 +160,8 @@ MmcStatus mmc_purge_expired(MmcLibrary lib, int64_t now_ms, size_t* out_deleted,
 MmcStatus mmc_capacity(MmcLibrary lib, MmcCapacity* out, MmcError* err);
 /* Writes bytes into roots[0] as name (a plain file name, never replacing
  * a file) and indexes it. Makes room by deleting trashed items, longest
- * in the trash first, and nothing else. MMC_FULL when even an empty
- * trash leaves too little room; then nothing was deleted or written. */
+ * in the trash first, and nothing else. When the whole trash would not
+ * free enough, MMC_FULL and nothing is deleted or written. */
 MmcStatus mmc_import(MmcLibrary lib, MmcStr name, const uint8_t* bytes, size_t len,
                      uint8_t kind, int64_t taken_ms, int64_t* out_id, MmcError* err);
 
