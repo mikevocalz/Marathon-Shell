@@ -1,0 +1,29 @@
+# QNX 8 build probe for marathon-media-core. Built by
+# scripts/qnx/build-media-core.sh for aarch64-unknown-qnx; see
+# docs/build/media-core-qnx.md. Its own workspace: media-core's
+# dev-dependencies (tempfile pulls rustix, which has no QNX backend) stay out.
+[workspace]
+
+[package]
+name = "mcg-qnx-probe"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+marathon-media-core = { path = "../../crates/marathon-media-core" }
+# Same version as media-core's; only used to print the SQLite it runs on.
+rusqlite = "0.41.1"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+
+[features]
+# SQLite compiled from source by qcc instead of the SDP's libsqlite3.so.1.
+# Size comparison only: media-core ships against the system SQLite.
+bundled = ["rusqlite/bundled"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+overflow-checks = true
