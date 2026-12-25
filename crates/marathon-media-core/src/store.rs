@@ -19,6 +19,15 @@ use crate::{is_thumbnail, remove, Found, Kind, Library, LibraryError};
 /// C ABI (the start of the `MMC_FULL` message).
 pub const STORAGE_FULL: &str = "r1/storage-full";
 
+/// Headroom a store keeps free so one more frame always fits: R1's
+/// largest q85 frame measured 121 KB. A store is full when,
+/// with the trash emptied, less than this is free.
+pub const RESERVE: u64 = 128 * 1024;
+
+/// R1's mean q85 frame, 69 KB as measured: the size a store estimates by
+/// before it holds anything to average.
+pub const TYPICAL_PHOTO: u64 = 69_000;
+
 /// How full a store is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Space {
@@ -28,6 +37,8 @@ pub struct Space {
     pub total: u64,
     /// How many files it holds.
     pub files: u64,
+    /// Bytes it keeps free; see [`RESERVE`].
+    pub reserve: u64,
 }
 
 impl Space {
@@ -35,11 +46,18 @@ impl Space {
         self.total.saturating_sub(self.used)
     }
 
-    /// Photos of the store's average size that still fit; `None` while it
-    /// holds nothing to average.
-    pub fn photos_remaining(&self) -> Option<u64> {
-        let average = self.used.checked_div(self.files)?.max(1);
-        Some(self.free() / average)
+    /// Less than the reserve is free.
+    pub fn is_full(&self) -> bool {
+        self.free() < self.reserve
+    }
+
+    /// An estimate of how many more photos fit: the space above the
+    /// reserve over the mean size of the files held, or over
+    /// [`TYPICAL_PHOTO`] while there are none. Photos vary in size, so
+    /// this is never an exact count.
+    pub fn photos_remaining_estimate(&self) -> u64 {
+        let mean = self.used.checked_div(self.files).unwrap_or(TYPICAL_PHOTO);
+        self.free().saturating_sub(self.reserve) / mean.max(1)
     }
 }
 
@@ -110,7 +128,12 @@ impl Store for DirectoryStore {
                 .unwrap_or(&self.dir),
         )?);
         let total = self.budget.map_or(fs_total, |b| b.min(fs_total));
-        Ok(Space { used, total, files })
+        Ok(Space {
+            used,
+            total,
+            files,
+            reserve: RESERVE,
+        })
     }
 
     fn write(&mut self, name: &str, bytes: &[u8]) -> Result<PathBuf, LibraryError> {
@@ -167,13 +190,21 @@ impl Store for DirectoryStore {
 #[derive(Debug)]
 pub struct MemoryStore {
     total: u64,
+    reserve: u64,
     files: HashMap<PathBuf, Vec<u8>>,
 }
 
 impl MemoryStore {
+    /// `total` bytes, keeping [`RESERVE`] free.
     pub fn new(total: u64) -> Self {
+        Self::with_reserve(total, RESERVE)
+    }
+
+    /// `total` bytes, keeping `reserve` free.
+    pub fn with_reserve(total: u64, reserve: u64) -> Self {
         Self {
             total,
+            reserve,
             files: HashMap::new(),
         }
     }
@@ -190,6 +221,7 @@ impl Store for MemoryStore {
             used,
             total: self.total,
             files: self.files.len() as u64,
+            reserve: self.reserve,
         })
     }
 
@@ -224,10 +256,11 @@ impl Store for MemoryStore {
 
 impl Library {
     /// Writes a new photo or video into `store` as `name` and indexes it;
-    /// its id. When the store lacks room, trashed items are deleted,
-    /// longest in the trash first, until it fits. Nothing outside the
-    /// trash is ever deleted: if emptying the trash is not enough, this
-    /// fails with [`LibraryError::StorageFull`] and writes nothing.
+    /// its id. It needs the store's reserve free, or the file's size if
+    /// larger. When that is not free, trashed items are deleted, longest
+    /// in the trash first, until it is. Nothing outside the trash is ever
+    /// deleted: if emptying the trash is not enough, the store is full and
+    /// this fails with [`LibraryError::StorageFull`], writing nothing.
     pub fn import(
         &self,
         store: &mut dyn Store,
@@ -236,8 +269,9 @@ impl Library {
         kind: Kind,
         timestamp: i64,
     ) -> Result<i64, LibraryError> {
-        let needed = bytes.len() as u64;
-        let free = store.space()?.free();
+        let space = store.space()?;
+        let needed = (bytes.len() as u64).max(space.reserve);
+        let free = space.free();
         if free < needed {
             self.evict(store, needed, free)?;
             let free = store.space()?.free();

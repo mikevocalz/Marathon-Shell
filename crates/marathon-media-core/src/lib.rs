@@ -27,7 +27,7 @@ pub use edit::{
 };
 pub use page::{Cursor, Page, Query};
 pub use scan::{album, walk, Found, Kind};
-pub use store::{DirectoryStore, MemoryStore, Space, Store, STORAGE_FULL};
+pub use store::{DirectoryStore, MemoryStore, Space, Store, RESERVE, STORAGE_FULL, TYPICAL_PHOTO};
 pub use thumbs::{decodable, oriented_dimensions, thumb_path, thumbnail};
 pub use trash::{Purged, CLOCK_FLOOR_MS, TRASH_DAYS};
 
