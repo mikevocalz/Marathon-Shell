@@ -64,6 +64,23 @@ if [ -n "${MARATHON_APK_WORK_DIR:-}" ]; then
 fi
 
 # Mail's OAuth client IDs, when this checkout has them (oauth-clients.env).
+# Photos and Camera ship as Hermes bundles built by each app's bundle.cjs
+# (scripts/build-rn-bundles.sh). MARATHON_RN_BUNDLE_DIR names a directory of
+# bundles built ahead, as release.yml passes from react-native-apps.yml;
+# without it they are built here.
+RN_BUNDLE_DIR="${MARATHON_RN_BUNDLE_DIR:-}"
+if [ -z "$RN_BUNDLE_DIR" ]; then
+    RN_BUNDLE_DIR="$DURANIUM_DIR/../rn-bundles"
+    bash "$SCRIPT_DIR/../../build-rn-bundles.sh" "$RN_BUNDLE_DIR"
+fi
+for bundle in MarathonPhotos.hbc MarathonCamera.hbc; do
+    [ -s "$RN_BUNDLE_DIR/$bundle" ] || {
+        echo "error: $RN_BUNDLE_DIR/$bundle is missing; the image must ship Photos and Camera" >&2
+        exit 1
+    }
+done
+RN_BUNDLE_DIR="$(cd "$RN_BUNDLE_DIR" && pwd)"
+
 OAUTH_ENV="${MARATHON_SHELL_SRC:+$MARATHON_SHELL_SRC/crates/marathon-maild/oauth-clients.env}"
 # shellcheck disable=SC1090
 [ -n "$OAUTH_ENV" ] && [ -f "$OAUTH_ENV" ] && . "$OAUTH_ENV"
@@ -88,6 +105,7 @@ podman run --rm -i \
     -e ALPINE_MIRROR="${ALPINE_MIRROR:-}" \
     "${JOB_ENV_ARGS[@]}" \
     -v "$APORTS_SRC:/aports-src:z,ro" \
+    -v "$RN_BUNDLE_DIR:/rn-bundles:z,ro" \
     -v "$MKOSI_PKG_DIR:/out:z" \
     -v "$MKOSI_PKG_DIR:/local-apks:z,ro" \
     "${SHELL_MOUNT_ARGS[@]}" \
@@ -146,6 +164,10 @@ else
         "$MARATHON_SHELL_GIT" /tmp/shellsrc-stage/Marathon-Shell-main 2>&1 | tail -3 || true
     rm -rf /tmp/shellsrc-stage/Marathon-Shell-main/.git
 fi
+# apps/CMakeLists.txt installs photos-rn and camera-rn from here.
+mkdir -p /tmp/shellsrc-stage/Marathon-Shell-main/apps/rn-bundles
+cp /rn-bundles/MarathonPhotos.hbc /rn-bundles/MarathonCamera.hbc \
+    /tmp/shellsrc-stage/Marathon-Shell-main/apps/rn-bundles/
 ( cd /tmp/shellsrc-stage && tar -cf - Marathon-Shell-main ) | gzip -1 \
     > "/var/cache/distfiles/marathon-shell-${PKGVER}.tar.gz"
 
@@ -162,8 +184,8 @@ SILICA_APK="$(echo "$TARGET" | sed "s/^marathon-shell-/marathon-silica-/")"
 cp "/root/packages/aports/aarch64/${SILICA_APK}" "/out/${SILICA_APK}"
 echo "wrote /out/${SILICA_APK}"
 # The built-in browser installs itself where Pacific is absent; the test app
-# is there for `apk add` on development devices.
-for SUB in browser test-app; do
+# is there for `apk add` on development devices; rn-apps is Photos and Camera.
+for SUB in browser test-app rn-apps; do
     SUB_APK="$(echo "$TARGET" | sed "s/^marathon-shell-/marathon-shell-$SUB-/")"
     cp "/root/packages/aports/aarch64/${SUB_APK}" "/out/${SUB_APK}"
     echo "wrote /out/${SUB_APK}"
