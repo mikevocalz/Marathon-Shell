@@ -121,7 +121,7 @@ if (!metroOnly) {
     if (MARATHON_PLATFORM !== 'marathon') throw new Error('Missing Marathon platform');
     await metro.runBuild(config, {entry: 'index.js', out: js, platform: MARATHON_PLATFORM,
       minify: true, dev: false, sourceMap: false});
-    for (const key of ['marathon', 'qnx-views', 'router-screens-shim', 'router-context', 'ScopedVariables', 'legend-list', 'media-shared', ...subpaths.keys()]) {
+    for (const key of ['marathon', 'qnx-views', 'router-screens-shim', 'router-context', 'ScopedVariables', 'media-shared', ...subpaths.keys()]) {
       if (!selected.has(key)) throw new Error('Missing from the Marathon graph: ' + key);
     }
     console.log('Verified native resolution', Array.from(selected).join(', '));

@@ -62,6 +62,8 @@ export const CAMERA_CODES = [
   'capture/failed',
   'storage/full',
   'storage/write-failed',
+  /** The R1 store refused the photo; kept photos are never evicted to make room. */
+  'r1/storage-full',
 ] as const;
 export type CameraCode = (typeof CAMERA_CODES)[number];
 

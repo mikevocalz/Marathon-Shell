@@ -118,10 +118,18 @@ async function main() {
     camera.captures[1].reject(new Error('storage/full: 12 MB free'));
     await bad;
     assert.deepEqual(store.getState().state, {status: 'failed', code: 'storage/full'});
+    // A full R1 store blocks until photos are deleted; the next open() clears it.
+    store.setState({state: {status: 'ready', generation: 1}});
+    const full = store.getState().takePhoto();
+    camera.captures[camera.captures.length - 1].reject(new Error('r1/storage-full: no trashed photos to evict'));
+    await full;
+    assert.deepEqual(store.getState().state, {status: 'unavailable', code: 'r1/storage-full'});
+    await store.getState().takePhoto();
+    assert.equal(camera.captures.length, 3, 'no capture while full');
     // A message without a known code falls back to capture/failed.
     store.setState({state: {status: 'ready', generation: 1}});
     const odd = store.getState().takePhoto();
-    camera.captures[2].reject(new Error('something else'));
+    camera.captures[3].reject(new Error('something else'));
     await odd;
     assert.deepEqual(store.getState().state, {status: 'failed', code: 'capture/failed'});
 
