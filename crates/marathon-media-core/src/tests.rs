@@ -794,6 +794,25 @@ fn a_cursor_survives_new_rows() {
         )
         .unwrap();
     assert!(none.items.is_empty() && none.next.is_none());
+    // Rows with no album are listed as "" and found by it.
+    lib.db
+        .execute(
+            "INSERT INTO media (path, type, timestamp) VALUES ('/p/loose.jpg', 'photo', 1)",
+            [],
+        )
+        .unwrap();
+    let loose = lib
+        .query(
+            &Query {
+                album: Some(""),
+                ..Query::default()
+            },
+            None,
+            50,
+        )
+        .unwrap();
+    assert_eq!(loose.items.len(), 1);
+    assert_eq!(loose.items[0].album, "");
 }
 
 /// The paged queries walk an index in order instead of sorting, for each
@@ -806,11 +825,27 @@ fn listings_use_an_index_in_order() {
         kind: Some(Kind::Photo),
         ..Query::default()
     };
+    let all = Query::default();
+    let album = |a| Query {
+        album: Some(a),
+        ..all
+    };
     let queries = [
+        all,
         photos,
         Query {
-            album: Some("Trip"),
-            ..photos
+            kind: Some(Kind::Video),
+            ..all
+        },
+        album("Trip"),
+        Query {
+            kind: Some(Kind::Photo),
+            ..album("Trip")
+        },
+        album(""),
+        Query {
+            favourites: true,
+            ..all
         },
         Query {
             favourites: true,
@@ -818,11 +853,15 @@ fn listings_use_an_index_in_order() {
         },
         Query {
             trashed: true,
-            ..Query::default()
+            ..all
         },
         Query {
             trashed: true,
             ..photos
+        },
+        Query {
+            trashed: true,
+            ..album("Trip")
         },
     ];
     for q in &queries {

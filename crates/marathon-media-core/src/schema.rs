@@ -28,13 +28,17 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE media ADD COLUMN favourite INTEGER NOT NULL DEFAULT 0;
      ALTER TABLE media ADD COLUMN trashed_at INTEGER;
      CREATE INDEX media_trashed ON media (trashed_at) WHERE trashed_at IS NOT NULL;",
-    // 4: indexes in the paged listing's order. Ascending, so a backward
-    // walk gives (time, id) newest first; migration 1's DESC index left
-    // ties in ascending id and made SQLite sort them.
+    // 4: indexes in the paged listing's order, one per way in: all items,
+    // one kind, one album. Ascending, so a backward walk gives (time, id)
+    // newest first; migration 1's DESC index left ties in ascending id and
+    // made SQLite sort them. A medialibd from before versioning opening
+    // the database puts migration 1's two back (CREATE IF NOT EXISTS);
+    // they cost writes, not answers.
     "DROP INDEX IF EXISTS media_type_time;
      DROP INDEX IF EXISTS media_album;
+     CREATE INDEX media_time ON media (timestamp);
      CREATE INDEX media_kind_time ON media (type, timestamp);
-     CREATE INDEX media_album_time ON media (type, album, timestamp);",
+     CREATE INDEX media_album_time ON media (album, timestamp);",
 ];
 
 /// The version this build writes.

@@ -42,23 +42,34 @@ pub(crate) fn sql(q: &Query<'_>, from: Option<Cursor>, limit: u32) -> (String, V
     let key = if q.trashed { "trashed_at" } else { "timestamp" };
     let mut sql = format!("SELECT {ITEM_COLUMNS}, {key} FROM media WHERE ");
     let mut args: Vec<Value> = Vec::new();
-    // In the trash, the partial trashed_at index is the one to walk; `+`
-    // keeps SQLite from choosing a type index there instead.
-    let kind = if q.trashed { "+type" } else { "type" };
-    sql.push_str(kind);
+    // Exactly one index leads, the one whose order is the listing's: the
+    // partial trashed_at index in the trash, else the album's, else the
+    // kind's, else time alone. `+` keeps SQLite from leading with another.
+    let kind_leads = !q.trashed && q.album.is_none() && q.kind.is_some();
+    sql.push_str(if kind_leads { "type" } else { "+type" });
     if let Some(k) = q.kind {
         sql.push_str(" = ?");
         args.push(k.as_str().to_owned().into());
     } else {
         sql.push_str(" IN ('photo', 'video')");
     }
-    if let Some(album) = q.album {
-        sql.push_str(if q.trashed {
-            " AND +album = ?"
-        } else {
-            " AND album = ?"
-        });
-        args.push(album.to_owned().into());
+    let album = if q.trashed {
+        " AND +album"
+    } else {
+        " AND album"
+    };
+    match q.album {
+        // Items with no album read as "".
+        Some("") => {
+            sql.push_str(album);
+            sql.push_str(" IS NULL");
+        }
+        Some(a) => {
+            sql.push_str(album);
+            sql.push_str(" = ?");
+            args.push(a.to_owned().into());
+        }
+        None => {}
     }
     if q.favourites {
         sql.push_str(" AND favourite");
