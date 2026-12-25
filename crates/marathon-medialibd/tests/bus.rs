@@ -127,3 +127,52 @@ fn a_scan_finds_the_pictures() {
         assert!(path.starts_with("file://") && path.ends_with("Trip/a.png"));
     });
 }
+
+#[test]
+fn thumbnails_are_made_only_under_the_roots() {
+    let Some(mut bus) = PrivateBus::start() else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    let pictures = home.path().join("Pictures");
+    std::fs::create_dir_all(&pictures).unwrap();
+    image::RgbImage::new(64, 48)
+        .save(pictures.join("in.png"))
+        .unwrap();
+    image::RgbImage::new(64, 48)
+        .save(home.path().join("out.png"))
+        .unwrap();
+    // A link inside Pictures to a file outside is still outside.
+    std::os::unix::fs::symlink(home.path().join("out.png"), pictures.join("link.png")).unwrap();
+    async_io::block_on(async {
+        let _shell = bus.shell(&[]).await.unwrap();
+        bus.run(env!("CARGO_BIN_EXE_marathon-medialibd"), home.path(), BUS)
+            .await
+            .unwrap();
+        let app = bus.connect().await.unwrap();
+        let thumb = |p: std::path::PathBuf| {
+            let app = app.clone();
+            async move {
+                call::<String>(
+                    &app,
+                    "GenerateThumbnail",
+                    &(format!("file://{}", p.display()),),
+                )
+                .await
+            }
+        };
+        assert_ne!(thumb(pictures.join("in.png")).await.unwrap(), "");
+        for outside in [
+            home.path().join("out.png"),
+            pictures.join("link.png"),
+            pictures.join("../out.png"),
+        ] {
+            let err = thumb(outside.clone()).await.unwrap_err();
+            assert!(
+                err.to_string().contains("AccessDenied"),
+                "{}: {err}",
+                outside.display()
+            );
+        }
+    });
+}

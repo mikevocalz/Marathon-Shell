@@ -259,10 +259,27 @@ impl MediaLibrary {
         file_path: String,
     ) -> fdo::Result<String> {
         self.admit(&h).await?;
-        let path = file_path
-            .strip_prefix("file://")
-            .unwrap_or(&file_path)
-            .to_owned();
+        let path = file_path.strip_prefix("file://").unwrap_or(&file_path);
+        // Only files under the library's folders, after symlinks: an
+        // admitted caller must not make the daemon decode any file it can
+        // read.
+        let inside = blocking::unblock({
+            let path = PathBuf::from(path);
+            move || {
+                path.canonicalize().ok().filter(|real| {
+                    roots()
+                        .iter()
+                        .filter_map(|r| r.canonicalize().ok())
+                        .any(|root| real.starts_with(root))
+                })
+            }
+        })
+        .await;
+        let Some(path) = inside.and_then(|p| p.to_str().map(str::to_owned)) else {
+            return Err(fdo::Error::AccessDenied(format!(
+                "{file_path} is not in the photo library"
+            )));
+        };
         Ok(self
             .0
             .library
