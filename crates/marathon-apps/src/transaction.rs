@@ -570,7 +570,29 @@ mod tests {
     const ID: &str = "com.example.notes";
 
     fn lock(root: &Path, boot: &str) -> LockedApp {
-        LockedApp::at(root.to_path_buf(), ID, boot.to_owned()).unwrap()
+        lock_id(root, ID, boot).unwrap()
+    }
+
+    /// `LockedApp::at`, retried while the lock is busy for up to 5 s.
+    ///
+    /// Other tests in this binary fork worker processes. Until a child
+    /// execs, it holds a copy of every open descriptor, `O_CLOEXEC` or not,
+    /// and with it the `flock` of a lock file this test just closed, so a
+    /// fresh lock can see `EWOULDBLOCK` for that moment. Production code
+    /// never waits (the UI thread calls it); only these tests do.
+    fn lock_id(root: &Path, id: &str, boot: &str) -> io::Result<LockedApp> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            match LockedApp::at(root.to_path_buf(), id, boot.to_owned()) {
+                Err(e)
+                    if e.kind() == io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                result => return result,
+            }
+        }
     }
 
     fn generation(locked: &LockedApp, version: &str) -> PathBuf {
@@ -746,7 +768,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let locked = lock(tmp.path(), A);
         assert!(worker(tmp.path(), "busy").success());
-        assert!(LockedApp::at(tmp.path().to_path_buf(), "another.app", A.to_owned()).is_ok());
+        assert!(lock_id(tmp.path(), "another.app", A).is_ok());
         drop(locked);
         assert!(worker(tmp.path(), "lock").success());
     }
