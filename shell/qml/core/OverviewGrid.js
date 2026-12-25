@@ -2,7 +2,9 @@
 
 // Keep the BB10-style two-column overview on phones. More columns appear
 // only when each cover has room for its live content and action banner.
-function columns(availableWidth, scaleFactor) {
+function columns(availableWidth, scaleFactor, largeScreen) {
+    if (!largeScreen)
+        return 2;
     const scale = Math.max(0.75, scaleFactor || 1);
     const preferredCoverWidth = 296 * scale;
     return Math.max(2, Math.min(4, Math.floor(Math.max(0, availableWidth) / preferredCoverWidth)));
