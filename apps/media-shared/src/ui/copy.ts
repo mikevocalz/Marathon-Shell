@@ -100,7 +100,15 @@ export const copy = {
   },
 
   editor: {
+    title: 'Edit',
     cancel: 'Cancel',
+    saving: 'Saving',
+    rendering: 'Showing your edit',
+    previewLabel: 'Edited photo preview',
+    shapeOriginal: 'Original',
+    shapeSquare: 'Square',
+    shapeWide: '4:3',
+    shapeTall: '3:4',
     saveCopy: 'Save copy',
     crop: 'Crop',
     adjust: 'Adjust',
