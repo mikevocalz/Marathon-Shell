@@ -19,8 +19,13 @@ no QNX emulator or VM.
 | Host | macOS (arm64). SDP host tools ran in a Linux x86_64 container from image `qnx805-img`, SDP mounted read-only at `/work/qnx800`, qcc licence in `/root/.qnx/license` |
 
 The crate versions are those of `crates/Cargo.lock`: rusqlite 0.41.1,
-image 0.25.10, walkdir 2.5.0, thiserror 2.0.21. `tools/qnx-probe/Cargo.lock`
-is that lockfile pruned to the probe's 53 packages.
+image 0.25.10, walkdir 2.5.0, thiserror 2.0.21, serde_json 1.0.154,
+sha2 0.11.1, and photo-engine 0.1.0 and ignition-core 0.1.0 from
+nitro-forge at `e353eff77905209a712443119c1d5ac2f161672f`.
+`tools/qnx-probe/Cargo.lock` is that lockfile pruned to the probe's 70
+packages: `crates/Cargo.lock` copied over it, then `cargo metadata` in
+`tools/qnx-probe`, which keeps the locked versions and drops what the probe
+does not use.
 
 ## What is built
 
@@ -48,9 +53,12 @@ non-empty thumbnail file each, drops the library and reopens the database. It
 then pages through `query(&Query::default(), from, 1)`: one row per page,
 following each page's `next` cursor, expecting 2 pages, a cursor after the
 first and none after the second, and two different rows. It checks that
-`reconcile` finds nothing to redo, removes the folder and prints
+`reconcile` finds nothing to redo, then renders the first row through the
+editor: `render_preview(id, &Edit::default(), 64)`, which decodes the photo,
+scales it to 64x48 and runs photo-engine's `processPreview` on it. It checks
+the preview is 64x48 and not all zero, removes the folder and prints
 `MCG_QNX_PROBE_OK sqlite=<version> added=2 rows_after_reopen=2 pages=2
-album=Probe`. Any failure prints `MCG_QNX_PROBE_FAIL <step>: <error>` and
+album=Probe preview=64x48`. Any failure prints `MCG_QNX_PROBE_FAIL <step>: <error>` and
 exits 1.
 
 ## Commands
@@ -107,35 +115,42 @@ needs bsdtar as `tar`, which macOS has.
 
 ## Results
 
+photo-engine and ignition-core compile for `aarch64-unknown-qnx` as they are
+at `e353eff`, with no cfg, patch or feature change in media-core: both are
+pure Rust (serde, serde_json, thiserror; no build script, no C code), and nothing in
+them is gated on `target_os`.
+
 media-core, `libmarathon_media_core.rlib` (workspace `release-unwind`
-profile, compiled, not linked): 1,922,882 bytes, SHA-256
-`332137bb4f21f7d510949af179e623dc7c53d86d98d97bd1b8108dc5ff1b20ad`. Both
+profile, compiled, not linked): 2,777,844 bytes, SHA-256
+`a279f7570ea52c537a8a0bf2dcdf923feb3fd8b75af457d69b1c9195c561e1a0`. Both
 script runs, `sdp` and `bundled`, produced this hash.
 
 Probe, `mcg-qnx-probe`:
 
 | Variant | NEEDED | Unstripped | Stripped |
 | --- | --- | --- | --- |
-| SDP SQLite | libsqlite3.so.1, libgcc_s.so.1, libc.so.6, libm.so.3 | 1,912,120 B | 1,430,008 B |
-| bundled SQLite | libgcc_s.so.1, libc.so.6, libm.so.3 | 3,878,184 B | 3,244,024 B |
+| SDP SQLite | libsqlite3.so.1, libgcc_s.so.1, libc.so.6, libm.so.3 | 2,364,648 B | 1,778,168 B |
+| bundled SQLite | libgcc_s.so.1, libc.so.6, libm.so.3 | 4,335,232 B | 3,596,280 B |
 
 SHA-256:
 
 | File | SHA-256 |
 | --- | --- |
-| probe, SDP SQLite | `05bddb1a3b4f131a8736ff0dfa2dcab11fe90bb4d3add52c0a16770c259c6299` |
-| probe, SDP SQLite, stripped | `0bc81658618b976b2e2a652d3996e0b6bbfb8d7676089a695e2e5e8eaee0a0ce` |
-| probe, bundled SQLite | `42109cf18bc24041989a0255187a9000c1b0136979324c4b0917e91009631116` |
-| probe, bundled SQLite, stripped | `cb64cda665c8e475a3a050f6b9e5c511351a52d0ab0a876fd795961f88976413` |
+| probe, SDP SQLite | `bdc6834e462cf2ccdbe18f53df19b28f54f10e27c39d4863889078d58833cc4b` |
+| probe, SDP SQLite, stripped | `d4b170900b7bd5a7dbc5ee0392387e88dbd3489b3a10d3e4d93764f7c0e074bb` |
+| probe, bundled SQLite | `4d69badf40a20201bfb5de6d09374b3516fe07c76728782122164b602bb88100` |
+| probe, bundled SQLite, stripped | `20862b255b29038ab10dc096fc8430b7a77d2b0f2b3fdb2e742642ae8486a000` |
 
 Both probes: `ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV),
 dynamically linked, interpreter /usr/lib/ldqnx-64.so.2`; `BIND_NOW`,
 `FLAGS_1: NOW PIE`, `GNU_RELRO`, non-executable `GNU_STACK`. `.comment` holds
-the GCC and rustc strings above. Stripped with `ntoaarch64-strip -o`.
+the GCC and rustc strings above. Stripped with `ntoaarch64-strip -o`. The
+unstripped probes each hold 162 symbols naming `photo_engine`, so the editor
+path is linked in, not dropped as dead code.
 
-`scripts/ci/check-media-core-deps.sh` passes (47 crates for the QNX target,
+`scripts/ci/check-media-core-deps.sh` passes (69 crates for the QNX target,
 none of zbus, async-io, polling, rustix, socket2, inotify). The probe's QNX
-tree has 50 crates and none of them either.
+tree has 72 crates (75 with `bundled`) and none of them either.
 
 ## What ran and what did not
 
@@ -146,7 +161,7 @@ tree has 50 crates and none of them either.
 | probe linked by qcc, bundled SQLite | linked |
 | `file`, `readelf -d`, `readelf -l`, `readelf -p .comment`, `strip` | ran, output above |
 | `qx` with `-o /tmp/...` (outside `QX_ROOTS`) | refused, `qx: refusing output outside QX_ROOTS`, exit 1, nothing written |
-| Probe on macOS (host debug build, `cargo run`, system SQLite) | `MCG_QNX_PROBE_OK sqlite=3.54.0 added=2 rows_after_reopen=2 pages=2 album=Probe`, exit 0 |
+| Probe on macOS (host debug build, `cargo run --locked`, system SQLite) | `MCG_QNX_PROBE_OK sqlite=3.54.0 added=2 rows_after_reopen=2 pages=2 album=Probe preview=64x48`, exit 0 |
 | Probe on QNX | not run. The QNX binaries cannot run anywhere in this setup: the container has no `qemu-system-aarch64`, `qemu-aarch64` or `qvm`, and no binfmt handler for QNX binaries. No device was used |
 
 Running the probe needs a QNX 8 aarch64 target with `libsqlite3.so.1` (the
