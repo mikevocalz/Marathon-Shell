@@ -1,9 +1,11 @@
 //! Marathon's photo and video library: `org.marathonos.MediaLibrary` on the
 //! session bus, serving `MediaLibrary1` where the shell served it. Scans
-//! and thumbnails run off the bus's thread; Pictures is watched for new
-//! files. The shell admits each caller (`Permissions1.Admit`).
+//! and thumbnails run off the bus's thread; Pictures and DCIM, with
+//! their folders, are watched for new files. The shell admits each caller
+//! (`Permissions1.Admit`).
 
 mod library;
+mod watch;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -274,39 +276,50 @@ impl MediaLibrary {
     async fn scan_progress_changed(e: &SignalEmitter<'_>, progress: i32) -> zbus::Result<()>;
 }
 
-/// Scans two seconds after Pictures last changed.
-async fn watch(core: Core) {
-    let Some(pictures) = pictures() else { return };
-    std::fs::create_dir_all(&pictures).ok();
-    let (tx, rx) = async_channel::bounded::<()>(1);
-    let follow = move || -> std::io::Result<()> {
-        use inotify::{Inotify, WatchMask};
-        let mut inotify = Inotify::init()?;
-        let mask = WatchMask::CREATE
-            | WatchMask::DELETE
-            | WatchMask::MOVED_FROM
-            | WatchMask::MOVED_TO
-            | WatchMask::CLOSE_WRITE;
-        inotify.watches().add(&pictures, mask)?;
-        let mut buffer = [0; 4096];
-        loop {
-            inotify.read_events_blocking(&mut buffer)?;
-            tx.try_send(()).ok();
+/// Starts watching Pictures and DCIM, with their folders, and the home
+/// folder for a DCIM made later; what changes arrives on the receiver.
+fn start_watching() -> Option<async_channel::Receiver<()>> {
+    // DCIM is watched for even before it exists: a phone or camera app
+    // may make it at any time.
+    let mut roots = roots();
+    roots.extend(
+        dirs::home_dir()
+            .map(|h| h.join("DCIM"))
+            .filter(|d| !roots.contains(d)),
+    );
+    let watcher = match watch::watch(roots, dirs::home_dir().as_deref()) {
+        Ok(watcher) => watcher,
+        Err(e) => {
+            log::warn(
+                "MediaLibrary",
+                format_args!("cannot watch Pictures and DCIM: {e}"),
+            );
+            return None;
         }
     };
-    let watcher = std::thread::Builder::new()
+    let (tx, rx) = async_channel::bounded::<()>(1);
+    let thread = std::thread::Builder::new()
         .name("pictures-watch".into())
         .spawn(move || {
-            if let Err(e) = follow() {
+            if let Err(e) = watcher.run(&tx) {
                 log::warn(
                     "MediaLibrary",
-                    format_args!("stopped watching Pictures: {e}"),
+                    format_args!("stopped watching Pictures and DCIM: {e}"),
                 );
             }
         });
-    if let Err(e) = watcher {
-        return log::warn("MediaLibrary", format_args!("cannot watch Pictures: {e}"));
+    if let Err(e) = thread {
+        log::warn(
+            "MediaLibrary",
+            format_args!("cannot watch Pictures and DCIM: {e}"),
+        );
+        return None;
     }
+    Some(rx)
+}
+
+/// Scans two seconds after anything watched last changed.
+async fn watch(core: Core, rx: async_channel::Receiver<()>) {
     while rx.recv().await.is_ok() {
         loop {
             let quiet = future::or(async { rx.recv().await.is_err() }, async {
@@ -342,8 +355,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     bus.object_server()
         .at(PATH, MediaLibrary(core.clone()))
         .await?;
+    // Watch before taking the name, so a caller never adds a photo that
+    // goes unseen.
+    let changes = start_watching();
     bus.request_name(BUS_NAME).await?;
-    watch(core).await;
+    if let Some(rx) = changes {
+        watch(core, rx).await;
+    }
     future::pending().await
 }
 

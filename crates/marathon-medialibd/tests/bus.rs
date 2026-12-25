@@ -25,6 +25,69 @@ async fn call<R: serde::de::DeserializeOwned + zbus::Type>(
         .deserialize()
 }
 
+/// Waits up to ten seconds for the next message on `stream`.
+async fn next(stream: &mut MessageStream) -> bool {
+    futures_lite::future::or(async { stream.next().await.is_some() }, async {
+        async_io::Timer::after(Duration::from_secs(10)).await;
+        false
+    })
+    .await
+}
+
+/// New photos in an album folder of Pictures and in a DCIM folder made
+/// while the daemon runs are found without anyone asking for a scan.
+#[test]
+fn new_photos_in_album_folders_and_dcim_are_found() {
+    let Some(mut bus) = PrivateBus::start() else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    let trip = home.path().join("Pictures/Trip");
+    std::fs::create_dir_all(&trip).unwrap();
+    async_io::block_on(async {
+        let _shell = bus.shell(&[]).await.unwrap();
+        bus.run(env!("CARGO_BIN_EXE_marathon-medialibd"), home.path(), BUS)
+            .await
+            .unwrap();
+        let app = bus.connect().await.unwrap();
+        let rule = MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(INTERFACE)
+            .member("ScanComplete")
+            .build();
+        let mut done = MessageStream::for_match_rule(rule.unwrap(), &app, None)
+            .await
+            .unwrap();
+        // The daemon is up once it answers; its watches are set before it
+        // takes its bus name.
+        assert_eq!(call::<i32>(&app, "PhotoCount", &()).await.unwrap(), 0);
+
+        image::RgbImage::new(64, 48)
+            .save(trip.join("a.png"))
+            .unwrap();
+        assert!(
+            next(&mut done).await,
+            "no scan after a photo in Pictures/Trip"
+        );
+        assert_eq!(call::<i32>(&app, "PhotoCount", &()).await.unwrap(), 1);
+
+        let camera = home.path().join("DCIM/Camera");
+        std::fs::create_dir_all(&camera).unwrap();
+        image::RgbImage::new(64, 48)
+            .save(camera.join("b.png"))
+            .unwrap();
+        loop {
+            assert!(
+                next(&mut done).await,
+                "no scan after a photo in DCIM/Camera"
+            );
+            if call::<i32>(&app, "PhotoCount", &()).await.unwrap() == 2 {
+                break;
+            }
+        }
+    });
+}
+
 #[test]
 fn a_scan_finds_the_pictures() {
     let Some(mut bus) = PrivateBus::start() else {
