@@ -4,6 +4,7 @@
 //! Linux; apps on QNX link it directly. No D-Bus, inotify or subprocess
 //! here: video thumbnails come from a [`VideoThumbnailer`] the host sets.
 
+mod edit;
 mod page;
 mod scan;
 mod schema;
@@ -19,6 +20,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+pub use edit::{
+    apply_geometry, Crop, CropRect, Develop, Edit, EditError, Filter, Geometry, Look, Recipe,
+    Rotation, EXPOSURE_EV, FILTER_WARMTH, MAX_TILE_PIXELS, MAX_TILE_SIDE, NEUTRAL_KELVIN,
+    TILE_SIDE, VIVID_SATURATION,
+};
 pub use page::{Cursor, Page, Query};
 pub use scan::{album, walk, Found, Kind};
 pub use store::{DirectoryStore, MemoryStore, Space, Store, STORAGE_FULL};
@@ -47,6 +53,27 @@ pub enum LibraryError {
     /// kept was deleted. Its message starts with [`STORAGE_FULL`].
     #[error("r1/storage-full: {needed} bytes needed, {free} free with the trash empty")]
     StorageFull { needed: u64, free: u64 },
+    /// No item has this id.
+    #[error("no media item {0}")]
+    NotFound(i64),
+    /// The item is a video; only photos can be edited.
+    #[error("media item {0} is not a photo")]
+    NotAPhoto(i64),
+    /// A photo could not be read.
+    #[error("cannot read {path}: {source}")]
+    Read { path: String, source: io::Error },
+    /// A new file could not be made.
+    #[error("cannot write {path}: {source}")]
+    Write { path: String, source: io::Error },
+    /// A photo could not be decoded, or an edit could not be encoded.
+    #[error("cannot process image {path}: {source}")]
+    Image {
+        path: String,
+        source: image::ImageError,
+    },
+    /// An edit could not be applied.
+    #[error(transparent)]
+    Edit(#[from] EditError),
 }
 
 /// The `thumbnail_path` of a file no thumbnail can be made for here: a
