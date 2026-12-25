@@ -51,6 +51,17 @@ impl From<rusqlite::Error> for LibraryError {
 }
 
 const PHOTOS: &[&str] = &["jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif"];
+
+/// The `thumbnail_path` of a photo this build cannot decode, such as HEIC
+/// and HEIF (`image` has no decoder for them). It is not an empty path, so
+/// `reconcile()` does not hand the file back on every scan; clients see
+/// an empty thumbnail path, as before.
+const NO_THUMBNAIL: &str = "-";
+
+/// Whether `image`, as built here, can decode `path`'s format.
+fn decodable(path: &Path) -> bool {
+    image::ImageFormat::from_path(path).is_ok_and(|f| f.reading_enabled())
+}
 const VIDEOS: &[&str] = &["mp4", "mov", "avi", "mkv", "webm", "m4v", "3gp"];
 
 fn kind(path: &Path) -> Option<&'static str> {
@@ -250,7 +261,9 @@ impl Library {
     /// Adds or completes a file's row; whether it is new.
     pub fn add(&self, f: &Found) -> rusqlite::Result<bool> {
         let (mut width, mut height) = (0, 0);
-        let thumb = if f.kind == "photo" {
+        let thumb = if f.kind == "photo" && !decodable(Path::new(&f.path)) {
+            NO_THUMBNAIL.to_owned()
+        } else if f.kind == "photo" {
             (width, height) = image::image_dimensions(&f.path).unwrap_or_default();
             thumbnail(&f.path, &self.thumbnails, self.size).unwrap_or_default()
         } else {
@@ -305,10 +318,10 @@ impl Library {
     /// Photos (of `album`, or all with their album) or videos, newest first.
     pub fn items(&self, kind: &str, album: Option<&str>) -> rusqlite::Result<Vec<Row>> {
         let mut query = self.db.prepare(
-            "SELECT id, path, IFNULL(thumbnail_path, ''), width, height, timestamp, IFNULL(album, '') FROM media
+            "SELECT id, path, IIF(thumbnail_path = ?3, '', IFNULL(thumbnail_path, '')), width, height, timestamp, IFNULL(album, '') FROM media
              WHERE type = ?1 AND (?2 IS NULL OR album = ?2) ORDER BY timestamp DESC",
         )?;
-        let rows = query.query_map(params![kind, album], |r| {
+        let rows = query.query_map(params![kind, album, NO_THUMBNAIL], |r| {
             let mut row = Row::from([
                 ("id", Value::from(r.get::<_, i32>(0)?)),
                 ("path", Value::from(url(&r.get::<_, String>(1)?))),
@@ -343,7 +356,7 @@ impl Library {
             return Ok(false);
         };
         remove(path)?;
-        if let Some(thumb) = thumb.filter(|t| !t.is_empty()) {
+        if let Some(thumb) = thumb.filter(|t| !t.is_empty() && t != NO_THUMBNAIL) {
             remove(thumb)?;
         }
         Ok(self.db.execute("DELETE FROM media WHERE id = ?", [id])? > 0)
@@ -410,6 +423,41 @@ mod tests {
         fs::remove_file(pictures.join("a.jpg")).unwrap();
         lib.reconcile(walk(&[pictures])).unwrap();
         assert_eq!(lib.count("photo"), 1);
+    }
+
+    /// A HEIC photo, which this build cannot decode, is indexed once with
+    /// no thumbnail; later scans leave it alone instead of decoding it again.
+    #[test]
+    fn an_undecodable_photo_is_indexed_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let pictures = dir.path().join("Pictures");
+        fs::create_dir_all(&pictures).unwrap();
+        // The first bytes of an ISO-BMFF HEIC file: enough to be one.
+        fs::write(
+            pictures.join("IMG_0001.HEIC"),
+            b"\0\0\0\x18ftypheic\0\0\0\0mif1heic",
+        )
+        .unwrap();
+        let lib =
+            Library::open(&dir.path().join("media.db"), dir.path().join("thumbs"), 64).unwrap();
+        let new = lib
+            .reconcile(walk(std::slice::from_ref(&pictures)))
+            .unwrap();
+        assert_eq!(new.len(), 1);
+        assert!(lib.add(&new[0]).unwrap());
+        assert!(
+            lib.reconcile(walk(std::slice::from_ref(&pictures)))
+                .unwrap()
+                .is_empty(),
+            "a HEIC file came back for another decode"
+        );
+        let photos = lib.items("photo", None).unwrap();
+        assert_eq!(photos.len(), 1);
+        assert_eq!(photos[0]["thumbnailPath"], Value::from(""));
+        assert_eq!(photos[0]["width"], Value::from(0));
+        let id = i32::try_from(photos[0]["id"].try_clone().unwrap()).unwrap();
+        assert!(lib.delete(id).unwrap());
+        assert_eq!(lib.count("photo"), 0);
     }
 
     /// A photo whose file cannot be removed keeps its row, so the library
