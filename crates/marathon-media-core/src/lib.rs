@@ -4,6 +4,7 @@
 //! Linux; apps on QNX link it directly. No D-Bus, inotify or subprocess
 //! here: video thumbnails come from a [`VideoThumbnailer`] the host sets.
 
+mod edit;
 mod page;
 mod scan;
 mod schema;
@@ -18,6 +19,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+pub use edit::{
+    apply_geometry, Crop, Develop, Edit, EditError, Geometry, Rotation, MAX_TILE_PIXELS,
+    MAX_TILE_SIDE, TILE_SIDE,
+};
 pub use page::{Cursor, Page, Query};
 pub use scan::{album, walk, Found, Kind};
 pub use thumbs::{decodable, oriented_dimensions, thumb_path, thumbnail};
@@ -41,6 +46,27 @@ pub enum LibraryError {
     /// The database was written by a newer build.
     #[error("media database is schema version {found}; this build reads up to {supported}")]
     Schema { found: u32, supported: u32 },
+    /// No item has this id.
+    #[error("no media item {0}")]
+    NotFound(i64),
+    /// The item is a video; only photos can be edited.
+    #[error("media item {0} is not a photo")]
+    NotAPhoto(i64),
+    /// A photo could not be read.
+    #[error("cannot read {path}: {source}")]
+    Read { path: String, source: io::Error },
+    /// A new file could not be made.
+    #[error("cannot write {path}: {source}")]
+    Write { path: String, source: io::Error },
+    /// A photo could not be decoded, or an edit could not be encoded.
+    #[error("cannot process image {path}: {source}")]
+    Image {
+        path: String,
+        source: image::ImageError,
+    },
+    /// An edit could not be applied.
+    #[error(transparent)]
+    Edit(#[from] EditError),
 }
 
 /// The `thumbnail_path` of a file no thumbnail can be made for here: a
