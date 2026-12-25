@@ -6,8 +6,10 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-pub use marathon_media_core::{thumb_path, thumbnail, walk, Kind, Library, LibraryError};
-use marathon_media_core::{Album, Item};
+use marathon_media_core::Album;
+pub use marathon_media_core::{
+    thumb_path, thumbnail, walk, Item, Kind, Library, LibraryError, Purged, TRASH_DAYS,
+};
 use zbus::Variant as Value;
 
 pub type Row = std::collections::HashMap<&'static str, Value<'static>>;
@@ -65,6 +67,20 @@ pub fn item_row(item: &Item, with_album: bool) -> Result<Row, LibraryError> {
         if with_album {
             row.insert("album", Value::from(item.album.clone()));
         }
+    }
+    Ok(row)
+}
+
+/// An item as `MediaLibrary2` reports it: `MediaLibrary1`'s keys with the
+/// album always, plus `type` ("photo" or "video"), `favourite`, and for
+/// items in the trash `trashedAt` (milliseconds since the epoch).
+pub fn item_row2(item: &Item) -> Result<Row, LibraryError> {
+    let mut row = item_row(item, true)?;
+    row.insert("album", Value::from(item.album.clone()));
+    row.insert("type", Value::from(item.kind.as_str()));
+    row.insert("favourite", Value::from(item.favourite));
+    if let Some(at) = item.trashed_at {
+        row.insert("trashedAt", Value::from(at));
     }
     Ok(row)
 }

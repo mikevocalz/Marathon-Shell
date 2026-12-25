@@ -24,6 +24,10 @@ const MIGRATIONS: &[&str] = &[
     // 2: whether width and height are as shown (EXIF orientation applied).
     // Rows from before are measured again by the next scan.
     "ALTER TABLE media ADD COLUMN measured INTEGER NOT NULL DEFAULT 0;",
+    // 3: favourites, and the trash as a flag with the time it was set.
+    "ALTER TABLE media ADD COLUMN favourite INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE media ADD COLUMN trashed_at INTEGER;
+     CREATE INDEX media_trashed ON media (trashed_at) WHERE trashed_at IS NOT NULL;",
 ];
 
 /// The version this build writes.

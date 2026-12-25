@@ -7,6 +7,7 @@
 mod scan;
 mod schema;
 mod thumbs;
+mod trash;
 
 use std::collections::HashSet;
 use std::fs;
@@ -18,6 +19,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 pub use scan::{album, walk, Found, Kind};
 pub use thumbs::{decodable, oriented_dimensions, thumb_path, thumbnail};
+pub use trash::{Purged, CLOCK_FLOOR_MS, TRASH_DAYS};
 
 /// Why a library call failed.
 #[derive(Debug, thiserror::Error)]
@@ -104,6 +106,33 @@ pub struct Item {
     /// Milliseconds since the epoch.
     pub timestamp: i64,
     pub album: String,
+    pub favourite: bool,
+    /// When it went to the trash, milliseconds since the epoch.
+    pub trashed_at: Option<i64>,
+}
+
+/// The columns `Item::from_row` reads, in its order.
+pub(crate) const ITEM_COLUMNS: &str = "id, type, path,
+     IIF(thumbnail_path = '-', '', IFNULL(thumbnail_path, '')), width, height, timestamp,
+     IFNULL(album, ''), favourite, trashed_at";
+
+impl Item {
+    /// An item from a row selected with `ITEM_COLUMNS`, from a query that
+    /// keeps to the types this build knows.
+    pub(crate) fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: r.get(0)?,
+            kind: Kind::parse(&r.get::<_, String>(1)?).unwrap_or(Kind::Photo),
+            path: r.get(2)?,
+            thumbnail_path: r.get(3)?,
+            width: r.get(4)?,
+            height: r.get(5)?,
+            timestamp: r.get(6)?,
+            album: r.get(7)?,
+            favourite: r.get(8)?,
+            trashed_at: r.get(9)?,
+        })
+    }
 }
 
 /// The index: one SQLite database and its thumbnail folder. Calls block;
@@ -294,8 +323,8 @@ impl Library {
     /// The albums of photos, the one with the newest photo first.
     pub fn albums(&self) -> Result<Vec<Album>, LibraryError> {
         let mut query = self.db.prepare(
-            "SELECT album, COUNT(*), MIN(path), MAX(timestamp) AS last FROM media WHERE type = 'photo'
-             GROUP BY album ORDER BY last DESC",
+            "SELECT album, COUNT(*), MIN(path), MAX(timestamp) AS last FROM media
+             WHERE type = 'photo' AND trashed_at IS NULL GROUP BY album ORDER BY last DESC",
         )?;
         let rows = query.query_map([], |r| {
             Ok(Album {
@@ -308,33 +337,24 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// How many files of `kind` the library has.
+    /// How many files of `kind` the library has, not counting the trash.
     pub fn count(&self, kind: Kind) -> Result<i64, LibraryError> {
         Ok(self.db.query_row(
-            "SELECT COUNT(*) FROM media WHERE type = ?",
+            "SELECT COUNT(*) FROM media WHERE type = ? AND trashed_at IS NULL",
             [kind.as_str()],
             |r| r.get(0),
         )?)
     }
 
-    /// Files of `kind` (of `album`, or all), newest first.
+    /// Files of `kind` (of `album`, or all), newest first, not counting
+    /// the trash.
     pub fn items(&self, kind: Kind, album: Option<&str>) -> Result<Vec<Item>, LibraryError> {
-        let mut query = self.db.prepare(
-            "SELECT id, path, IIF(thumbnail_path = ?3, '', IFNULL(thumbnail_path, '')), width, height, timestamp, IFNULL(album, '') FROM media
-             WHERE type = ?1 AND (?2 IS NULL OR album = ?2) ORDER BY timestamp DESC",
-        )?;
-        let rows = query.query_map(params![kind.as_str(), album, NO_THUMBNAIL], |r| {
-            Ok(Item {
-                id: r.get(0)?,
-                kind,
-                path: r.get(1)?,
-                thumbnail_path: r.get(2)?,
-                width: r.get(3)?,
-                height: r.get(4)?,
-                timestamp: r.get(5)?,
-                album: r.get(6)?,
-            })
-        })?;
+        let mut query = self.db.prepare(&format!(
+            "SELECT {ITEM_COLUMNS} FROM media
+             WHERE type = ?1 AND (?2 IS NULL OR album = ?2) AND trashed_at IS NULL
+             ORDER BY timestamp DESC"
+        ))?;
+        let rows = query.query_map(params![kind.as_str(), album], Item::from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
