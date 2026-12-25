@@ -2,6 +2,7 @@ pragma Singleton
 import QtQml.Models
 
 ListModel {
+    property var sent: []
     property var read: []
     property var clicked: []
     property var notifications: []
@@ -11,6 +12,15 @@ ListModel {
     property var replies: []
     property var sourceNames: ({})
     signal notificationDismissed(int id)
+    function sendNotification(appId, title, body, options) {
+        sent = sent.concat([
+            {
+                appId: appId,
+                title: title,
+                options: options
+            }
+        ]);
+    }
     function addNotification(appId, title, body, icon) {
         append({
             id: count + 1,

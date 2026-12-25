@@ -20,6 +20,7 @@ TestCase {
         id: switcherComponent
 
         MarathonTaskSwitcher {
+            largeScreen: true
             width: 720
             height: tc.height
         }
@@ -101,6 +102,16 @@ TestCase {
         Tasks.clear();
         tryVerify(() => Math.abs(grid.contentY - grid.originY) < 0.5);
         tryCompare(grid, "pageAnchorIndex", 0);
+    }
+
+    function test_phoneRemainsTwoColumnsUntilUnfolded() {
+        switcher.largeScreen = false;
+        switcher.width = 1500;
+        tryCompare(grid, "columns", 2);
+        switcher.largeScreen = true;
+        tryCompare(grid, "columns", 4);
+        switcher.largeScreen = false;
+        tryCompare(grid, "columns", 2);
     }
 
     function test_navigationReplacesReflowAnchor() {
