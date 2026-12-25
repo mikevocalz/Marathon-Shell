@@ -645,3 +645,242 @@ fn delete_trashed_leaves_the_library_alone() {
     assert_eq!(lib.count(Kind::Photo).unwrap(), 2);
     assert_eq!(lib.trashed().unwrap().len(), 0);
 }
+
+/// A library of `n` rows written straight to the index: photos in four
+/// albums with some timestamps shared, every seventh a video, every fifth
+/// a favourite, every eleventh trashed.
+fn big(n: i64) -> Library {
+    let lib = Library::open(Path::new(":memory:"), PathBuf::from("/nonexistent"), 64).unwrap();
+    let tx = lib.db.unchecked_transaction().unwrap();
+    {
+        let mut add = tx
+            .prepare(
+                "INSERT INTO media (path, type, album, timestamp, favourite, trashed_at, measured)
+                 VALUES (?, ?, ?, ?, ?, ?, 1)",
+            )
+            .unwrap();
+        for i in 0..n {
+            add.execute(params![
+                format!("/p/{i}.jpg"),
+                if i % 7 == 0 { "video" } else { "photo" },
+                ["Trip", "Home", "Work", "Camera Roll"][usize::try_from(i % 4).unwrap()],
+                i / 3,
+                i % 5 == 0,
+                (i % 11 == 0).then_some(JUNE + i),
+            ])
+            .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    lib
+}
+
+/// Every page of `q`, `limit` at a time; with the slowest page's time.
+fn pages(lib: &Library, q: &Query<'_>, limit: u32) -> (Vec<Item>, Duration) {
+    let (mut all, mut from, mut slowest) = (Vec::new(), None, Duration::ZERO);
+    loop {
+        let start = std::time::Instant::now();
+        let page = lib.query(q, from, limit).unwrap();
+        slowest = slowest.max(start.elapsed());
+        assert!(page.items.len() <= limit as usize);
+        all.extend(page.items);
+        match page.next {
+            Some(next) => from = Some(next),
+            None => return (all, slowest),
+        }
+    }
+}
+
+/// Paging 10 000 rows 100 at a time returns each matching row once, in
+/// order, the same as one big page; ties on time are broken by id; the
+/// slowest page stays under 50 ms (debug build), because each page starts
+/// at its cursor instead of skipping rows.
+#[test]
+#[allow(clippy::print_stderr, reason = "the timings go in the test log")]
+fn ten_thousand_rows_page_in_order() {
+    let lib = big(10_000);
+    let queries = [
+        (
+            "photos",
+            Query {
+                kind: Some(Kind::Photo),
+                ..Query::default()
+            },
+        ),
+        ("everything", Query::default()),
+        (
+            "Trip",
+            Query {
+                kind: Some(Kind::Photo),
+                album: Some("Trip"),
+                ..Query::default()
+            },
+        ),
+        (
+            "favourites",
+            Query {
+                favourites: true,
+                ..Query::default()
+            },
+        ),
+        (
+            "trash",
+            Query {
+                trashed: true,
+                ..Query::default()
+            },
+        ),
+    ];
+    for (name, q) in &queries {
+        let whole = lib.query(q, None, 20_000).unwrap();
+        assert!(whole.next.is_none());
+        let (paged, slowest) = pages(&lib, q, 100);
+        eprintln!(
+            "{name}: {} rows, slowest page of 100 {slowest:?}",
+            paged.len()
+        );
+        let ids = |items: &[Item]| items.iter().map(|i| i.id).collect::<Vec<_>>();
+        assert_eq!(ids(&paged), ids(&whole.items), "{name}");
+        assert!(slowest < Duration::from_millis(50), "{name}: {slowest:?}");
+        let key = |i: &Item| {
+            if q.trashed {
+                i.trashed_at.unwrap()
+            } else {
+                i.timestamp
+            }
+        };
+        assert!(paged
+            .windows(2)
+            .all(|w| (key(&w[0]), w[0].id) > (key(&w[1]), w[1].id)));
+    }
+    let photos = lib.query(&queries[0].1, None, 20_000).unwrap().items;
+    assert_eq!(
+        photos.len(),
+        10_000 - 10_000 / 7 - 1 - (10_000 / 11 + 1 - 10_000 / 77 - 1)
+    );
+    assert!(photos
+        .iter()
+        .all(|p| p.kind == Kind::Photo && p.trashed_at.is_none()));
+}
+
+/// A page boundary is stable: rows added at the top after the first page
+/// do not shift the next one, and an empty result has no next page.
+#[test]
+fn a_cursor_survives_new_rows() {
+    let lib = big(300);
+    let q = Query {
+        kind: Some(Kind::Photo),
+        ..Query::default()
+    };
+    let first = lib.query(&q, None, 50).unwrap();
+    let expected = lib.query(&q, first.next, 50).unwrap();
+    lib.db
+        .execute(
+            "INSERT INTO media (path, type, album, timestamp) VALUES ('/p/new.jpg', 'photo', 'Trip', 9999)",
+            [],
+        )
+        .unwrap();
+    let second = lib.query(&q, first.next, 50).unwrap();
+    let ids = |p: &Page| p.items.iter().map(|i| i.id).collect::<Vec<_>>();
+    assert_eq!(ids(&second), ids(&expected));
+    let none = lib
+        .query(
+            &Query {
+                album: Some("Nowhere"),
+                ..Query::default()
+            },
+            None,
+            50,
+        )
+        .unwrap();
+    assert!(none.items.is_empty() && none.next.is_none());
+    // Rows with no album are listed as "" and found by it.
+    lib.db
+        .execute(
+            "INSERT INTO media (path, type, timestamp) VALUES ('/p/loose.jpg', 'photo', 1)",
+            [],
+        )
+        .unwrap();
+    let loose = lib
+        .query(
+            &Query {
+                album: Some(""),
+                ..Query::default()
+            },
+            None,
+            50,
+        )
+        .unwrap();
+    assert_eq!(loose.items.len(), 1);
+    assert_eq!(loose.items[0].album, "");
+}
+
+/// The paged queries walk an index in order instead of sorting, for each
+/// kind of listing, first page and later ones.
+#[test]
+#[allow(clippy::print_stderr, reason = "the plans go in the test log")]
+fn listings_use_an_index_in_order() {
+    let lib = big(10);
+    let photos = Query {
+        kind: Some(Kind::Photo),
+        ..Query::default()
+    };
+    let all = Query::default();
+    let album = |a| Query {
+        album: Some(a),
+        ..all
+    };
+    let queries = [
+        all,
+        photos,
+        Query {
+            kind: Some(Kind::Video),
+            ..all
+        },
+        album("Trip"),
+        Query {
+            kind: Some(Kind::Photo),
+            ..album("Trip")
+        },
+        album(""),
+        Query {
+            favourites: true,
+            ..all
+        },
+        Query {
+            favourites: true,
+            ..photos
+        },
+        Query {
+            trashed: true,
+            ..all
+        },
+        Query {
+            trashed: true,
+            ..photos
+        },
+        Query {
+            trashed: true,
+            ..album("Trip")
+        },
+    ];
+    for q in &queries {
+        for from in [None, Some(Cursor { key: 5, id: 5 })] {
+            let (sql, args) = page::sql(q, from, 10);
+            let plan: Vec<String> = lib
+                .db
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap()
+                .query_map(rusqlite::params_from_iter(args), |r| r.get(3))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            let plan = plan.join(" / ");
+            eprintln!("{q:?} from {from:?}: {plan}");
+            assert!(
+                !plan.contains("TEMP B-TREE") && plan.contains("USING INDEX"),
+                "{plan}"
+            );
+        }
+    }
+}

@@ -8,7 +8,8 @@ use std::process::{Command, Stdio};
 
 use marathon_media_core::Album;
 pub use marathon_media_core::{
-    thumb_path, thumbnail, walk, Item, Kind, Library, LibraryError, Purged, TRASH_DAYS,
+    thumb_path, thumbnail, walk, Cursor, Item, Kind, Library, LibraryError, Purged, Query,
+    TRASH_DAYS,
 };
 use zbus::Variant as Value;
 
