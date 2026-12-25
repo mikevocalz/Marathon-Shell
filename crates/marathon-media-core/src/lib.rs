@@ -4,6 +4,7 @@
 //! Linux; apps on QNX link it directly. No D-Bus, inotify or subprocess
 //! here: video thumbnails come from a [`VideoThumbnailer`] the host sets.
 
+mod page;
 mod scan;
 mod schema;
 mod thumbs;
@@ -17,6 +18,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+pub use page::{Cursor, Page, Query};
 pub use scan::{album, walk, Found, Kind};
 pub use thumbs::{decodable, oriented_dimensions, thumb_path, thumbnail};
 pub use trash::{Purged, CLOCK_FLOOR_MS, TRASH_DAYS};
