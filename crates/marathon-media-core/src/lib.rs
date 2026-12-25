@@ -255,11 +255,13 @@ impl Library {
     /// Adds or completes a file's row; whether it is new.
     pub fn add(&self, f: &Found) -> Result<bool, LibraryError> {
         let path = Path::new(&f.path);
-        let (mut width, mut height) = (0, 0);
+        // None: a photo that should have measured and did not (unreadable
+        // now); an existing row keeps the size it had.
+        let mut size = Some((0, 0));
         let thumb = if !self.can_thumbnail(path, f.kind) {
             NO_THUMBNAIL.to_owned()
         } else if f.kind == Kind::Photo {
-            (width, height) = oriented_dimensions(path).unwrap_or_default();
+            size = oriented_dimensions(path);
             thumbnail(&f.path, &self.thumbnails, self.size).unwrap_or_default()
         } else {
             self.video_thumbnailer
@@ -267,17 +269,23 @@ impl Library {
                 .and_then(|make| make(&f.path, &self.thumbnails, self.size))
                 .unwrap_or_default()
         };
+        let measured = size.is_some();
+        let (width, height) = size.unwrap_or_default();
         let added = self.db.execute(
             "INSERT OR IGNORE INTO media (path, type, album, timestamp, width, height, thumbnail_path, measured)
              VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
             params![f.path, f.kind.as_str(), album(path), f.timestamp, width, height, thumb],
         )? > 0;
         if !added {
-            // A failed thumbnail keeps the row's old one, if any.
+            // A thumbnail that failed, or cannot be made here any more,
+            // keeps the row's old one; a failed measurement keeps its size.
             self.db.execute(
-                "UPDATE media SET thumbnail_path = IIF(?1 = '', thumbnail_path, ?1),
-                     width = ?2, height = ?3, measured = 1 WHERE path = ?4",
-                params![thumb, width, height, f.path],
+                "UPDATE media SET
+                     thumbnail_path = IIF(?1 = '' OR (?1 = ?6 AND IFNULL(thumbnail_path, '') NOT IN ('', ?6)),
+                                          thumbnail_path, ?1),
+                     width = IIF(?5, ?2, width), height = IIF(?5, ?3, height), measured = 1
+                 WHERE path = ?4",
+                params![thumb, width, height, f.path, measured, NO_THUMBNAIL],
             )?;
         }
         Ok(added)

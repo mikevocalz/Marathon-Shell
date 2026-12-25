@@ -33,20 +33,24 @@ pub fn version(db: &Connection) -> Result<u32, LibraryError> {
 }
 
 /// Brings `db` to [`VERSION`]. A database from a newer build is refused
-/// rather than written with an older schema.
+/// rather than written with an older schema. Each step reads the version
+/// inside its write lock, so a second process opening the same database
+/// at the same time skips the steps the first one already ran.
 pub fn migrate(db: &mut Connection) -> Result<(), LibraryError> {
-    let found = version(db)?;
-    if found > VERSION {
-        return Err(LibraryError::Schema {
-            found,
-            supported: VERSION,
-        });
-    }
-    for (done, sql) in (found..).zip(&MIGRATIONS[found as usize..]) {
+    loop {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let found = version(&tx)?;
+        if found > VERSION {
+            return Err(LibraryError::Schema {
+                found,
+                supported: VERSION,
+            });
+        }
+        let Some(sql) = MIGRATIONS.get(found as usize) else {
+            return Ok(());
+        };
         tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", done + 1)?;
+        tx.pragma_update(None, "user_version", found + 1)?;
         tx.commit()?;
     }
-    Ok(())
 }

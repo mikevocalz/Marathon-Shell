@@ -393,3 +393,85 @@ fn a_new_database_is_made_at_the_current_version() {
     assert_eq!(schema::version(&lib.db).unwrap(), schema::VERSION);
     assert_eq!(lib.count(Kind::Photo).unwrap(), 0);
 }
+
+/// Two processes opening a database from before versioning at the same
+/// moment (medialibd and an app) both succeed: neither runs a migration
+/// the other already ran.
+#[test]
+fn openers_racing_on_an_old_database_both_succeed() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("media.db");
+    rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE media (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 path TEXT NOT NULL UNIQUE, type TEXT NOT NULL, album TEXT, timestamp INTEGER NOT NULL,
+                 width INTEGER DEFAULT 0, height INTEGER DEFAULT 0, thumbnail_path TEXT);",
+        )
+        .unwrap();
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|s| {
+        let openers: Vec<_> = (0..8)
+            .map(|_| {
+                s.spawn(|| {
+                    start.wait();
+                    Library::open(&db_path, dir.path().join("thumbs"), 64).map(|_| ())
+                })
+            })
+            .collect();
+        for o in openers {
+            assert!(o.join().unwrap().is_ok());
+        }
+    });
+    let lib = Library::open(&db_path, dir.path().join("thumbs"), 64).unwrap();
+    assert_eq!(schema::version(&lib.db).unwrap(), schema::VERSION);
+}
+
+/// Measuring an old row again never loses what it had: a photo that can
+/// no longer be read keeps its size and thumbnail, and a video with no
+/// thumbnailer keeps the thumbnail an earlier one made.
+#[test]
+fn measuring_again_keeps_what_cannot_be_redone() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = dir.path().join("Pictures");
+    fs::create_dir_all(&pictures).unwrap();
+    let thumbs = dir.path().join("thumbs");
+    fs::create_dir_all(&thumbs).unwrap();
+    let photo = pictures.join("broken.jpg");
+    fs::write(&photo, "not a jpeg any more").unwrap();
+    let video = pictures.join("v.mp4");
+    fs::write(&video, "x").unwrap();
+    let old_thumb = |p: &Path| {
+        let t = thumb_path(p.to_str().unwrap(), &thumbs, 64, "jpg");
+        image::RgbImage::new(4, 4).save(&t).unwrap();
+        t.to_str().unwrap().to_owned()
+    };
+    let (photo_thumb, video_thumb) = (old_thumb(&photo), old_thumb(&video));
+    let mut lib = Library::open(&dir.path().join("media.db"), thumbs, 64).unwrap();
+    lib.grace = Duration::ZERO;
+    for (path, kind, thumb) in [
+        (&photo, "photo", &photo_thumb),
+        (&video, "video", &video_thumb),
+    ] {
+        lib.db
+            .execute(
+                "INSERT INTO media (path, type, album, timestamp, width, height, thumbnail_path, measured)
+                 VALUES (?, ?, 'Camera Roll', 1, 99, 77, ?, 0)",
+                params![path.to_str().unwrap(), kind, thumb],
+            )
+            .unwrap();
+    }
+    let roots = std::slice::from_ref(&pictures);
+    let todo = lib.reconcile(walk(roots)).unwrap().todo;
+    assert_eq!(todo.len(), 2);
+    for f in &todo {
+        assert!(!lib.add(f).unwrap());
+    }
+    let p = &lib.items(Kind::Photo, None).unwrap()[0];
+    assert_eq!((p.width, p.height), (99, 77));
+    assert_eq!(p.thumbnail_path, photo_thumb);
+    let v = &lib.items(Kind::Video, None).unwrap()[0];
+    assert_eq!(v.thumbnail_path, video_thumb);
+    lib.reconcile(walk(roots)).unwrap();
+    assert!(Path::new(&photo_thumb).exists() && Path::new(&video_thumb).exists());
+}
