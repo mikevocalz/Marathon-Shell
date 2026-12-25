@@ -165,6 +165,8 @@ pub struct Recipe {
     pub rotation_quarter_turns: u8,
     /// Mirrored left to right, after the turn.
     pub flipped: bool,
+    /// Cut first, from the photo as shown before the turn ("0..1 of the
+    /// source" in `EditRecipe`).
     pub crop: Option<CropRect>,
     /// -1..=1: ±`EXPOSURE_EV` stops.
     pub exposure: f64,
@@ -208,6 +210,10 @@ fn edge(f: f64, side: u32) -> u32 {
 
 impl CropRect {
     /// The rectangle in pixels of a `width` × `height` photo as shown.
+    ///
+    /// # Errors
+    /// `Recipe` if it is not inside 0..1 or is empty; `CropOutOfRange` if
+    /// it rounds to no pixels.
     pub fn to_pixels(&self, width: u32, height: u32) -> Result<Crop, EditError> {
         let fits = |at: f64, len: f64| at >= 0.0 && len > 0.0 && at + len <= 1.0 + CROP_SLACK;
         if !(fits(self.x, self.width) && fits(self.y, self.height)) {
@@ -236,6 +242,10 @@ impl CropRect {
 
 impl Recipe {
     /// The edit this recipe means for a photo shown `width` × `height`.
+    ///
+    /// # Errors
+    /// `Recipe` for a value out of its range, NaN or infinite; the crop's
+    /// errors as in [`CropRect::to_pixels`].
     pub fn to_edit(&self, width: u32, height: u32) -> Result<Edit, EditError> {
         let exposure = unit("exposure", self.exposure)?;
         let contrast = unit("contrast", self.contrast)?;
@@ -244,6 +254,8 @@ impl Recipe {
             Filter::Cool => -FILTER_WARMTH,
             _ => 0.0,
         };
+        // The input is checked; only the filter's shift is held to the
+        // range, so warm on top of warmth 1 stays at warmth 1.
         let warmth = (unit("warmth", self.warmth)? + shift).clamp(-1.0, 1.0);
         let rotation = match self.rotation_quarter_turns {
             0 => Rotation::None,
@@ -702,9 +714,17 @@ mod tests {
             let source = RgbaImage::from_fn(width, height, pixel);
             let sha = sha_of(source.as_raw());
             let mut developer = Developer::new(&recipe(), &sha, 1).unwrap();
-            let whole = developer
-                .process(source.as_raw().clone(), width, height)
-                .unwrap();
+            let mut whole = RgbaImage::from_raw(
+                width,
+                height,
+                developer
+                    .process(source.as_raw().clone(), width, height)
+                    .unwrap(),
+            )
+            .unwrap();
+            Look::Vivid.apply(&mut whole);
+            let whole = whole.into_raw();
+            developer.look = Look::Vivid;
             let mut tiled = source.clone();
             developer.develop(&mut tiled, 512).unwrap();
             assert_ne!(&whole, source.as_raw(), "the recipe changed nothing");
@@ -1208,5 +1228,30 @@ mod tests {
         let plain = render(tan, 0.0, Filter::None);
         assert_eq!(plain, [200, 120, 60, 255], "neutral changed the photo");
         assert!(spread(render(tan, 0.0, Filter::Vivid)) > spread(plain));
+    }
+
+    /// The recipe's order: crop the photo as shown, turn, then mirror. A
+    /// mark at (2, 1) of 4 × 2 is at (1, 1) of the 3 × 2 crop, (0, 1) of
+    /// the 2 × 3 turn, and (1, 1) once mirrored; mirroring before the turn
+    /// would leave it at (0, 1).
+    #[test]
+    fn a_recipe_crops_then_turns_then_mirrors() {
+        let mut image = RgbaImage::from_pixel(4, 2, image::Rgba([0, 0, 0, 255]));
+        image.put_pixel(2, 1, image::Rgba([255, 0, 0, 255]));
+        let edit = Recipe {
+            rotation_quarter_turns: 1,
+            flipped: true,
+            crop: Some(CropRect {
+                x: 0.25,
+                y: 0.0,
+                width: 0.75,
+                height: 1.0,
+            }),
+            ..Recipe::default()
+        }
+        .to_edit(4, 2)
+        .unwrap();
+        let out = apply_geometry(image, &edit.geometry).unwrap();
+        assert_eq!((out.dimensions(), mark(&out)), ((2, 3), (1, 1)));
     }
 }
