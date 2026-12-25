@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use image::DynamicImage;
@@ -284,4 +284,195 @@ fn albums_are_named_by_folder() {
         (f.path(), f.kind(), f.timestamp()),
         ("/p/a.jpg", Kind::Photo, 7)
     );
+}
+
+/// A database written by medialibd before schema versions (`42f4743`, the
+/// shell's original table) opens at the current version with every row
+/// kept, and the next scan measures its photos again with orientation
+/// applied, keeping their thumbnails.
+#[test]
+fn a_version_0_database_migrates_without_losing_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = dir.path().join("Pictures");
+    fs::create_dir_all(pictures.join("Trip")).unwrap();
+    let thumbs = dir.path().join("thumbs");
+    fs::create_dir_all(&thumbs).unwrap();
+    // A sideways photo stored with landscape dimensions, as the old add()
+    // did, with its thumbnail; and a video with none.
+    let photo = pictures.join("Trip/p.jpg");
+    image::RgbImage::new(30, 20).save(&photo).unwrap();
+    let photo = photo.to_str().unwrap().to_owned();
+    let thumb = thumb_path(&photo, &thumbs, 64, "jpg");
+    image::RgbImage::new(4, 4).save(&thumb).unwrap();
+    let video = pictures.join("v.mp4");
+    fs::write(&video, "x").unwrap();
+    let db_path = dir.path().join("media.db");
+    {
+        let old = rusqlite::Connection::open(&db_path).unwrap();
+        old.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS media (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 path TEXT NOT NULL UNIQUE, type TEXT NOT NULL, album TEXT, timestamp INTEGER NOT NULL,
+                 width INTEGER DEFAULT 0, height INTEGER DEFAULT 0, thumbnail_path TEXT);",
+        )
+        .unwrap();
+        old.execute(
+            "INSERT INTO media (path, type, album, timestamp, width, height, thumbnail_path)
+             VALUES (?, 'photo', 'Trip', 5, 99, 77, ?)",
+            params![photo, thumb.to_str().unwrap()],
+        )
+        .unwrap();
+        old.execute(
+            "INSERT INTO media (path, type, album, timestamp, thumbnail_path)
+             VALUES (?, 'video', 'Camera Roll', 6, '')",
+            [video.to_str().unwrap()],
+        )
+        .unwrap();
+    }
+
+    let mut lib = Library::open(&db_path, thumbs.clone(), 64).unwrap();
+    lib.grace = Duration::ZERO;
+    assert_eq!(schema::version(&lib.db).unwrap(), schema::VERSION);
+    let photos = lib.items(Kind::Photo, None).unwrap();
+    assert_eq!(photos.len(), 1);
+    assert_eq!(
+        (photos[0].id, photos[0].width, photos[0].timestamp),
+        (1, 99, 5)
+    );
+    assert_eq!(lib.count(Kind::Video).unwrap(), 1);
+
+    let todo = lib
+        .reconcile(walk(std::slice::from_ref(&pictures)))
+        .unwrap()
+        .todo;
+    assert!(thumb.exists(), "the migrated photo's thumbnail was swept");
+    assert!(
+        todo.iter().any(|f| f.path() == photo),
+        "the photo was not measured again"
+    );
+    for f in &todo {
+        lib.add(f).unwrap();
+    }
+    let p = &lib.items(Kind::Photo, None).unwrap()[0];
+    assert_eq!((p.id, p.width, p.height), (1, 30, 20));
+    assert_eq!(p.thumbnail_path, thumb.to_str().unwrap());
+    assert!(
+        lib.reconcile(walk(std::slice::from_ref(&pictures)))
+            .unwrap()
+            .todo
+            .is_empty(),
+        "measured rows came back"
+    );
+    // Opening again is a no-op.
+    drop(lib);
+    let lib = Library::open(&db_path, thumbs, 64).unwrap();
+    assert_eq!(lib.count(Kind::Photo).unwrap(), 1);
+}
+
+/// A database from a newer build is refused, not rewritten.
+#[test]
+fn a_newer_database_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("media.db");
+    rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .pragma_update(None, "user_version", schema::VERSION + 1)
+        .unwrap();
+    let err = Library::open(&db_path, dir.path().join("thumbs"), 64).err();
+    assert!(matches!(
+        err,
+        Some(LibraryError::Schema { found, supported })
+            if found == schema::VERSION + 1 && supported == schema::VERSION
+    ));
+}
+
+/// Every migration applies to an empty database in order.
+#[test]
+fn a_new_database_is_made_at_the_current_version() {
+    let lib = Library::open(Path::new(":memory:"), PathBuf::from("/nonexistent"), 64).unwrap();
+    assert_eq!(schema::version(&lib.db).unwrap(), schema::VERSION);
+    assert_eq!(lib.count(Kind::Photo).unwrap(), 0);
+}
+
+/// Two processes opening a database from before versioning at the same
+/// moment (medialibd and an app) both succeed: neither runs a migration
+/// the other already ran.
+#[test]
+fn openers_racing_on_an_old_database_both_succeed() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("media.db");
+    rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE media (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 path TEXT NOT NULL UNIQUE, type TEXT NOT NULL, album TEXT, timestamp INTEGER NOT NULL,
+                 width INTEGER DEFAULT 0, height INTEGER DEFAULT 0, thumbnail_path TEXT);",
+        )
+        .unwrap();
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|s| {
+        let openers: Vec<_> = (0..8)
+            .map(|_| {
+                s.spawn(|| {
+                    start.wait();
+                    Library::open(&db_path, dir.path().join("thumbs"), 64).map(|_| ())
+                })
+            })
+            .collect();
+        for o in openers {
+            let opened = o.join().unwrap();
+            assert!(opened.is_ok(), "{opened:?}");
+        }
+    });
+    let lib = Library::open(&db_path, dir.path().join("thumbs"), 64).unwrap();
+    assert_eq!(schema::version(&lib.db).unwrap(), schema::VERSION);
+}
+
+/// Measuring an old row again never loses what it had: a photo that can
+/// no longer be read keeps its size and thumbnail, and a video with no
+/// thumbnailer keeps the thumbnail an earlier one made.
+#[test]
+fn measuring_again_keeps_what_cannot_be_redone() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = dir.path().join("Pictures");
+    fs::create_dir_all(&pictures).unwrap();
+    let thumbs = dir.path().join("thumbs");
+    fs::create_dir_all(&thumbs).unwrap();
+    let photo = pictures.join("broken.jpg");
+    fs::write(&photo, "not a jpeg any more").unwrap();
+    let video = pictures.join("v.mp4");
+    fs::write(&video, "x").unwrap();
+    let old_thumb = |p: &Path| {
+        let t = thumb_path(p.to_str().unwrap(), &thumbs, 64, "jpg");
+        image::RgbImage::new(4, 4).save(&t).unwrap();
+        t.to_str().unwrap().to_owned()
+    };
+    let (photo_thumb, video_thumb) = (old_thumb(&photo), old_thumb(&video));
+    let mut lib = Library::open(&dir.path().join("media.db"), thumbs, 64).unwrap();
+    lib.grace = Duration::ZERO;
+    for (path, kind, thumb) in [
+        (&photo, "photo", &photo_thumb),
+        (&video, "video", &video_thumb),
+    ] {
+        lib.db
+            .execute(
+                "INSERT INTO media (path, type, album, timestamp, width, height, thumbnail_path, measured)
+                 VALUES (?, ?, 'Camera Roll', 1, 99, 77, ?, 0)",
+                params![path.to_str().unwrap(), kind, thumb],
+            )
+            .unwrap();
+    }
+    let roots = std::slice::from_ref(&pictures);
+    let todo = lib.reconcile(walk(roots)).unwrap().todo;
+    assert_eq!(todo.len(), 2);
+    for f in &todo {
+        assert!(!lib.add(f).unwrap());
+    }
+    let p = &lib.items(Kind::Photo, None).unwrap()[0];
+    assert_eq!((p.width, p.height), (99, 77));
+    assert_eq!(p.thumbnail_path, photo_thumb);
+    let v = &lib.items(Kind::Video, None).unwrap()[0];
+    assert_eq!(v.thumbnail_path, video_thumb);
+    lib.reconcile(walk(roots)).unwrap();
+    assert!(Path::new(&photo_thumb).exists() && Path::new(&video_thumb).exists());
 }

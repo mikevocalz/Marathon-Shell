@@ -5,6 +5,7 @@
 //! here: video thumbnails come from a [`VideoThumbnailer`] the host sets.
 
 mod scan;
+mod schema;
 mod thumbs;
 
 use std::collections::HashSet;
@@ -33,6 +34,9 @@ pub enum LibraryError {
     /// A row's id does not fit the caller's type (D-Bus `i`).
     #[error("media id {0} is out of range")]
     IdRange(i64),
+    /// The database was written by a newer build.
+    #[error("media database is schema version {found}; this build reads up to {supported}")]
+    Schema { found: u32, supported: u32 },
 }
 
 /// The `thumbnail_path` of a file no thumbnail can be made for here: a
@@ -123,13 +127,9 @@ impl Library {
                 source,
             })?;
         }
-        let db = Connection::open(db)?;
-        db.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             CREATE TABLE IF NOT EXISTS media (id INTEGER PRIMARY KEY AUTOINCREMENT,
-                 path TEXT NOT NULL UNIQUE, type TEXT NOT NULL, album TEXT, timestamp INTEGER NOT NULL,
-                 width INTEGER DEFAULT 0, height INTEGER DEFAULT 0, thumbnail_path TEXT);",
-        )?;
+        let mut db = Connection::open(db)?;
+        schema::wal(&db)?;
+        schema::migrate(&mut db)?;
         Ok(Self {
             db,
             thumbnails,
@@ -186,12 +186,13 @@ impl Library {
             }
         }
         let stale = self.sweep_thumbnails()?;
-        // Rows marked NO_THUMBNAIL come back once one can be made.
-        let unthumbed: HashSet<String> = self
+        // Rows marked NO_THUMBNAIL come back once one can be made, and
+        // rows not yet measured with orientation applied come back to be.
+        let redo: HashSet<String> = self
             .db
             .prepare(
-                "SELECT path, IFNULL(thumbnail_path, ''), type FROM media
-                 WHERE IFNULL(thumbnail_path, '') IN ('', ?)",
+                "SELECT path, IIF(measured, IFNULL(thumbnail_path, ''), ''), type FROM media
+                 WHERE IFNULL(thumbnail_path, '') IN ('', ?1) OR NOT measured",
             )?
             .query_map([NO_THUMBNAIL], |r| {
                 Ok((
@@ -212,7 +213,7 @@ impl Library {
             .collect::<rusqlite::Result<_>>()?;
         let todo = found
             .into_iter()
-            .filter(|f| !known.contains(f.path.as_str()) || unthumbed.contains(&f.path))
+            .filter(|f| !known.contains(f.path.as_str()) || redo.contains(&f.path))
             .collect();
         Ok(Reconciled { todo, stale })
     }
@@ -254,11 +255,13 @@ impl Library {
     /// Adds or completes a file's row; whether it is new.
     pub fn add(&self, f: &Found) -> Result<bool, LibraryError> {
         let path = Path::new(&f.path);
-        let (mut width, mut height) = (0, 0);
+        // None: a photo that should have measured and did not (unreadable
+        // now); an existing row keeps the size it had.
+        let mut size = Some((0, 0));
         let thumb = if !self.can_thumbnail(path, f.kind) {
             NO_THUMBNAIL.to_owned()
         } else if f.kind == Kind::Photo {
-            (width, height) = oriented_dimensions(path).unwrap_or_default();
+            size = oriented_dimensions(path);
             thumbnail(&f.path, &self.thumbnails, self.size).unwrap_or_default()
         } else {
             self.video_thumbnailer
@@ -266,14 +269,23 @@ impl Library {
                 .and_then(|make| make(&f.path, &self.thumbnails, self.size))
                 .unwrap_or_default()
         };
+        let measured = size.is_some();
+        let (width, height) = size.unwrap_or_default();
         let added = self.db.execute(
-            "INSERT OR IGNORE INTO media (path, type, album, timestamp, width, height, thumbnail_path) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO media (path, type, album, timestamp, width, height, thumbnail_path, measured)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
             params![f.path, f.kind.as_str(), album(path), f.timestamp, width, height, thumb],
         )? > 0;
-        if !added && !thumb.is_empty() {
+        if !added {
+            // A thumbnail that failed, or cannot be made here any more,
+            // keeps the row's old one; a failed measurement keeps its size.
             self.db.execute(
-                "UPDATE media SET thumbnail_path = ?, width = ?, height = ? WHERE path = ?",
-                params![thumb, width, height, f.path],
+                "UPDATE media SET
+                     thumbnail_path = IIF(?1 = '' OR (?1 = ?6 AND IFNULL(thumbnail_path, '') NOT IN ('', ?6)),
+                                          thumbnail_path, ?1),
+                     width = IIF(?5, ?2, width), height = IIF(?5, ?3, height), measured = 1
+                 WHERE path = ?4",
+                params![thumb, width, height, f.path, measured, NO_THUMBNAIL],
             )?;
         }
         Ok(added)
