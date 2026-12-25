@@ -27,6 +27,8 @@ add_test(NAME Lint_DevInit COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lint/check-dev-i
 
 # The modem's suspend hook (marathon-base-config) against stub mmcli/systemctl
 add_test(NAME Script_ModemSleep COMMAND sh ${CMAKE_SOURCE_DIR}/tests/packaging/test-modem-sleep.sh ${CMAKE_SOURCE_DIR}/packaging/packages/marathon-base-config/marathon-modem-sleep)
+# Mobile data's IPv6 behind Wi-Fi (marathon-base-config) against a stub busctl and ip
+add_test(NAME Script_WifiOverMobile COMMAND sh ${CMAKE_SOURCE_DIR}/tests/packaging/test-wifi-over-mobile.sh ${CMAKE_SOURCE_DIR}/packaging/packages/marathon-base-config/50-marathon-wifi-over-mobile)
 # The Wi-Fi country from the time zone (marathon-base-config) against a stub iw
 add_test(NAME Script_WifiCountry COMMAND sh ${CMAKE_SOURCE_DIR}/tests/packaging/test-wifi-country.sh ${CMAKE_SOURCE_DIR}/packaging/packages/marathon-base-config/marathon-wifi-country)
 
@@ -96,6 +98,7 @@ if(_SILICA_QMLDIR)
         add_test(NAME Shell_Loads COMMAND sh ${CMAKE_SOURCE_DIR}/tests/shell/loads.sh $<TARGET_FILE:marathon-shell> "${_SILICA_QMLDIR}:${CMAKE_SOURCE_DIR}/marathon-silica")
         add_test(NAME Shell_Loads_RabbitR1 COMMAND sh ${CMAKE_SOURCE_DIR}/tests/shell/loads.sh $<TARGET_FILE:marathon-shell> "${_SILICA_QMLDIR}:${CMAKE_SOURCE_DIR}/marathon-silica")
         set_tests_properties(Shell_Loads_RabbitR1 PROPERTIES ENVIRONMENT "MARATHON_DEVICE_ID=rabbit-r1;MARATHON_FORCE_DPI=180")
+        add_test(NAME Shell_HomeUnlockLoads COMMAND sh ${CMAKE_SOURCE_DIR}/tests/shell/home-unlock-loads.sh $<TARGET_FILE:marathon-shell> "${_SILICA_QMLDIR}:${CMAKE_SOURCE_DIR}/marathon-silica")
     endif()
 endif()
 
@@ -128,6 +131,7 @@ if(Python3_FOUND)
     add_test(NAME Phone_StockFirmware COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/device/test_stock_firmware.py)
     add_test(NAME Mt6789_Board COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/device/test_mt6789_board.py)
     add_test(NAME Carrier_Hook COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/carrier/test_carrier_hook.py)
+    add_test(NAME Carrier_HomeCrypt COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/carrier/test_carrier_home_crypt.py)
     add_test(NAME Carrier_UserdataImage COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/carrier/test_carrier_userdata_image.py)
     add_test(NAME Carrier_RootInstall COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/carrier/test_carrier_root_install.py)
     add_test(NAME Carrier_BootCheck COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/carrier/test_carrier_boot_check.py)
