@@ -16,8 +16,9 @@
 #                   current directory)
 #
 # Files go into the containers through docker exec and tar, as with qx, so
-# neither container needs a bind mount. Exits 0 only if the console shows
-# MCG_QNX_PROBE_OK and MCG_QNX_PROBE_EXIT 0.
+# neither container needs a bind mount. Like qx, it needs bsdtar as tar
+# (macOS). Exits 0 only if QEMU exits 0 (the image shut down before the
+# timeout) and the console shows MCG_QNX_PROBE_OK and MCG_QNX_PROBE_EXIT 0.
 set -euo pipefail
 
 probe=${1:?usage: $0 PROBE}
@@ -49,7 +50,8 @@ COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "$stage" -cf - . |
 # QEMU exit. The machine and CPU match the SDP's QEMU target for aarch64 v8.
 docker exec "$sdp" cat "$work/probe.ifs" |
     docker exec -i "$qemu" sh -c "mkdir -p $work && cat > $work/probe.ifs"
-docker exec "$qemu" qemu-system-aarch64 --version | head -1
+qemu_version=$(docker exec "$qemu" qemu-system-aarch64 --version)
+echo "${qemu_version%%$'\n'*}"
 set +e
 docker exec "$qemu" timeout "$timeout_s" qemu-system-aarch64 \
     -machine virt -cpu cortex-a57 -smp 2 -m 1G \
@@ -60,4 +62,4 @@ set -e
 
 cat "$log"
 echo "qemu exit: $qemu_rc, console log: $log"
-grep -q '^MCG_QNX_PROBE_OK ' "$log" && grep -q '^MCG_QNX_PROBE_EXIT 0$' "$log"
+((qemu_rc == 0)) && grep -q '^MCG_QNX_PROBE_OK ' "$log" && grep -q '^MCG_QNX_PROBE_EXIT 0$' "$log"

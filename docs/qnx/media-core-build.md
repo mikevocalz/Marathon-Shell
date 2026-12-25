@@ -228,8 +228,10 @@ no KVM, in an arm64 container on colima); SDP 8.0.5 with
 QEMU 11 has no `virt-4.2` machine, which mkqnximage's `runimage` asks for on
 aarch64 v8; plain `virt` boots the image.
 
-`run-probe-qemu.sh` exits 0 only when the console shows both
-`MCG_QNX_PROBE_OK` and `MCG_QNX_PROBE_EXIT 0`. Given a file that is not the
+`run-probe-qemu.sh` exits 0 only when QEMU exits 0 (the image shut down
+before the timeout) and the console shows both `MCG_QNX_PROBE_OK` and
+`MCG_QNX_PROBE_EXIT 0`. It does not check which probe build it was given;
+the `sqlite=` field in the OK line tells them apart. Given a file that is not the
 probe, the console showed `MCG_QNX_PROBE_EXIT 1` and the script exited 1.
 
 ## Reproduce
