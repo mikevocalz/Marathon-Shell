@@ -60,12 +60,13 @@ export function ActionBar(props: {children: ReactNode}) {
 }
 
 /** One labelled action in an ActionBar, at the layout's target size. */
-export function BarButton(props: {title: string; onPress: () => void; disabled?: boolean; danger?: boolean}) {
+export function BarButton(props: {title: string; onPress: () => void; disabled?: boolean; danger?: boolean; selected?: boolean}) {
   const {target} = useMediaLayout();
   return (
     <Button
       title={props.title}
-      variant={props.danger ? 'danger' : 'ghost'}
+      variant={props.danger ? 'danger' : props.selected ? 'secondary' : 'ghost'}
+      accessibilityState={props.selected === undefined ? undefined : {selected: props.selected}}
       disabled={props.disabled}
       targetSize={target}
       onPress={props.onPress}

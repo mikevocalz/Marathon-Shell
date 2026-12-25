@@ -1,10 +1,12 @@
 //! Marathon's photo and video library: `org.marathonos.MediaLibrary` on the
-//! session bus, serving `MediaLibrary1` where the shell served it. Scans
+//! session bus, serving `MediaLibrary1` where the shell served it and
+//! `MediaLibrary2` (favourites, trash) beside it. Scans
 //! and thumbnails run off the bus's thread; Pictures and DCIM, with
 //! their folders, are watched for new files. The shell admits each caller
 //! (`Permissions1.Admit`).
 
 mod library;
+mod v2;
 mod watch;
 
 use std::path::PathBuf;
@@ -88,6 +90,13 @@ impl Core {
             return;
         }
         self.show(Some(true), 0).await;
+        let now = v2::now_ms();
+        match self.library.with(move |l| l.purge_expired(now)).await {
+            Ok(purged) => {
+                v2::report(self, purged).await;
+            }
+            Err(e) => log::warn("MediaLibrary", format_args!("cannot empty the trash: {e}")),
+        }
         let found = blocking::unblock(|| library::walk(&roots())).await;
         let todo = match self.library.with(move |l| l.reconcile(found)).await {
             Ok(done) => {
@@ -149,9 +158,15 @@ fn count(l: &Library, kind: Kind) -> i32 {
 
 struct MediaLibrary(Core);
 
+impl Core {
+    async fn admit(&self, h: &Header<'_>) -> fdo::Result<()> {
+        admit(&self.bus, h, "MediaLibrary", &["storage"]).await
+    }
+}
+
 impl MediaLibrary {
     async fn admit(&self, h: &Header<'_>) -> fdo::Result<()> {
-        admit(&self.0.bus, h, "MediaLibrary", &["storage"]).await
+        self.0.admit(h).await
     }
 
     async fn rows(
@@ -401,6 +416,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     bus.object_server()
         .at(PATH, MediaLibrary(core.clone()))
+        .await?;
+    bus.object_server()
+        .at(PATH, v2::MediaLibrary2(core.clone()))
         .await?;
     // Watch before taking the name, so a caller never adds a photo that
     // goes unseen.

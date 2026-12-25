@@ -81,6 +81,8 @@ export const LIBRARY_CODES = [
   'library/restore-failed',
   'library/favorite-failed',
   'library/failed',
+  /** The R1 store is full and Recently deleted has nothing left to make room (PHASE0 6a). */
+  'r1/storage-full',
 ] as const;
 export type LibraryCode = (typeof LIBRARY_CODES)[number];
 
