@@ -420,7 +420,8 @@ fn openers_racing_on_an_old_database_both_succeed() {
             })
             .collect();
         for o in openers {
-            assert!(o.join().unwrap().is_ok());
+            let opened = o.join().unwrap();
+            assert!(opened.is_ok(), "{opened:?}");
         }
     });
     let lib = Library::open(&db_path, dir.path().join("thumbs"), 64).unwrap();

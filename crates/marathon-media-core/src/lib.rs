@@ -128,7 +128,7 @@ impl Library {
             })?;
         }
         let mut db = Connection::open(db)?;
-        db.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
+        schema::wal(&db)?;
         schema::migrate(&mut db)?;
         Ok(Self {
             db,
