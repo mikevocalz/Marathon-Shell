@@ -1,0 +1,287 @@
+#![allow(clippy::unwrap_used, reason = "tests")]
+
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+
+use image::DynamicImage;
+use rusqlite::params;
+
+use super::*;
+
+#[test]
+fn a_scan_finds_albums_thumbnails_and_what_went() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = dir.path().join("Pictures");
+    fs::create_dir_all(pictures.join("Trip")).unwrap();
+    image::RgbImage::new(1200, 800)
+        .save(pictures.join("a.jpg"))
+        .unwrap();
+    image::RgbImage::new(64, 64)
+        .save(pictures.join("Trip/b.png"))
+        .unwrap();
+    fs::write(pictures.join("Trip/notes.txt"), "x").unwrap();
+    let mut lib =
+        Library::open(&dir.path().join("media.db"), dir.path().join("thumbs"), 256).unwrap();
+    lib.grace = Duration::ZERO;
+    let new = lib
+        .reconcile(walk(std::slice::from_ref(&pictures)))
+        .unwrap()
+        .todo;
+    assert_eq!(new.len(), 2);
+    assert!(new.iter().all(|f| lib.add(f).unwrap()));
+    let albums: Vec<String> = lib.albums().unwrap().iter().map(|a| a.id.clone()).collect();
+    assert_eq!(albums.len(), 2);
+    assert!(albums.contains(&"Camera Roll".to_owned()) && albums.contains(&"Trip".to_owned()));
+    let roll = lib.items(Kind::Photo, Some("Camera Roll")).unwrap();
+    assert_eq!(roll[0].width, 1200);
+    let thumb = roll[0].thumbnail_path.clone();
+    assert!(Path::new(&thumb).extension().is_some_and(|e| e == "jpg"));
+    assert_eq!(image::image_dimensions(&thumb).unwrap(), (256, 171));
+    assert_eq!(
+        lib.reconcile(walk(std::slice::from_ref(&pictures)))
+            .unwrap()
+            .todo
+            .len(),
+        0
+    );
+    fs::remove_file(pictures.join("a.jpg")).unwrap();
+    let gone = lib.reconcile(walk(&[pictures])).unwrap();
+    assert!(gone.stale.is_empty());
+    assert_eq!(lib.count(Kind::Photo).unwrap(), 1);
+    assert!(
+        !Path::new(&thumb).exists(),
+        "the vanished photo's thumbnail was left behind"
+    );
+}
+
+/// A file the scan did not see but that is still on disk (its folder
+/// could not be read) keeps its row; thumbnails no row uses go.
+#[test]
+fn a_missed_file_keeps_its_row_and_unused_thumbnails_go() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = dir.path().join("Pictures");
+    fs::create_dir_all(&pictures).unwrap();
+    image::RgbImage::new(16, 16)
+        .save(pictures.join("a.png"))
+        .unwrap();
+    let thumbs = dir.path().join("thumbs");
+    let mut lib = Library::open(&dir.path().join("media.db"), thumbs.clone(), 64).unwrap();
+    lib.grace = Duration::ZERO;
+    for f in lib
+        .reconcile(walk(std::slice::from_ref(&pictures)))
+        .unwrap()
+        .todo
+    {
+        lib.add(&f).unwrap();
+    }
+    // An earlier build's thumbnail, and an unrelated file.
+    let leaked = thumbs.join("00000000deadbeef_thumb_v2_256.jpg");
+    fs::write(&leaked, "x").unwrap();
+    fs::write(thumbs.join("README"), "x").unwrap();
+
+    let done = lib.reconcile(Vec::new()).unwrap();
+    assert!(done.stale.is_empty());
+    assert_eq!(
+        lib.count(Kind::Photo).unwrap(),
+        1,
+        "row dropped for a file still on disk"
+    );
+    assert!(!leaked.exists(), "an unused thumbnail stayed");
+    assert!(thumbs.join("README").exists());
+    let photo = &lib.items(Kind::Photo, None).unwrap()[0];
+    let thumb = photo.thumbnail_path.clone();
+    assert!(Path::new(&thumb).exists());
+
+    lib.grace = Duration::from_secs(3600);
+    fs::write(&leaked, "x").unwrap();
+    lib.reconcile(Vec::new()).unwrap();
+    assert!(leaked.exists(), "a thumbnail made a moment ago was removed");
+}
+
+/// A camera JPEG stored landscape with EXIF orientation 6 (turn 90°
+/// clockwise) is a portrait photo, and is listed as one.
+#[test]
+fn a_sideways_jpeg_reports_its_shown_dimensions() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = dir.path().join("Pictures");
+    fs::create_dir_all(&pictures).unwrap();
+    let mut jpeg = Vec::new();
+    DynamicImage::ImageRgb8(image::RgbImage::new(120, 80))
+        .write_to(&mut io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
+        .unwrap();
+    // APP1 "Exif": a big-endian TIFF header and one IFD entry,
+    // Orientation (0x0112) = 6, inserted after the SOI marker.
+    let exif: &[u8] = &[
+        0xff, 0xe1, 0x00, 0x22, b'E', b'x', b'i', b'f', 0, 0, b'M', b'M', 0, 0x2a, 0, 0, 0, 8, 0,
+        1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0,
+    ];
+    jpeg.splice(2..2, exif.iter().copied());
+    fs::write(pictures.join("portrait.jpg"), &jpeg).unwrap();
+    let lib = Library::open(&dir.path().join("media.db"), dir.path().join("thumbs"), 64).unwrap();
+    for f in lib
+        .reconcile(walk(std::slice::from_ref(&pictures)))
+        .unwrap()
+        .todo
+    {
+        lib.add(&f).unwrap();
+    }
+    let photo = &lib.items(Kind::Photo, None).unwrap()[0];
+    assert_eq!((photo.width, photo.height), (80, 120));
+    let thumb = photo.thumbnail_path.clone();
+    assert_eq!(image::image_dimensions(&thumb).unwrap(), (43, 64));
+}
+
+/// A HEIC photo, which this build cannot decode, is indexed once with
+/// no thumbnail; later scans leave it alone instead of decoding it again.
+#[test]
+fn an_undecodable_photo_is_indexed_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = dir.path().join("Pictures");
+    fs::create_dir_all(&pictures).unwrap();
+    // The first bytes of an ISO-BMFF HEIC file: enough to be one.
+    fs::write(
+        pictures.join("IMG_0001.HEIC"),
+        b"\0\0\0\x18ftypheic\0\0\0\0mif1heic",
+    )
+    .unwrap();
+    let lib = Library::open(&dir.path().join("media.db"), dir.path().join("thumbs"), 64).unwrap();
+    let new = lib
+        .reconcile(walk(std::slice::from_ref(&pictures)))
+        .unwrap()
+        .todo;
+    assert_eq!(new.len(), 1);
+    assert!(lib.add(&new[0]).unwrap());
+    assert!(
+        lib.reconcile(walk(std::slice::from_ref(&pictures)))
+            .unwrap()
+            .todo
+            .is_empty(),
+        "a HEIC file came back for another decode"
+    );
+    let photos = lib.items(Kind::Photo, None).unwrap();
+    assert_eq!(photos.len(), 1);
+    assert_eq!(photos[0].thumbnail_path, "");
+    assert_eq!(photos[0].width, 0);
+    // A row marked by a build that could not decode its format (here a
+    // PNG) comes back for a thumbnail once the format decodes.
+    let png = pictures.join("old.png");
+    image::RgbImage::new(8, 8).save(&png).unwrap();
+    lib.db
+        .execute(
+            "INSERT INTO media (path, type, album, timestamp, thumbnail_path)
+             VALUES (?, 'photo', 'Camera Roll', 0, ?)",
+            params![png.to_str().unwrap(), NO_THUMBNAIL],
+        )
+        .unwrap();
+    let again = lib
+        .reconcile(walk(std::slice::from_ref(&pictures)))
+        .unwrap()
+        .todo;
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0].path(), png.to_str().unwrap());
+    assert!(!lib.add(&again[0]).unwrap());
+    assert!(lib
+        .reconcile(walk(std::slice::from_ref(&pictures)))
+        .unwrap()
+        .todo
+        .is_empty());
+    let photos = lib.items(Kind::Photo, Some("Camera Roll")).unwrap();
+    let old = photos
+        .iter()
+        .find(|p| p.path == png.to_str().unwrap())
+        .unwrap();
+    assert_eq!(old.width, 8);
+    let heic = photos.iter().find(|p| p.thumbnail_path.is_empty()).unwrap();
+    assert!(lib.delete(heic.id).unwrap());
+    assert_eq!(lib.count(Kind::Photo).unwrap(), 1);
+}
+
+/// A photo whose file cannot be removed keeps its row, so the library
+/// never forgets a picture that is still on disk.
+#[test]
+fn delete_keeps_the_row_when_the_file_cannot_be_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = dir.path().join("Pictures");
+    fs::create_dir_all(&pictures).unwrap();
+    let photo = pictures.join("a.jpg");
+    image::RgbImage::new(32, 32).save(&photo).unwrap();
+    let lib = Library::open(&dir.path().join("media.db"), dir.path().join("thumbs"), 64).unwrap();
+    for f in lib
+        .reconcile(walk(std::slice::from_ref(&pictures)))
+        .unwrap()
+        .todo
+    {
+        lib.add(&f).unwrap();
+    }
+    let id: i64 = lib
+        .db
+        .query_row(
+            "SELECT id FROM media WHERE path = ?",
+            [photo.to_str().unwrap()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    // Swap the file for a non-empty directory of the same name: remove_file
+    // then fails for every user, root included, on Linux and QNX.
+    fs::remove_file(&photo).unwrap();
+    fs::create_dir(&photo).unwrap();
+    fs::write(photo.join("keep"), "x").unwrap();
+
+    assert!(matches!(lib.delete(id), Err(LibraryError::Io { .. })));
+    assert_eq!(
+        lib.count(Kind::Photo).unwrap(),
+        1,
+        "row dropped although the file is still there"
+    );
+}
+
+/// Videos get no thumbnail without a thumbnailer, and are not handed back
+/// by every scan; once a host sets one, they get theirs.
+#[test]
+fn videos_wait_for_a_thumbnailer() {
+    fn fake(source: &str, dir: &Path, size: u32) -> Option<String> {
+        let thumb = thumb_path(source, dir, size, "jpg");
+        fs::create_dir_all(dir).ok()?;
+        image::RgbImage::new(4, 4).save(&thumb).ok()?;
+        Some(thumb.to_string_lossy().into_owned())
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let pictures = dir.path().join("Pictures");
+    fs::create_dir_all(&pictures).unwrap();
+    fs::write(pictures.join("clip.mp4"), "not really").unwrap();
+    let mut lib =
+        Library::open(&dir.path().join("media.db"), dir.path().join("thumbs"), 64).unwrap();
+    let roots = std::slice::from_ref(&pictures);
+    for f in lib.reconcile(walk(roots)).unwrap().todo {
+        assert!(lib.add(&f).unwrap());
+    }
+    assert!(lib.reconcile(walk(roots)).unwrap().todo.is_empty());
+    assert_eq!(lib.items(Kind::Video, None).unwrap()[0].thumbnail_path, "");
+
+    lib.set_video_thumbnailer(fake);
+    let todo = lib.reconcile(walk(roots)).unwrap().todo;
+    assert_eq!(todo.len(), 1);
+    assert!(!lib.add(&todo[0]).unwrap());
+    let video = &lib.items(Kind::Video, None).unwrap()[0];
+    assert!(Path::new(&video.thumbnail_path).exists());
+    assert_eq!(lib.count(Kind::Video).unwrap(), 1);
+    assert_eq!(lib.count(Kind::Photo).unwrap(), 0);
+}
+
+/// Album names: the folder's, or "Camera Roll" for files directly in a
+/// root.
+#[test]
+fn albums_are_named_by_folder() {
+    assert_eq!(album(Path::new("/home/u/Pictures/a.jpg")), "Camera Roll");
+    assert_eq!(album(Path::new("/home/u/DCIM/a.jpg")), "Camera Roll");
+    assert_eq!(album(Path::new("/home/u/Pictures/Trip/a.jpg")), "Trip");
+    assert_eq!(Kind::parse("video"), Some(Kind::Video));
+    assert_eq!(Kind::parse("audio"), None);
+    let f = Found::new("/p/a.jpg", Kind::Photo, 7);
+    assert_eq!(
+        (f.path(), f.kind(), f.timestamp()),
+        ("/p/a.jpg", Kind::Photo, 7)
+    );
+}

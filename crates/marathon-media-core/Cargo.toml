@@ -1,0 +1,22 @@
+[package]
+name = "marathon-media-core"
+description = "Marathon's photo and video library: scan, index, thumbnails. No D-Bus, no inotify; medialibd and the apps link it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+# System SQLite: Alpine's libsqlite3 on Marathon Linux, the SDP's
+# libsqlite3 3.50.4 on QNX (0.96 MB stripped probe against 2.78 MB with
+# rusqlite/bundled, QNX build probe of 2026-12-25).
+rusqlite = "0.41.1"
+thiserror = "2.0.21"
+walkdir = "2.5.0"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true
