@@ -4,7 +4,10 @@
 //! transaction, with the version bump, so a crash leaves the database at
 //! one version or the next.
 
-use rusqlite::{Connection, TransactionBehavior};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use rusqlite::{Connection, ErrorCode, TransactionBehavior};
 
 use crate::LibraryError;
 
@@ -30,6 +33,24 @@ const MIGRATIONS: &[&str] = &[
 /// The version this build writes.
 #[allow(clippy::cast_possible_truncation, reason = "a handful of migrations")]
 pub const VERSION: u32 = MIGRATIONS.len() as u32;
+
+/// Puts `db` in WAL mode. Switching a database from a rollback journal
+/// can deadlock with another connection's write, and SQLite then answers
+/// busy without waiting; so this retries for as long as the busy timeout
+/// rusqlite sets (5 s).
+pub fn wal(db: &Connection) -> Result<(), LibraryError> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match db.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(())) {
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == ErrorCode::DatabaseBusy && Instant::now() < deadline =>
+            {
+                sleep(Duration::from_millis(5));
+            }
+            done => return Ok(done?),
+        }
+    }
+}
 
 /// The database's schema version.
 pub fn version(db: &Connection) -> Result<u32, LibraryError> {
