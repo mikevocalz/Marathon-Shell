@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {installNative, mountApp, router, shared, uninstallNative} = require('../../media-shared/tests/loader.cjs');
 
 const {copy} = shared('src/ui/copy.ts');
+const {HYBRID_KEYS} = shared('src/native/hybrid-keys.ts');
 const {useNotice} = shared('src/stores/notice.ts');
 const {unresolvedUtilities} = shared('src/tron/utilities.ts');
 const {useTimer} = require('../../media-shared/tests/loader.cjs').app('src/timer.ts');
@@ -45,7 +46,7 @@ function cameraClass(log, state) {
     async createDeviceFactory() {
       return {cameraDevices: [], getDefaultCamera: position => ({id: position, position})};
     }
-    createCameraSession() {
+    async createCameraSession() {
       return {
         configure: async c => {
           log.push('configure:' + c[0].input.position);
@@ -55,7 +56,10 @@ function cameraClass(log, state) {
         stop: async () => log.push('stop'),
       };
     }
-    createPhotoOutput() {
+    createPhotoOutput(options) {
+      // JSI cannot convert a PhotoOutputOptions without its required fields.
+      if (options?.targetResolution === undefined || options.containerFormat === undefined || options.quality === undefined || options.qualityPrioritization === undefined)
+        throw new Error('CameraFactory.createPhotoOutput(...): missing PhotoOutputOptions fields');
       return {
         capturePhotoToFile: async () => {
           log.push('capture');
@@ -65,7 +69,10 @@ function cameraClass(log, state) {
             id: 'new' + n, kind: 'photo', widthPx: 480, heightPx: 640, createdAtMs: Date.now(),
             isFavorite: false, isTrashed: false, uri: `file:///p/new${n}.jpg`, thumbnailUri: `file:///t/new${n}.jpg`,
           });
-          return {filePath: `/photos/new${n}.jpg`};
+          return {
+            filePath: `/photos/new${n}.jpg`, width: 360, height: 480, orientation: 'up', isMirrored: false,
+            timestamp: Date.now() / 1000, isRawPhoto: false, containerFormat: 'jpeg',
+          };
         },
       };
     }
@@ -116,7 +123,7 @@ async function main() {
   // 2. A working camera and an empty library: ready, then a photo is taken and saved.
   const log = [];
   const state = {assets: []};
-  installNative({'camera.CameraFactory': cameraClass(log, state), MediaLibrary: libraryClass(state)});
+  installNative({[HYBRID_KEYS.cameraFactory]: cameraClass(log, state), [HYBRID_KEYS.mediaLibrary]: libraryClass(state)});
   screen = await mountApp();
   await screen.act(settle);
   assert.equal(shutter(screen).props.testID, 'shutter-ready');
@@ -177,7 +184,7 @@ async function main() {
   // 3. R1 too hot: blocked with the code, no Try again; clears on its own.
   const r1 = {snapshot: {state: 'too-hot', facing: 'parked', channelGeneration: 1}};
   state.fail = 'library/unreachable: daemon down';
-  installNative({'camera.CameraFactory': cameraClass(log, state), MediaLibrary: libraryClass(state), R1CameraStatus: r1Class(r1)});
+  installNative({[HYBRID_KEYS.cameraFactory]: cameraClass(log, state), [HYBRID_KEYS.mediaLibrary]: libraryClass(state), [HYBRID_KEYS.r1CameraStatus]: r1Class(r1)});
   screen = await mountApp();
   await screen.act(settle);
   assert.ok(screen.texts().includes(copy.cameraErrors['r1/too-hot'].title));
@@ -206,7 +213,7 @@ async function main() {
       capacity: {totalBytes: 11 * 1024 * 1024, freeBytes: 2_800_000, libraryBytes: 210_000},
     };
     const R1Log = [];
-    installNative({'camera.CameraFactory': cameraClass(R1Log, store), MediaLibrary: libraryClass(store), R1CameraStatus: r1Class(r1ok)});
+    installNative({[HYBRID_KEYS.cameraFactory]: cameraClass(R1Log, store), [HYBRID_KEYS.mediaLibrary]: libraryClass(store), [HYBRID_KEYS.r1CameraStatus]: r1Class(r1ok)});
     screen = await mountApp();
     await screen.act(settle);
     assert.ok(screen.has('capacity'), screen.texts().join(' | '));
@@ -272,15 +279,33 @@ async function main() {
   }
 
   // 4. Permission refused.
-  installNative({'camera.CameraFactory': cameraClass(log, {...state, permission: 'denied'}), MediaLibrary: libraryClass(state)});
+  installNative({[HYBRID_KEYS.cameraFactory]: cameraClass(log, {...state, permission: 'denied'}), [HYBRID_KEYS.mediaLibrary]: libraryClass(state)});
   screen = await mountApp();
   await screen.act(settle);
   assert.ok(screen.texts().includes(copy.cameraErrors['permission/denied'].title));
   assert.ok(screen.texts().includes(copy.codeLabel('permission/denied')));
   await screen.unmount();
 
+  // 5. VisionCamera is registered but this build links no camera source: its
+  // sync getter throws with Nitro's member prefix, and the screen says so.
+  installNative({
+    [HYBRID_KEYS.cameraFactory]: class CameraFactory {
+      get cameraPermissionStatus() {
+        throw new Error('CameraFactory.cameraPermissionStatus: camera/backend-unavailable: cameraPermissionStatus needs a camera source, and this build has none');
+      }
+    },
+    [HYBRID_KEYS.mediaLibrary]: libraryClass(state),
+  });
+  screen = await mountApp();
+  await screen.act(settle);
+  assert.ok(screen.texts().includes(copy.cameraMissing.title), screen.texts().join(' | '));
+  assert.ok(!screen.texts().includes(copy.cameraErrors['session/start-failed'].title));
+  assert.ok(screen.texts().includes(copy.codeLabel('camera/backend-unavailable')));
+  assert.equal(shutter(screen).props.testID, 'shutter-unavailable');
+  await screen.unmount();
+
   assert.deepEqual([...unresolvedUtilities], [], 'every NYC-Tron class name resolved to a style');
-  console.log('PASS Camera routes: error, starting, ready, saved, timer, R1 heat, offline, R1 near full and full, permission');
+  console.log('PASS Camera routes: error, starting, ready, saved, timer, R1 heat, offline, R1 near full and full, permission, no camera source');
   process.exit(0);
 }
 

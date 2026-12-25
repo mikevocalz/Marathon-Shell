@@ -2,6 +2,7 @@
 // (out/02-native.md section 6.3). The preview is a nitro-image `Image`
 // shown by nitro-image's own view; no pixels cross into JS.
 import {codeOf, sharedNativeObject} from './nitro';
+import {HYBRID_KEYS} from './hybrid-keys';
 import type {HybridObjectLike, Native} from './nitro';
 
 export type EditFilter = 'none' | 'mono' | 'warm' | 'cool' | 'vivid';
@@ -79,5 +80,5 @@ export function editorCode(error: unknown, fallback: EditorCode): EditorCode {
 }
 
 export function photoEditor(): Native<PhotoEditor> {
-  return sharedNativeObject<PhotoEditor>('photo-editor', 'PhotoEditor');
+  return sharedNativeObject<PhotoEditor>('photo-editor', HYBRID_KEYS.photoEditor);
 }

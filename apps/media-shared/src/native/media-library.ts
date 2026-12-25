@@ -3,6 +3,7 @@
 // TypeScript API of that spec. When the Nitro package lands, replace the
 // declarations with `import type` from it and keep the exports.
 import {codeOf, sharedNativeObject} from './nitro';
+import {HYBRID_KEYS} from './hybrid-keys';
 import type {ListenerSubscription, Native} from './nitro';
 
 export type MediaKind = 'photo' | 'video';
@@ -98,5 +99,5 @@ export function isOfflineCode(code: string): boolean {
 
 /** The process-wide MediaLibrary, or why there is none. Created once, on first use. */
 export function mediaLibrary(): Native<MediaLibrary> {
-  return sharedNativeObject<MediaLibrary>('media-library', 'MediaLibrary');
+  return sharedNativeObject<MediaLibrary>('media-library', HYBRID_KEYS.mediaLibrary);
 }

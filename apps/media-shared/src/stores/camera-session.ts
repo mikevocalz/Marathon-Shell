@@ -7,7 +7,7 @@ import {createStore, useStore} from 'zustand';
 import type {Native} from '../native/nitro';
 import {r1StatusIfR1} from '../native/r1-camera-status';
 import type {R1CameraStatus, R1CameraStatusSnapshot} from '../native/r1-camera-status';
-import {cameraCode, visionCamera} from '../native/vision-camera';
+import {PHOTO_OUTPUT_OPTIONS, cameraCode, visionCamera} from '../native/vision-camera';
 import type {CameraCode, CameraFactory, CameraPhotoOutput, CameraSession} from '../native/vision-camera';
 
 export type Facing = 'front' | 'back';
@@ -60,6 +60,11 @@ const R1_BLOCKING: Partial<Record<R1CameraStatusSnapshot['state'], CameraCode>> 
 
 const isR1Code = (code: string) => code.startsWith('r1/');
 
+/** Codes that hold until the build or the store changes, so they block like heat instead of failing one attempt. */
+const LASTING_CODES: readonly CameraCode[] = ['camera/backend-unavailable', 'camera/frame-processors-unsupported', 'r1/storage-full'];
+const failure = (code: CameraCode): CameraSessionState =>
+  LASTING_CODES.includes(code) ? {status: 'unavailable', code} : {status: 'failed', code};
+
 export function createCameraSessionStore(deps: CameraSessionDeps) {
   let session: CameraSession | undefined;
   let photoOutput: CameraPhotoOutput | undefined;
@@ -108,8 +113,9 @@ export function createCameraSessionStore(deps: CameraSessionDeps) {
           set({state: {status: 'unavailable', code: 'device/none'}});
           return;
         }
-        next = factory.createCameraSession(false);
-        const output = factory.createPhotoOutput({});
+        next = await factory.createCameraSession(false);
+        if (!current(g)) return; // nothing is configured or started yet
+        const output = factory.createPhotoOutput(PHOTO_OUTPUT_OPTIONS);
         await next.configure([{input: device, outputs: [{output, mirrorMode: 'auto'}], constraints: []}]);
         await next.start();
         if (!current(g)) {
@@ -123,7 +129,7 @@ export function createCameraSessionStore(deps: CameraSessionDeps) {
       } catch (error) {
         // A session that configured but failed to start still holds the device.
         await next?.stop().catch(() => undefined);
-        if (current(g)) set({state: {status: 'failed', code: cameraCode(error, 'session/start-failed')}});
+        if (current(g)) set({state: failure(cameraCode(error, 'session/start-failed'))});
       }
     },
 
@@ -169,9 +175,8 @@ export function createCameraSessionStore(deps: CameraSessionDeps) {
         });
       } catch (error) {
         if (!current(g)) return;
-        const code = cameraCode(error, 'capture/failed');
         // A full R1 store stays full until photos are deleted, so it blocks like heat does.
-        set({state: code === 'r1/storage-full' ? {status: 'unavailable', code} : {status: 'failed', code}});
+        set({state: failure(cameraCode(error, 'capture/failed'))});
       }
     },
 

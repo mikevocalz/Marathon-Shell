@@ -59,13 +59,26 @@ export interface ListenerSubscription {
 }
 
 /**
+ * The member name Nitro puts in front of an error thrown by a sync call
+ * (react-native-nitro-modules `HybridFunction.hpp`: `funcName + ": " + what()`).
+ * Nitro .145 writes `Type.method(...)` for methods and `Type.property` for
+ * getters, and `Type` can itself be a dotted key such as `camera.CameraFactory`.
+ * A bare `name: ` prefix is accepted too. It never contains a `/`, so it
+ * cannot swallow the code that follows.
+ */
+const NITRO_MEMBER_PREFIX = String.raw`(?:[\w.$]+(?:\(\.\.\.\))?: )?`;
+const LEADING_CODE = new RegExp(`^${NITRO_MEMBER_PREFIX}([a-z0-9-]+\\/[a-z0-9-]+)`);
+
+/**
  * The stable code at the start of a rejected native call's message
  * (`r1/too-hot: board at 54 C`), when it is one of `known`; else `fallback`.
- * Native code puts the code first so JS never parses prose.
+ * Native code puts the code first so JS never parses prose. Sync calls arrive
+ * with Nitro's member prefix, as in
+ * `CameraFactory.cameraPermissionStatus: camera/backend-unavailable: ...`.
  */
 export function codeOf<const T extends string>(error: unknown, known: readonly T[], fallback: T): T {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  const prefix = /^([a-z0-9-]+\/[a-z0-9-]+)/.exec(message)?.[1];
+  const prefix = LEADING_CODE.exec(message)?.[1];
   return prefix !== undefined && (known as readonly string[]).includes(prefix) ? (prefix as T) : fallback;
 }
 

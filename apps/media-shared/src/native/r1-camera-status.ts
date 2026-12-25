@@ -2,6 +2,7 @@
 // with the PHASE0 section 7 corrections). Every board except the R1 either
 // registers no class or reports `isR1 = false`.
 import {sharedNativeObject} from './nitro';
+import {HYBRID_KEYS} from './hybrid-keys';
 import type {ListenerSubscription, Native} from './nitro';
 
 export type R1CameraState =
@@ -41,7 +42,7 @@ export interface R1CameraStatus {
 }
 
 export function r1CameraStatus(): Native<R1CameraStatus> {
-  return sharedNativeObject<R1CameraStatus>('r1-camera-status', 'R1CameraStatus');
+  return sharedNativeObject<R1CameraStatus>('r1-camera-status', HYBRID_KEYS.r1CameraStatus);
 }
 
 /** The R1 status object when this is an R1, else undefined. Other boards need no R1 status. */
