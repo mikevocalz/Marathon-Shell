@@ -44,9 +44,10 @@ for entry in photos-rn:MarathonPhotos camera-rn:MarathonCamera; do
     cp -R "/src/apps/$app/assets" "$apps_dir/$app/assets"
 done
 
-cp -R /src/crates /tmp/crates
+# Built in place: crates include files from outside crates/ (schemas/), and
+# with --locked and the target outside /src nothing is written to the tree.
 CARGO_TARGET_DIR=/tmp/target cargo build --quiet --release --locked \
-    --manifest-path /tmp/crates/Cargo.toml -p marathon-apps --bin marathon-dev
+    --manifest-path /src/crates/Cargo.toml -p marathon-apps --bin marathon-dev
 dev=/tmp/target/release/marathon-dev
 
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
