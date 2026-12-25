@@ -10,7 +10,7 @@
 //! is the same, byte for byte, as one call.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufWriter, Cursor};
+use std::io::{self, BufWriter, Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -18,7 +18,9 @@ use ignition_core::{Command, Engine, EngineError};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{self, FilterType};
 use image::metadata::Orientation;
-use image::{DynamicImage, GenericImage, GenericImageView, ImageDecoder, ImageReader, RgbaImage};
+use image::{
+    DynamicImage, GenericImage, GenericImageView, ImageDecoder, ImageReader, RgbImage, RgbaImage,
+};
 pub use photo_engine::Develop;
 use photo_engine::PhotoEngine;
 use rusqlite::OptionalExtension;
@@ -36,6 +38,9 @@ pub const MAX_TILE_SIDE: u32 = 4096;
 /// Exports develop in squares of this side: 1024 × 1024 is
 /// `MAX_TILE_PIXELS`. Previews are at most this long on either side.
 pub const TILE_SIDE: u32 = 1024;
+// MAX_TILE_PIXELS and MAX_TILE_SIDE copy photo-engine's limits at the rev
+// pinned in Cargo.toml. A tile must fit both, or every export fails.
+const _: () = assert!(TILE_SIDE * TILE_SIDE <= MAX_TILE_PIXELS && TILE_SIDE <= MAX_TILE_SIDE);
 /// The only pixel format `processPreview` takes.
 const FORMAT: &str = "rgba8-straight-srgb";
 /// The same quality as the library's JPEG thumbnails.
@@ -109,9 +114,7 @@ pub enum EditError {
 pub fn apply_geometry(image: RgbaImage, geometry: &Geometry) -> Result<RgbaImage, EditError> {
     let image = match geometry.crop {
         None => image,
-        Some(crop) if crop.fits(image.width(), image.height()) => {
-            imageops::crop_imm(&image, crop.x, crop.y, crop.width, crop.height).to_image()
-        }
+        Some(crop) if crop.fits(image.width(), image.height()) => crop_in_place(image, crop),
         Some(crop) => {
             return Err(EditError::CropOutOfRange {
                 crop,
@@ -120,10 +123,15 @@ pub fn apply_geometry(image: RgbaImage, geometry: &Geometry) -> Result<RgbaImage
             })
         }
     };
+    // A quarter turn needs a second buffer; a half turn does not.
     let mut image = match geometry.rotation {
         Rotation::None => image,
         Rotation::Cw90 => imageops::rotate90(&image),
-        Rotation::Cw180 => imageops::rotate180(&image),
+        Rotation::Cw180 => {
+            let mut image = image;
+            imageops::rotate180_in_place(&mut image);
+            image
+        }
         Rotation::Cw270 => imageops::rotate270(&image),
     };
     if geometry.flip_horizontal {
@@ -133,6 +141,33 @@ pub fn apply_geometry(image: RgbaImage, geometry: &Geometry) -> Result<RgbaImage
         imageops::flip_vertical_in_place(&mut image);
     }
     Ok(image)
+}
+
+/// Cuts `crop` out of `image` inside its own buffer, so a full-size photo
+/// is never held twice. `crop` must fit (`Crop::fits`).
+fn crop_in_place(image: RgbaImage, crop: Crop) -> RgbaImage {
+    const CHANNELS: usize = 4;
+    let stride = image.width() as usize * CHANNELS;
+    let row = crop.width as usize * CHANNELS;
+    let left = crop.x as usize * CHANNELS;
+    let mut raw = image.into_raw();
+    for y in 0..crop.height as usize {
+        let from = (crop.y as usize + y) * stride + left;
+        raw.copy_within(from..from + row, y * row);
+    }
+    raw.truncate(row * crop.height as usize);
+    RgbaImage::from_raw(crop.width, crop.height, raw)
+        .unwrap_or_else(|| unreachable!("the buffer is exactly width x height x 4"))
+}
+
+/// One pixel over opaque white, as a JPEG has no alpha.
+fn over_white(p: [u8; 4]) -> [u8; 3] {
+    let a = u32::from(p[3]);
+    let mix = |c: u8| {
+        let v = (u32::from(c) * a + 255 * (255 - a) + 127) / 255;
+        u8::try_from(v).unwrap_or(u8::MAX)
+    };
+    [mix(p[0]), mix(p[1]), mix(p[2])]
 }
 
 /// A photo-engine catalog holding one original, whose version carries the
@@ -213,9 +248,15 @@ impl Developer {
             .ok_or_else(|| EngineError::internal("processPreview returned no pixels").into())
     }
 
-    /// Develops `image` in place, `tile` × `tile` pixels per call (the last
-    /// row and column of tiles may be smaller).
-    pub(crate) fn develop(&mut self, image: &mut RgbaImage, tile: u32) -> Result<(), EditError> {
+    /// Develops `image`, `tile` × `tile` pixels per call (the last row and
+    /// column of tiles may be smaller), handing each developed tile and its
+    /// top-left corner to `put`.
+    fn develop_tiles(
+        &mut self,
+        image: &RgbaImage,
+        tile: u32,
+        mut put: impl FnMut(u32, u32, &RgbaImage) -> Result<(), EditError>,
+    ) -> Result<(), EditError> {
         let (width, height) = image.dimensions();
         let mut y = 0;
         while y < height {
@@ -227,14 +268,43 @@ impl Developer {
                 let done =
                     RgbaImage::from_raw(columns, rows, self.process(part, columns, rows)?)
                         .ok_or_else(|| EngineError::internal("processPreview changed the size"))?;
-                image
-                    .copy_from(&done, x, y)
-                    .map_err(|e| EngineError::internal(e.to_string()))?;
+                put(x, y, &done)?;
                 x += columns;
             }
             y += rows;
         }
         Ok(())
+    }
+
+    /// Develops `image` in place, `tile` × `tile` pixels per call.
+    pub(crate) fn develop(&mut self, image: &mut RgbaImage, tile: u32) -> Result<(), EditError> {
+        let source = std::mem::take(image);
+        let mut out = RgbaImage::new(source.width(), source.height());
+        self.develop_tiles(&source, tile, |x, y, done| {
+            out.copy_from(done, x, y)
+                .map_err(|e| EngineError::internal(e.to_string()).into())
+        })?;
+        *image = out;
+        Ok(())
+    }
+
+    /// Develops `image`, `tile` × `tile` pixels per call, and lays each
+    /// tile over white into an RGB picture for a JPEG. Takes `image` so it
+    /// is freed before the JPEG is encoded.
+    pub(crate) fn develop_over_white(
+        &mut self,
+        image: RgbaImage,
+        tile: u32,
+    ) -> Result<RgbImage, EditError> {
+        let mut out = RgbImage::new(image.width(), image.height());
+        self.develop_tiles(&image, tile, |x, y, done| {
+            for (dx, dy, p) in done.enumerate_pixels() {
+                out.put_pixel(x + dx, y + dy, image::Rgb(over_white(p.0)));
+            }
+            Ok(())
+        })?;
+        drop(image);
+        Ok(out)
     }
 }
 
@@ -294,6 +364,28 @@ fn new_file_next_to(source: &Path) -> Result<(PathBuf, File), LibraryError> {
     })
 }
 
+/// Encodes `rgb` as a JPEG into `file` and makes it durable: the buffer is
+/// flushed and the file synced, so a full disk is an error here and not a
+/// truncated file later.
+fn write_jpeg(file: File, rgb: RgbImage, name: &str) -> Result<(), LibraryError> {
+    let write_error = |source| LibraryError::Write {
+        path: name.to_owned(),
+        source,
+    };
+    let mut writer = BufWriter::new(file);
+    rgb.write_with_encoder(JpegEncoder::new_with_quality(&mut writer, JPEG_QUALITY))
+        .map_err(|source| LibraryError::Image {
+            path: name.to_owned(),
+            source,
+        })?;
+    drop(rgb);
+    writer.flush().map_err(write_error)?;
+    let file = writer
+        .into_inner()
+        .map_err(|e| write_error(e.into_error()))?;
+    file.sync_all().map_err(write_error)
+}
+
 impl Library {
     /// The photo `id` decoded, oriented and put through `edit`'s geometry,
     /// with a developer for its recipe.
@@ -318,9 +410,10 @@ impl Library {
             path: path.clone(),
             source,
         })?;
-        let image = apply_geometry(image, &edit.geometry)?;
         let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         let developer = Developer::new(&edit.develop, &sha256_hex(&bytes), length)?;
+        drop(bytes);
+        let image = apply_geometry(image, &edit.geometry)?;
         Ok((path, image, developer))
     }
 
@@ -353,29 +446,26 @@ impl Library {
     /// a new JPEG next to it, added to the library; the new item's id. The
     /// original file and its row are left as they were.
     pub fn export_edit(&self, id: i64, edit: &Edit) -> Result<i64, LibraryError> {
-        let (source, mut image, mut developer) = self.edited(id, edit)?;
-        developer.develop(&mut image, TILE_SIDE)?;
+        let (source, image, mut developer) = self.edited(id, edit)?;
+        let rgb = developer.develop_over_white(image, TILE_SIDE)?;
         let (path, file) = new_file_next_to(Path::new(&source))?;
         let name = path.to_string_lossy().into_owned();
-        let encoded = DynamicImage::ImageRgba8(image)
-            .to_rgb8()
-            .write_with_encoder(JpegEncoder::new_with_quality(
-                BufWriter::new(file),
-                JPEG_QUALITY,
-            ));
-        if let Err(source) = encoded {
-            // The partial file is ours to remove. If that fails too, the
-            // encoder's error is still the one to report.
+        let saved = write_jpeg(file, rgb, &name).and_then(|()| {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+            self.add(&Found::new(name.clone(), Kind::Photo, now))?;
+            Ok(self
+                .db
+                .query_row("SELECT id FROM media WHERE path = ?", [&name], |r| r.get(0))?)
+        });
+        if saved.is_err() {
+            // The new file is ours to remove, whether it is partial or
+            // just not indexed. If that fails too, the first error is
+            // still the one to report.
             fs::remove_file(&path).ok();
-            return Err(LibraryError::Image { path: name, source });
         }
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
-        self.add(&Found::new(name.clone(), Kind::Photo, now))?;
-        Ok(self
-            .db
-            .query_row("SELECT id FROM media WHERE path = ?", [&name], |r| r.get(0))?)
+        saved
     }
 }
 
@@ -385,14 +475,15 @@ mod tests {
 
     use super::*;
 
+    /// A pixel hashed from its full coordinates, so no two tiles of a test
+    /// picture are alike.
     fn pixel(x: u32, y: u32) -> image::Rgba<u8> {
-        let (x, y) = (x.to_le_bytes()[0], y.to_le_bytes()[0]);
-        image::Rgba([
-            x ^ y,
-            x.wrapping_mul(3).wrapping_add(y),
-            y.wrapping_mul(7) ^ x.rotate_left(3),
-            x.wrapping_add(y.wrapping_mul(5)),
-        ])
+        let mut h = (u64::from(x) << 32 | u64::from(y)).wrapping_add(0x9e37_79b9_7f4a_7c15);
+        h = (h ^ (h >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        h = (h ^ (h >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        h ^= h >> 31;
+        let b = h.to_le_bytes();
+        image::Rgba([b[0], b[1], b[2], b[3]])
     }
 
     fn recipe() -> Develop {
@@ -410,23 +501,27 @@ mod tests {
         sha256_hex(bytes)
     }
 
-    /// R7: four 512 × 512 tiles, stitched, are byte-identical to one
-    /// `processPreview` call over the whole 1024 × 1024 image.
+    /// R7: tiles of 512, stitched, are byte-identical to one
+    /// `processPreview` call over the whole image: four equal tiles of a
+    /// 1024 × 1024 picture, and 1000 × 700, whose last column and row of
+    /// tiles are 488 wide and 188 high.
     #[test]
     fn tiled_develop_matches_one_pass() {
-        let source = RgbaImage::from_fn(1024, 1024, pixel);
-        let sha = sha_of(source.as_raw());
-        let mut developer = Developer::new(&recipe(), &sha, 1).unwrap();
-        let whole = developer
-            .process(source.as_raw().clone(), 1024, 1024)
-            .unwrap();
-        let mut tiled = source.clone();
-        developer.develop(&mut tiled, 512).unwrap();
-        assert_ne!(&whole, source.as_raw(), "the recipe changed nothing");
-        assert!(
-            whole == *tiled.as_raw(),
-            "tiled output differs from one pass"
-        );
+        for (width, height) in [(1024, 1024), (1000, 700)] {
+            let source = RgbaImage::from_fn(width, height, pixel);
+            let sha = sha_of(source.as_raw());
+            let mut developer = Developer::new(&recipe(), &sha, 1).unwrap();
+            let whole = developer
+                .process(source.as_raw().clone(), width, height)
+                .unwrap();
+            let mut tiled = source.clone();
+            developer.develop(&mut tiled, 512).unwrap();
+            assert_ne!(&whole, source.as_raw(), "the recipe changed nothing");
+            assert!(
+                whole == *tiled.as_raw(),
+                "{width}x{height}: tiled output differs from one pass"
+            );
+        }
     }
 
     /// A 3 × 2 picture with one marked pixel at its top-left corner.
@@ -623,6 +718,52 @@ mod tests {
                 .path
         };
         assert_eq!(Path::new(&path(again)), pictures.join("a (edited 2).jpg"));
+    }
+
+    /// A fully transparent PNG exports as white, not as the RGB hidden
+    /// under its alpha.
+    #[test]
+    fn transparent_pixels_export_white() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("clear.png");
+        RgbaImage::from_pixel(32, 32, image::Rgba([0, 0, 0, 0]))
+            .save(&original)
+            .unwrap();
+        let lib = library(dir.path());
+        let id = add(&lib, &original);
+        let new = lib.export_edit(id, &Edit::default()).unwrap();
+        let made = lib
+            .items(Kind::Photo, None)
+            .unwrap()
+            .into_iter()
+            .find(|i| i.id == new)
+            .unwrap();
+        let out = image::open(&made.path).unwrap().into_rgb8();
+        assert!(
+            out.pixels().all(|p| p.0.iter().all(|&c| c >= 250)),
+            "a transparent pixel did not come out white: {:?}",
+            out.get_pixel(16, 16)
+        );
+    }
+
+    /// If the new file cannot be indexed, it is removed.
+    #[test]
+    fn an_export_that_cannot_be_indexed_leaves_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("a.png");
+        RgbaImage::from_fn(40, 30, pixel).save(&original).unwrap();
+        let lib = library(dir.path());
+        let id = add(&lib, &original);
+        lib.db
+            .execute_batch(
+                "CREATE TRIGGER refuse BEFORE INSERT ON media BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            )
+            .unwrap();
+        assert!(matches!(
+            lib.export_edit(id, &Edit::default()),
+            Err(LibraryError::Db(_))
+        ));
+        assert!(!dir.path().join("a (edited).jpg").exists());
     }
 
     #[test]
