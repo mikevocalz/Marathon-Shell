@@ -158,19 +158,21 @@ export const useEditor = create<EditorStore>()((set, get) => {
       if (!session) return;
       change({crop: cropFor(cropShape, session.sourceWidthPx, session.sourceHeightPx, recipe.rotationQuarterTurns)}, {cropShape});
     },
-    reset: () => change({...NEUTRAL_RECIPE}, {cropShape: 'original', dirty: false}),
+    reset: () => change({...NEUTRAL_RECIPE, crop: undefined}, {cropShape: 'original', dirty: false}),
 
     save: async () => {
       const {session, recipe, status} = get();
       if (!session || status.kind !== 'ready') return undefined;
+      const g = generation;
       set({status: {kind: 'saving'}});
       try {
         const result = await session.exportCopy(recipe, {quality: 0.92});
-        set({status: {kind: 'ready'}, dirty: false});
+        // The editor may have closed or opened another photo meanwhile; the copy is saved either way.
+        if (g === generation) set({status: {kind: 'ready'}, dirty: false});
         for (const store of allAssetListStores()) void store.getState().load();
         return result.assetId;
       } catch (error) {
-        set({status: {kind: 'ready'}});
+        if (g === generation) set({status: {kind: 'ready'}});
         useNotice.getState().show({tone: 'error', text: copy.editor.saveFailed, code: editorCode(error, 'editor/save-failed')});
         return undefined;
       }

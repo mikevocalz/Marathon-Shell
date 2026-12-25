@@ -195,6 +195,12 @@ async function main() {
   await screen.act(settle);
   const crop = calls.at(-1)[1].crop;
   assert.ok(Math.abs(crop.width * 480 - crop.height * 360) < 1e-6, 'square crop on the rotated photo');
+  // Reset clears the crop as well as the rotation.
+  await screen.press(copy.editor.rotate);
+  await screen.press(copy.editor.reset);
+  await screen.act(settle);
+  assert.equal(calls.at(-1)[1].crop, undefined);
+  assert.equal(calls.at(-1)[1].rotationQuarterTurns, 0);
   await screen.press(copy.editor.saveCopy);
   await screen.act(settle);
   assert.equal(calls.at(-1)[0], 'export');

@@ -26,7 +26,7 @@ import {router} from 'expo-router';
 import {listenToMediaInput} from '../../media-shared/src/native/media-input';
 import {TRASH_RETENTION_DAYS} from '../../media-shared/src/native/media-library';
 import type {MediaAsset} from '../../media-shared/src/native/media-library';
-import {useAssetList} from '../../media-shared/src/stores/assets';
+import {assetListStore, useAssetList} from '../../media-shared/src/stores/assets';
 import type {AssetScope} from '../../media-shared/src/stores/assets';
 import {useConfirm} from '../../media-shared/src/stores/confirm';
 import {deletePermanently, restore, setFavorite, trash} from '../../media-shared/src/stores/library-actions';
@@ -114,6 +114,25 @@ export function GridScreen(props: GridScreenProps) {
   }
   if (assets.length === 0) return frame(<StateView kind="empty" title={props.emptyTitle} line={props.emptyLine} />);
 
+  // "All" means every photo in the list, not only the loaded pages.
+  const everyId = async () => {
+    const store = assetListStore(scope);
+    while (store.getState().next !== undefined) {
+      const before = store.getState().assets.length;
+      await store.getState().loadMore();
+      if (store.getState().assets.length === before) break; // the failure is on the notice line
+    }
+    return store.getState().next === undefined ? store.getState().assets.map(a => a.id) : undefined;
+  };
+  const restoreAll = async () => {
+    const all = await everyId();
+    if (all) await restore(all);
+  };
+  const deleteAll = async () => {
+    const all = await everyId();
+    if (all) confirmDelete(all, true);
+  };
+
   const confirmDelete = (targets: string[], all: boolean) =>
     useConfirm.getState().ask({
       title: all ? copy.actions.deleteAllTitle(targets.length) : copy.actions.deleteNowTitle(targets.length),
@@ -133,8 +152,8 @@ export function GridScreen(props: GridScreenProps) {
     ) : (
       <>
         <BarButton title={copy.library.select} onPress={() => useSelection.getState().start()} />
-        <BarButton title={copy.actions.restoreAll} onPress={() => void restore(assets.map(a => a.id))} />
-        <BarButton title={copy.actions.deleteAll} danger onPress={() => confirmDelete(assets.map(a => a.id), true)} />
+        <BarButton title={copy.actions.restoreAll} onPress={() => void restoreAll()} />
+        <BarButton title={copy.actions.deleteAll} danger onPress={() => void deleteAll()} />
       </>
     )
   ) : selecting ? (
