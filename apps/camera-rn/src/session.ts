@@ -15,11 +15,14 @@ const library = () => assetListStore({kind: 'library'});
 
 async function shoot() {
   const before = session().lastCapture;
+  const previous = library().getState().assets[0]?.id;
   await session().takePhoto();
   if (session().lastCapture === before) return;
   await library().getState().load();
-  // The success state: the photo is saved, and View opens it once the library lists it.
-  const newest = library().getState().assets[0];
+  // The success state: the photo is saved. View is offered only when the
+  // reloaded list shows a new newest photo, so it never opens an older one.
+  const list = library().getState();
+  const newest = list.status.kind === 'ready' && list.assets[0]?.id !== previous ? list.assets[0] : undefined;
   useNotice.getState().show({
     tone: 'success',
     text: copy.camera.saved,
@@ -40,7 +43,9 @@ export function startCamera(): () => void {
   void session().open();
   void library().getState().load();
   const appState = AppState.addEventListener('change', next => {
-    if (next === 'active') void session().open();
+    if (next === 'active') {
+      if (session().state.status === 'interrupted') void session().open();
+    }
     else {
       useTimer.getState().cancel();
       void session().interrupt('app-background');
