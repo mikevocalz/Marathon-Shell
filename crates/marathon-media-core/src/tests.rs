@@ -270,20 +270,20 @@ fn videos_wait_for_a_thumbnailer() {
     assert_eq!(lib.count(Kind::Photo).unwrap(), 0);
 }
 
-/// Album names: the folder's, "Camera Roll" for files directly in a root,
-/// "All Photos" for rows with no album.
+/// Album names: the folder's, or "Camera Roll" for files directly in a
+/// root.
 #[test]
 fn albums_are_named_by_folder() {
     assert_eq!(album(Path::new("/home/u/Pictures/a.jpg")), "Camera Roll");
     assert_eq!(album(Path::new("/home/u/DCIM/a.jpg")), "Camera Roll");
     assert_eq!(album(Path::new("/home/u/Pictures/Trip/a.jpg")), "Trip");
-    let none = Album {
-        id: String::new(),
-        photo_count: 1,
-        cover_path: String::new(),
-        last_modified: 0,
-    };
-    assert_eq!(none.name(), "All Photos");
+    assert_eq!(Kind::parse("video"), Some(Kind::Video));
+    assert_eq!(Kind::parse("audio"), None);
+    let f = Found::new("/p/a.jpg", Kind::Photo, 7);
+    assert_eq!(
+        (f.path(), f.kind(), f.timestamp()),
+        ("/p/a.jpg", Kind::Photo, 7)
+    );
 }
 
 /// A database written by medialibd before schema versions (`42f4743`, the

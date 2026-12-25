@@ -21,12 +21,19 @@ pub use thumbs::{decodable, oriented_dimensions, thumb_path, thumbnail};
 
 /// Why a library call failed.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum LibraryError {
     #[error("media database: {0}")]
     Db(#[from] rusqlite::Error),
     /// A file under the library could not be removed.
     #[error("cannot remove {path}: {source}")]
     Io { path: String, source: io::Error },
+    /// The database's folder could not be made.
+    #[error("cannot create {path}: {source}")]
+    Create { path: String, source: io::Error },
+    /// A row's id does not fit the caller's type (D-Bus `i`).
+    #[error("media id {0} is out of range")]
+    IdRange(i64),
     /// The database was written by a newer build.
     #[error("media database is schema version {found}; this build reads up to {supported}")]
     Schema { found: u32, supported: u32 },
@@ -41,7 +48,7 @@ const NO_THUMBNAIL: &str = "-";
 
 /// Makes a video's thumbnail: `(source, folder, size)` to the thumbnail's
 /// path, `None` if it could not be made.
-pub type VideoThumbnailer = fn(&str, &Path, u32) -> Option<String>;
+pub type VideoThumbnailer = Box<dyn Fn(&str, &Path, u32) -> Option<String> + Send>;
 
 /// Whether `path` is certainly not on disk any more; an error other than
 /// "not found" (a folder that cannot be read) does not count.
@@ -83,17 +90,6 @@ pub struct Album {
     pub last_modified: i64,
 }
 
-impl Album {
-    /// What to show for the album.
-    pub fn name(&self) -> &str {
-        if self.id.is_empty() {
-            "All Photos"
-        } else {
-            &self.id
-        }
-    }
-}
-
 /// A photo or video in the library.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
@@ -110,6 +106,8 @@ pub struct Item {
     pub album: String,
 }
 
+/// The index: one SQLite database and its thumbnail folder. Calls block;
+/// one thread at a time (it is `Send`, not `Sync`).
 pub struct Library {
     db: Connection,
     thumbnails: PathBuf,
@@ -124,7 +122,7 @@ impl Library {
     /// `size` pixels in `thumbnails`.
     pub fn open(db: &Path, thumbnails: PathBuf, size: u32) -> Result<Self, LibraryError> {
         if let Some(dir) = db.parent().filter(|d| !d.as_os_str().is_empty()) {
-            fs::create_dir_all(dir).map_err(|source| LibraryError::Io {
+            fs::create_dir_all(dir).map_err(|source| LibraryError::Create {
                 path: dir.to_string_lossy().into_owned(),
                 source,
             })?;
@@ -153,8 +151,11 @@ impl Library {
 
     /// Lets videos get thumbnails from `make`. Without one they are
     /// indexed with none.
-    pub fn set_video_thumbnailer(&mut self, make: VideoThumbnailer) {
-        self.video_thumbnailer = Some(make);
+    pub fn set_video_thumbnailer(
+        &mut self,
+        make: impl Fn(&str, &Path, u32) -> Option<String> + Send + 'static,
+    ) {
+        self.video_thumbnailer = Some(Box::new(make));
     }
 
     /// Whether a thumbnail can be made for `path` of `kind` here.
@@ -202,11 +203,8 @@ impl Library {
             })?
             .filter_map(|row| match row {
                 Ok((path, thumb, kind)) => {
-                    let kind = if kind == Kind::Video.as_str() {
-                        Kind::Video
-                    } else {
-                        Kind::Photo
-                    };
+                    // A row of a type this build does not know is left alone.
+                    let kind = Kind::parse(&kind)?;
                     (thumb.is_empty() || self.can_thumbnail(Path::new(&path), kind))
                         .then_some(Ok(path))
                 }
@@ -265,6 +263,7 @@ impl Library {
             thumbnail(&f.path, &self.thumbnails, self.size).unwrap_or_default()
         } else {
             self.video_thumbnailer
+                .as_ref()
                 .and_then(|make| make(&f.path, &self.thumbnails, self.size))
                 .unwrap_or_default()
         };

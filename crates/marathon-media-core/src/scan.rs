@@ -20,6 +20,16 @@ impl Kind {
         }
     }
 
+    /// The kind a `type` column holds; `None` for one this build does not
+    /// know.
+    pub fn parse(column: &str) -> Option<Self> {
+        match column {
+            "photo" => Some(Self::Photo),
+            "video" => Some(Self::Video),
+            _ => None,
+        }
+    }
+
     /// The kind of `path`, by its extension; `None` for anything else.
     pub fn of(path: &Path) -> Option<Self> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -58,6 +68,16 @@ pub struct Found {
 }
 
 impl Found {
+    /// A file as a scan would report it; for hosts that learn of files
+    /// another way (a camera's own writes) and for tests.
+    pub fn new(path: impl Into<String>, kind: Kind, timestamp: i64) -> Self {
+        Self {
+            path: path.into(),
+            kind,
+            timestamp,
+        }
+    }
+
     pub fn path(&self) -> &str {
         &self.path
     }
