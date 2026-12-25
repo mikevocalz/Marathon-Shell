@@ -62,7 +62,7 @@ pub fn package(app_dir: &Path, archive: &Path) -> Result<(), String> {
         .and_then(|b| {
             serde_json::from_slice(&b).map_err(|e| format!("Invalid JSON in manifest.json: {e}"))
         })?;
-    for field in ["id", "name", "version", "entryPoint", "icon"] {
+    for field in ["id", "name", "version", "icon"] {
         if manifest
             .get(field)
             .and_then(serde_json::Value::as_str)
@@ -71,7 +71,13 @@ pub fn package(app_dir: &Path, archive: &Path) -> Result<(), String> {
             return Err(format!("manifest.json missing required field: {field}"));
         }
     }
-    let entry = manifest["entryPoint"].as_str().unwrap_or_default();
+    let entry = manifest["entryPoint"]
+        .as_str()
+        .or_else(|| manifest.pointer("/reactNative/bundle")?.as_str())
+        .unwrap_or_default();
+    if entry.is_empty() {
+        return Err("manifest.json missing required field: entryPoint or reactNative".to_owned());
+    }
     if !app_dir.join(entry).exists() {
         return Err(format!("Entry point file not found: {entry}"));
     }
