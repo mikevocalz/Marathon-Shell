@@ -31,7 +31,7 @@ typedef int64_t MmcLibrary; /* 0 = invalid; ids are never reused */
 
 typedef enum MmcStatus {
     MMC_OK          = 0,
-    MMC_NOT_FOUND   = 1, /* reserved: no call returns it yet */
+    MMC_NOT_FOUND   = 1, /* no item with that id */
     MMC_INVALID     = 2, /* a NULL, non-UTF-8 or out-of-range argument */
     MMC_IO          = 3,
     MMC_DB          = 4,
@@ -131,6 +131,36 @@ typedef struct MmcCapacity {
     uint32_t reserved;
 } MmcCapacity;
 
+/* EditFilter in apps/media-shared/src/native/photo-editor.ts. */
+typedef enum MmcFilter {
+    MMC_FILTER_NONE  = 0,
+    MMC_FILTER_MONO  = 1,
+    MMC_FILTER_WARM  = 2,
+    MMC_FILTER_COOL  = 3,
+    MMC_FILTER_VIVID = 4
+} MmcFilter;
+
+typedef struct MmcCropRect { /* fractions 0..1 of the photo as shown, before the turn */
+    double x;
+    double y;
+    double width;
+    double height;
+} MmcCropRect;
+
+/* EditRecipe, field for field. Out-of-range values are MMC_INVALID, never
+ * clamped. Crop, then turn clockwise, then mirror left to right. */
+typedef struct MmcEditRecipe {
+    MmcCropRect crop;                   /* with has_crop */
+    double      exposure;               /* -1..1: +-2 stops */
+    double      contrast;               /* -1..1: contrast x 2^contrast */
+    double      warmth;                 /* -1..1: white balance 6500 K x 2^warmth */
+    uint8_t     rotation_quarter_turns; /* 0..3 */
+    uint8_t     flipped;
+    uint8_t     has_crop;
+    uint8_t     filter; /* MmcFilter */
+    uint8_t     reserved[4];
+} MmcEditRecipe;
+
 typedef struct MmcTask MmcTask; /* cancellation and progress for a long call */
 
 MmcLibrary             mmc_open(const MmcConfig *cfg, MmcError *err);
@@ -174,6 +204,26 @@ MmcStatus mmc_capacity(MmcLibrary lib, MmcCapacity *out, MmcError *err);
  * free enough, MMC_FULL and nothing is deleted or written. */
 MmcStatus mmc_import(MmcLibrary lib, MmcStr name, const uint8_t *bytes, size_t len, uint8_t kind,
                      int64_t taken_ms, int64_t *out_id, MmcError *err);
+
+/* Editing. Each takes a photo id; MMC_NOT_FOUND for no such item,
+ * MMC_INVALID for a video or a recipe out of range. */
+MmcStatus mmc_photo_size(MmcLibrary lib, int64_t id, uint32_t *out_width, uint32_t *out_height,
+                         MmcError *err);
+/* Straight RGBA8, out_width x out_height x 4 bytes, the longer side at most
+ * min(max_edge_px, 1024); free with mmc_free_bytes. */
+MmcStatus mmc_render_preview(MmcLibrary lib, int64_t id, const MmcEditRecipe *recipe,
+                             uint32_t max_edge_px, MmcBytes *out_rgba, uint32_t *out_width,
+                             uint32_t *out_height, MmcError *err);
+/* The same preview as a JPEG at path, written beside it and renamed over
+ * it, so a reader never sees half a file. */
+MmcStatus mmc_render_preview_to_file(MmcLibrary lib, int64_t id, const MmcEditRecipe *recipe,
+                                     uint32_t max_edge_px, MmcStr path, uint32_t *out_width,
+                                     uint32_t *out_height, MmcError *err);
+/* A new JPEG beside the photo, "<name> (edited).jpg", added to the library;
+ * quality 1..100, max_edge_px 0 = the edited size. out_path is its path;
+ * free with mmc_free_bytes. A full disk is MMC_FULL ("r1/storage-full"). */
+MmcStatus mmc_export_copy(MmcLibrary lib, int64_t id, const MmcEditRecipe *recipe, uint8_t quality,
+                          uint32_t max_edge_px, int64_t *out_id, MmcBytes *out_path, MmcError *err);
 
 MmcTask  *mmc_task_create(void);
 void      mmc_task_cancel(const MmcTask *t);
