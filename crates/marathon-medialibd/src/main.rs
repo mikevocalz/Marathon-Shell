@@ -279,7 +279,15 @@ impl MediaLibrary {
 /// Starts watching Pictures and DCIM, with their folders, and the home
 /// folder for a DCIM made later; what changes arrives on the receiver.
 fn start_watching() -> Option<async_channel::Receiver<()>> {
-    let watcher = match watch::watch(roots(), dirs::home_dir().as_deref()) {
+    // DCIM is watched for even before it exists: a phone or camera app
+    // may make it at any time.
+    let mut roots = roots();
+    roots.extend(
+        dirs::home_dir()
+            .map(|h| h.join("DCIM"))
+            .filter(|d| !roots.contains(d)),
+    );
+    let watcher = match watch::watch(roots, dirs::home_dir().as_deref()) {
         Ok(watcher) => watcher,
         Err(e) => {
             log::warn(
