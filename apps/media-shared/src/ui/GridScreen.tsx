@@ -1,4 +1,7 @@
 /*
+ * Shared by Photos and Camera (Camera opens Recently deleted and the
+ * library from its storage-full state).
+ *
  * One grid screen for the library, an album, Favourites and Recently
  * deleted. Routes pass the scope, the title and the copy for the empty state.
  *
@@ -23,21 +26,20 @@
  */
 import {useEffect} from 'react';
 import {router} from 'expo-router';
-import {listenToMediaInput} from '../../media-shared/src/native/media-input';
-import {TRASH_RETENTION_DAYS} from '../../media-shared/src/native/media-library';
-import type {MediaAsset} from '../../media-shared/src/native/media-library';
-import {assetListStore, useAssetList} from '../../media-shared/src/stores/assets';
-import type {AssetScope} from '../../media-shared/src/stores/assets';
-import {useConfirm} from '../../media-shared/src/stores/confirm';
-import {deletePermanently, restore, setFavorite, trash} from '../../media-shared/src/stores/library-actions';
-import {useSelection} from '../../media-shared/src/stores/selection';
-import {dismissConfirmation} from '../../media-shared/src/ui/ConfirmLayer';
-import {copy, daysUntil} from '../../media-shared/src/ui/copy';
-import {BarButton, Frame} from '../../media-shared/src/ui/Frame';
-import {PhotoGrid} from '../../media-shared/src/ui/PhotoGrid';
-import {StateView} from '../../media-shared/src/ui/StateView';
-import {useClock} from './clock';
-import {photoHref} from './scope';
+import {listenToMediaInput} from '../native/media-input';
+import {TRASH_RETENTION_DAYS} from '../native/media-library';
+import type {MediaAsset} from '../native/media-library';
+import {assetListStore, useAssetList} from '../stores/assets';
+import type {AssetScope} from '../stores/assets';
+import {useConfirm} from '../stores/confirm';
+import {deletePermanently, restore, setFavorite, trash} from '../stores/library-actions';
+import {useSelection} from '../stores/selection';
+import {dismissConfirmation} from './ConfirmLayer';
+import {copy, daysUntil} from './copy';
+import {BarButton, Frame} from './Frame';
+import {PhotoGrid} from './PhotoGrid';
+import {StateView} from './StateView';
+import {r1StatusIfR1} from '../native/r1-camera-status';
 
 export interface GridScreenProps {
   scope: AssetScope;
@@ -48,6 +50,10 @@ export interface GridScreenProps {
   root?: boolean;
   /** Header actions, for example Albums on the library. */
   actions?: React.ReactNode;
+  /** Now, for day headers and days left. */
+  nowMs: number;
+  /** Opens a photo; the app owns its viewer route. */
+  onOpen: (asset: MediaAsset) => void;
 }
 
 const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
@@ -61,7 +67,7 @@ export function GridScreen(props: GridScreenProps) {
   const loadMore = useAssetList(scope, s => s.loadMore);
   const selecting = useSelection(s => s.active);
   const selected = useSelection(s => s.ids);
-  const nowMs = useClock(s => s.nowMs);
+  const {nowMs} = props;
   const inTrash = scope.kind === 'trash';
 
   useEffect(() => {
@@ -81,7 +87,7 @@ export function GridScreen(props: GridScreenProps) {
     [props.root]
   );
 
-  const open = (asset: MediaAsset) => router.push(photoHref(scope, asset.id));
+  const open = props.onOpen;
   const ids = [...selected];
 
   const frame = (children: React.ReactNode, bottomBar?: React.ReactNode) => (
@@ -136,7 +142,8 @@ export function GridScreen(props: GridScreenProps) {
   const confirmDelete = (targets: string[], all: boolean) =>
     useConfirm.getState().ask({
       title: all ? copy.actions.deleteAllTitle(targets.length) : copy.actions.deleteNowTitle(targets.length),
-      body: all ? copy.actions.deleteAllBody : copy.actions.deleteNowBody,
+      // On the R1, kept and recently deleted photos share one small store (PHASE0 6a).
+      body: r1StatusIfR1() ? copy.actions.deleteSharedSpaceBody : all ? copy.actions.deleteAllBody : copy.actions.deleteNowBody,
       confirmLabel: copy.actions.deleteConfirm(targets.length),
       cancelLabel: copy.cancel,
       destructive: true,

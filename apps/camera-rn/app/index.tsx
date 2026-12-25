@@ -26,6 +26,7 @@ import {useEffect} from 'react';
 import {Image, Pressable, Text, View} from 'react-native';
 import {router} from 'expo-router';
 import {hardwareHints} from '../../media-shared/src/native/media-input';
+import {r1StatusIfR1} from '../../media-shared/src/native/r1-camera-status';
 import {useAssetList} from '../../media-shared/src/stores/assets';
 import {cameraSessionStore, isBusy, useCameraSession} from '../../media-shared/src/stores/camera-session';
 import type {CameraSessionState} from '../../media-shared/src/stores/camera-session';
@@ -33,6 +34,7 @@ import {cameraMessage, copy, shortDateTime} from '../../media-shared/src/ui/copy
 import {BarButton} from '../../media-shared/src/ui/Frame';
 import {NoticeLine} from '../../media-shared/src/ui/NoticeLine';
 import {CANVAS, SCRIM, useMediaLayout, useTheme} from '../../media-shared/src/ui/theme';
+import {LOW_PHOTOS_LEFT, photosLeft, useCapacity} from '../src/capacity';
 import {pressShutter, startCamera} from '../src/session';
 import {Shutter} from '../src/Shutter';
 import type {ShutterLook} from '../src/Shutter';
@@ -66,6 +68,7 @@ function shutterLook(state: CameraSessionState, timing: boolean): ShutterLook {
   if (state.status === 'ready') return 'ready';
   if (isBusy(state)) return 'busy';
   if (state.status === 'opening' || state.status === 'closed') return 'starting';
+  if (state.status === 'unavailable' && state.code === 'r1/storage-full') return 'full';
   return 'unavailable';
 }
 
@@ -90,7 +93,7 @@ export default function Viewfinder() {
         {blocked ? (
           <Blocked code={state.code} />
         ) : state.status === 'interrupted' ? (
-          <Message title={copy.camera.paused} line={copy.camera.pausedLine} action={{label: copy.camera.resume, onPress: () => void cameraSessionStore.getState().open()}} />
+          <Message title={copy.camera.paused} line={copy.camera.pausedLine} actions={[{label: copy.camera.resume, onPress: () => void cameraSessionStore.getState().open()}]} />
         ) : state.status === 'opening' || state.status === 'closed' ? (
           <Message testID="camera-starting" title={copy.camera.starting} />
         ) : newest ? (
@@ -116,9 +119,12 @@ export default function Viewfinder() {
       </View>
 
       <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, minHeight: target}}>
-        <Text accessibilityLiveRegion="polite" style={{color: colors.text, fontSize: 18, flex: 1}}>
-          {secondsLeft !== undefined ? copy.camera.cancelTimer(secondsLeft) : line}
-        </Text>
+        <View style={{flex: 1}}>
+          <Text accessibilityLiveRegion="polite" style={{color: colors.text, fontSize: 18}}>
+            {secondsLeft !== undefined ? copy.camera.cancelTimer(secondsLeft) : line}
+          </Text>
+          <CapacityLine />
+        </View>
         <BarButton title={copy.camera.settings} disabled={busyWithShot} onPress={() => router.push('/settings')} />
       </View>
 
@@ -146,7 +152,47 @@ export default function Viewfinder() {
   );
 }
 
+/**
+ * R1 only: how many more photos fit, in plain words and the muted colour.
+ * It never turns red; the full state does that when the store refuses.
+ */
+function CapacityLine() {
+  const status = useCapacity(s => s.status);
+  const photoCount = useAssetList(LIBRARY, s => s.totalCount);
+  const trashCount = useAssetList({kind: 'trash'}, s => s.totalCount);
+  const {colors} = useTheme();
+  if (!r1StatusIfR1() || status.kind !== 'ready') return null;
+  const left = photosLeft(status.capacity, photoCount + trashCount);
+  const text =
+    left === 0
+      ? trashCount > 0
+        ? copy.camera.replacingDeleted
+        : copy.camera.photosLeftLow(0)
+      : left <= LOW_PHOTOS_LEFT
+        ? copy.camera.photosLeftLow(left)
+        : copy.camera.photosLeft(left);
+  return (
+    <Text testID={left <= LOW_PHOTOS_LEFT ? 'capacity-low' : 'capacity'} style={{color: colors.textMuted, fontSize: 16}}>
+      {text}
+    </Text>
+  );
+}
+
 function Blocked({code}: {code: string}) {
+  if (code === 'r1/storage-full')
+    return (
+      <Message
+        testID="camera-full"
+        title={copy.camera.fullTitle}
+        line={copy.camera.fullLine}
+        code={code}
+        danger
+        actions={[
+          {label: copy.camera.openRecentlyDeleted, onPress: () => router.push('/trash')},
+          {label: copy.camera.deletePhotos, onPress: () => router.push('/library')},
+        ]}
+      />
+    );
   const {title, line} = cameraMessage(code);
   // R1 heat and cold clear by themselves; the rest can be retried.
   const waits = code === 'r1/too-hot' || code === 'r1/too-cold';
@@ -156,19 +202,26 @@ function Blocked({code}: {code: string}) {
       title={title}
       line={line}
       code={code}
-      action={waits ? undefined : {label: copy.tryAgain, onPress: () => void cameraSessionStore.getState().open()}}
+      actions={waits ? [] : [{label: copy.tryAgain, onPress: () => void cameraSessionStore.getState().open()}]}
     />
   );
 }
 
-function Message(props: {title: string; line?: string; code?: string; testID?: string; action?: {label: string; onPress: () => void}}) {
+function Message(props: {
+  title: string;
+  line?: string;
+  code?: string;
+  testID?: string;
+  danger?: boolean;
+  actions?: {label: string; onPress: () => void}[];
+}) {
   const {colors} = useTheme();
   return (
     <View testID={props.testID} accessibilityLiveRegion="polite" style={{alignItems: 'center', padding: 16, gap: 8}}>
-      <Text style={{color: colors.text, fontSize: 22, textAlign: 'center'}}>{props.title}</Text>
+      <Text style={{color: props.danger ? colors.danger : colors.text, fontSize: 22, textAlign: 'center'}}>{props.title}</Text>
       {props.line ? <Text style={{color: colors.textMuted, fontSize: 18, textAlign: 'center'}}>{props.line}</Text> : null}
       {props.code ? <Text style={{color: colors.textMuted, fontSize: 16}}>{copy.codeLabel(props.code)}</Text> : null}
-      {props.action ? <BarButton title={props.action.label} onPress={props.action.onPress} /> : null}
+      {props.actions?.map(action => <BarButton key={action.label} title={action.label} onPress={action.onPress} />)}
     </View>
   );
 }

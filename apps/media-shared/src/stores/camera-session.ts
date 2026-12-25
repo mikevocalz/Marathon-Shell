@@ -168,7 +168,10 @@ export function createCameraSessionStore(deps: CameraSessionDeps) {
           lastCapture: {filePath: file.filePath, atMs: deps.now()},
         });
       } catch (error) {
-        if (current(g)) set({state: {status: 'failed', code: cameraCode(error, 'capture/failed')}});
+        if (!current(g)) return;
+        const code = cameraCode(error, 'capture/failed');
+        // A full R1 store stays full until photos are deleted, so it blocks like heat does.
+        set({state: code === 'r1/storage-full' ? {status: 'unavailable', code} : {status: 'failed', code}});
       }
     },
 

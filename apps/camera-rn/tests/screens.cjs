@@ -7,6 +7,7 @@ const {installNative, mountApp, router, shared, uninstallNative} = require('../.
 const {copy} = shared('src/ui/copy.ts');
 const {useNotice} = shared('src/stores/notice.ts');
 const {unresolvedUtilities} = shared('src/tron/utilities.ts');
+const {useTimer} = require('../../media-shared/tests/loader.cjs').app('src/timer.ts');
 
 const NOW = Date.now();
 const settle = () => new Promise(setImmediate);
@@ -21,7 +22,11 @@ function libraryClass(state) {
     }
     async getCapacity() {
       if (state.fail) throw new Error(state.fail);
-      return {totalBytes: 8e9, freeBytes: 2_500_000_000, libraryBytes: 1e8};
+      return state.capacity ?? {totalBytes: 8e9, freeBytes: 2_500_000_000, libraryBytes: 1e8};
+    }
+    async deletePermanently(ids) {
+      state.deleted = ids;
+      state.assets = state.assets.filter(a => !ids.includes(a.id));
     }
     addOnChangedListener() {
       return {remove() {}};
@@ -54,6 +59,7 @@ function cameraClass(log, state) {
       return {
         capturePhotoToFile: async () => {
           log.push('capture');
+          if (state.captureFails) throw new Error(state.captureFails);
           const n = state.assets.length;
           state.assets.unshift({
             id: 'new' + n, kind: 'photo', widthPx: 480, heightPx: 640, createdAtMs: Date.now(),
@@ -186,6 +192,85 @@ async function main() {
   assert.equal(shutter(screen).props.testID, 'shutter-ready');
   await screen.unmount();
 
+  // 5. R1 storage: the count in neutral words, the low hint, then the full state.
+  {
+    useTimer.getState().setSeconds(0);
+    const r1ok = {snapshot: {state: 'ready', facing: 'parked', channelGeneration: 1}};
+    const photo = (n, extra = {}) => ({
+      id: 's' + n, kind: 'photo', widthPx: 360, heightPx: 480, createdAtMs: NOW - n * 60_000,
+      isFavorite: false, isTrashed: false, uri: `file:///p/s${n}.jpg`, thumbnailUri: `file:///t/s${n}.jpg`, ...extra,
+    });
+    const store = {
+      assets: [photo(1), photo(2), photo(3, {isTrashed: true, trashExpiresAtMs: NOW + 20 * 86_400_000})],
+      // Three photos use 210,000 bytes: 70,000 each, so 2,800,000 free is about 40 photos.
+      capacity: {totalBytes: 11 * 1024 * 1024, freeBytes: 2_800_000, libraryBytes: 210_000},
+    };
+    const R1Log = [];
+    installNative({'camera.CameraFactory': cameraClass(R1Log, store), MediaLibrary: libraryClass(store), R1CameraStatus: r1Class(r1ok)});
+    screen = await mountApp();
+    await screen.act(settle);
+    assert.ok(screen.has('capacity'), screen.texts().join(' | '));
+    assert.ok(screen.texts().includes('About 40 photos left'), screen.texts().join(' | '));
+    const neutral = screen.tree.root.find(n => n.props.testID === 'capacity' && n.type === 'Text');
+    const {colors} = shared('src/ui/theme.ts');
+    void colors;
+    assert.notEqual(screen.styleOf(neutral).color, undefined);
+    const mutedColor = screen.styleOf(neutral).color;
+    await screen.unmount();
+
+    // Near full: 12 photos left suggests deleting some, still in the muted colour.
+    store.capacity = {...store.capacity, freeBytes: 840_000};
+    screen = await mountApp();
+    await screen.act(settle);
+    assert.ok(screen.has('capacity-low'));
+    assert.ok(screen.texts().includes('About 12 photos left. Delete some to make room.'));
+    const low = screen.tree.root.find(n => n.props.testID === 'capacity-low' && n.type === 'Text');
+    assert.equal(screen.styleOf(low).color, mutedColor, 'near full is not red');
+    assert.equal(shutter(screen).props.testID, 'shutter-ready', 'near full still takes photos');
+
+    // No free bytes but photos in Recently deleted: new photos replace them.
+    store.capacity = {...store.capacity, freeBytes: 0};
+    await screen.unmount();
+    screen = await mountApp();
+    await screen.act(settle);
+    assert.ok(screen.texts().includes(copy.camera.replacingDeleted));
+
+    // The store refuses: the full state, red, with both ways to make room.
+    store.captureFails = 'r1/storage-full: no trashed photos left to evict';
+    await screen.press(copy.camera.takePhoto);
+    await screen.act(settle);
+    assert.ok(screen.has('camera-full'), screen.texts().join(' | ') + ' :: ' + R1Log.slice(-4).join(','));
+    assert.equal(shutter(screen).props.testID, 'shutter-full');
+    assert.ok(screen.labels().includes(copy.camera.takePhotoUnavailable(copy.camera.fullShutter)));
+    assert.ok(screen.texts().includes(copy.camera.fullTitle));
+    assert.ok(screen.texts().includes(copy.codeLabel('r1/storage-full')));
+    const title = screen.tree.root.findAll(n => n.type === 'Text' && n.children.includes(copy.camera.fullTitle))[0];
+    assert.notEqual(screen.styleOf(title).color, mutedColor, 'full is the only red state');
+    assert.ok(screen.labels().includes(copy.camera.deletePhotos));
+
+    // Open Recently deleted: Delete all says the space is shared, then frees it.
+    await screen.press(copy.camera.openRecentlyDeleted);
+    await screen.act(settle);
+    assert.ok(screen.texts().includes(copy.trash.retention));
+    await screen.press(copy.actions.deleteAll);
+    assert.ok(screen.texts().includes(copy.actions.deleteSharedSpaceBody));
+    await screen.press(copy.actions.deleteConfirm(1));
+    await screen.act(settle);
+    assert.deepEqual(store.deleted, ['s3']);
+
+    // Back on the viewfinder the camera opens again and can take a photo.
+    store.captureFails = undefined;
+    store.capacity = {...store.capacity, freeBytes: 2_800_000};
+    await screen.act(async () => {
+      router.back();
+      await settle();
+    });
+    await screen.act(settle);
+    assert.equal(shutter(screen).props.testID, 'shutter-ready');
+    useNotice.getState().clear();
+    await screen.unmount();
+  }
+
   // 4. Permission refused.
   installNative({'camera.CameraFactory': cameraClass(log, {...state, permission: 'denied'}), MediaLibrary: libraryClass(state)});
   screen = await mountApp();
@@ -195,7 +280,7 @@ async function main() {
   await screen.unmount();
 
   assert.deepEqual([...unresolvedUtilities], [], 'every NYC-Tron class name resolved to a style');
-  console.log('PASS Camera routes: error, starting, ready, saved, timer, R1 heat, offline, permission');
+  console.log('PASS Camera routes: error, starting, ready, saved, timer, R1 heat, offline, R1 near full and full, permission');
   process.exit(0);
 }
 

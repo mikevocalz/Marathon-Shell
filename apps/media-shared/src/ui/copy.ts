@@ -63,6 +63,8 @@ export const copy = {
     deleteAllTitle: (n: number) => `Delete all ${photos(n)}?`,
     deleteAllBody: "This can't be undone.",
     deleteConfirm: (n: number) => `Delete ${photos(n)}`,
+    /** R1 only: kept and recently deleted photos share one small store. */
+    deleteSharedSpaceBody: "Recently deleted shares space with your photos. Deleting these makes room for new ones. This can't be undone.",
   },
 
   albums: {
@@ -160,6 +162,15 @@ export const copy = {
     paused: 'Camera paused',
     pausedLine: 'Camera stops while another app is in front.',
     resume: 'Resume',
+    // R1 storage (PHASE0 6a): plain counts, neutral until the store is full.
+    photosLeft: (n: number) => `About ${photos(n)} left`,
+    photosLeftLow: (n: number) => `About ${photos(n)} left. Delete some to make room.`,
+    replacingDeleted: 'Full. New photos replace ones in Recently deleted.',
+    fullTitle: 'R1 is full.',
+    fullLine: 'Delete photos to take more. Emptying Recently deleted frees space right away.',
+    fullShutter: 'R1 is full',
+    openRecentlyDeleted: 'Open Recently deleted',
+    deletePhotos: 'Delete photos',
   },
 
   settings: {
@@ -188,6 +199,7 @@ export const copy = {
     'capture/failed': {title: "Couldn't take the photo.", line: 'Try again.'},
     'storage/full': {title: 'Storage is full.', line: 'Delete some photos or videos to take more.'},
     'storage/write-failed': {title: "Photo wasn't saved.", line: 'Free up space and try again.'},
+    'r1/storage-full': {title: 'R1 is full.', line: 'Delete photos to take more. Emptying Recently deleted frees space right away.'},
   } as Record<string, {title: string; line: string} | undefined>,
   cameraMissing: {title: "This build can't use the camera", line: 'The camera backend is not part of this build yet.'},
 } as const;
