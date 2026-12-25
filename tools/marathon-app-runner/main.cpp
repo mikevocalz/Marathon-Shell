@@ -569,8 +569,15 @@ int main(int argc, char *argv[]) {
     const QString     appPath     = info.value(QStringLiteral("absolutePath")).toString();
     const QString     entryPoint  = info.value(QStringLiteral("entryPoint")).toString();
     const QStringList permissions = info.value(QStringLiteral("permissions")).toStringList();
+    // An app with a reactNative entry has no QML entry point: the shell runs
+    // it in the React Native QNX host (marathon_apps::react_native).
+    if (entryPoint.isEmpty()) {
+        qCritical() << "[marathon-app-runner]" << appId
+                    << "has no QML entry point; the React Native QNX host runs it";
+        return 3;
+    }
 
-    const bool        viewPrewarmed = pooledView != nullptr;
+    const bool                  viewPrewarmed = pooledView != nullptr;
     std::unique_ptr<QQuickView> ownedView =
         pooledView ? std::move(pooledView) : std::make_unique<QQuickView>();
     QQuickView &view = *ownedView;

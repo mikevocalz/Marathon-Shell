@@ -36,6 +36,46 @@ const UNTHEMED_FLATPAK: &str = "flatpak run --nofilesystem=xdg-config/gtk-4.0 \
 
 /// Consume only the attempt that failed. A retry can use the same command,
 /// and a running replacement keeps its launch and window state.
+/// The host command for `app_id` when its manifest has a `reactNative` entry,
+/// `None` for a QML app, or why the host cannot run it.
+fn react_native_launch(
+    app_id: &str,
+) -> Result<Option<marathon_apps::react_native::Launch>, marathon_apps::react_native::LaunchError> {
+    use marathon_apps::react_native::{plan, Host};
+    let Some(manifest) = apps::manifest(app_id).filter(marathon_apps::apps::App::is_react_native)
+    else {
+        return Ok(None);
+    };
+    plan(&manifest, &Host::installed()?).map(Some)
+}
+
+/// The QML runner's or the React Native host's command for `runner`, with a
+/// pending route in the environment. Only the QML runner takes `--route`.
+fn runner_command(
+    runner: &sandbox::Runner,
+    react_native: Option<&marathon_apps::react_native::Launch>,
+    policy: &sandbox::LaunchPolicy,
+    route: Option<(String, String)>,
+    env: &mut Map,
+) -> sandbox::RunnerCommand {
+    let mut command = react_native.map_or_else(
+        || sandbox::command(runner, &pool::runner_path(), policy),
+        |launch| sandbox::react_native_command(runner, launch, policy),
+    );
+    if let Some((route, params)) = route {
+        if react_native.is_none() {
+            command
+                .arguments
+                .extend(["--route".to_owned(), route.clone()]);
+        }
+        env.insert(q("MARATHON_APP_ROUTE"), QVariant::from(&q(&route)));
+        if !params.is_empty() {
+            env.insert(q("MARATHON_APP_ROUTE_PARAMS"), QVariant::from(&q(&params)));
+        }
+    }
+    command
+}
+
 fn take_failed_launch(state: &mut TasksRust, request_id: &str) -> Option<(Launch, bool)> {
     let launch = state.pending_launches.remove(request_id)?;
     let current = !state
@@ -767,6 +807,15 @@ impl Tasks {
                 return false;
             }
         };
+        // An app with a reactNative entry runs in the React Native QNX host
+        // the OS installed, never in a QML runner or a spare.
+        let react_native = match react_native_launch(&app.id) {
+            Ok(launch) => launch,
+            Err(error) => {
+                self.as_mut().reject_launch(app, &error.to_string());
+                return false;
+            }
+        };
         let webengine = sandbox::uses_webengine(&runner);
         let camera = sandbox::uses_camera(&runner);
         if !self.background_launches.contains(&app.id) {
@@ -778,6 +827,7 @@ impl Tasks {
         // environment or home is per app.
         let terminal = app.permissions.iter().any(|p| p == "terminal");
         if policy.is_sandboxed()
+            && react_native.is_none()
             && runner.install_root.as_os_str().is_empty()
             && !webengine
             && !camera
@@ -814,16 +864,8 @@ impl Tasks {
                 return false;
             }
         }
-        let mut command = sandbox::command(&runner, &pool::runner_path(), &policy);
-        if let Some((route, params)) = self.as_mut().take_route() {
-            command
-                .arguments
-                .extend(["--route".to_owned(), route.clone()]);
-            env.insert(q("MARATHON_APP_ROUTE"), QVariant::from(&q(&route)));
-            if !params.is_empty() {
-                env.insert(q("MARATHON_APP_ROUTE_PARAMS"), QVariant::from(&q(&params)));
-            }
-        }
+        let route = self.as_mut().take_route();
+        let command = runner_command(&runner, react_native.as_ref(), &policy, route, &mut env);
         let launch = Launch {
             app_id: app.id.clone(),
             name: app.name.clone(),
