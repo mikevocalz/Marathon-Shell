@@ -8,6 +8,7 @@ mod edit;
 mod page;
 mod scan;
 mod schema;
+mod store;
 mod thumbs;
 mod trash;
 
@@ -20,12 +21,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 
 pub use edit::{
-    apply_geometry, Crop, CropRect, Develop, Edit, EditError, Filter, Geometry, Look, Recipe,
-    Rotation, EXPOSURE_EV, FILTER_WARMTH, MAX_TILE_PIXELS, MAX_TILE_SIDE, NEUTRAL_KELVIN,
-    TILE_SIDE, VIVID_SATURATION,
+    apply_geometry, Crop, CropRect, Develop, Edit, EditError, ExportOptions, Filter, Geometry,
+    Look, Recipe, Rotation, EXPOSURE_EV, FILTER_WARMTH, MAX_TILE_PIXELS, MAX_TILE_SIDE,
+    NEUTRAL_KELVIN, TILE_SIDE, VIVID_SATURATION,
 };
 pub use page::{Cursor, Page, Query};
 pub use scan::{album, walk, Found, Kind};
+pub use store::{DirectoryStore, MemoryStore, Space, Store, STORAGE_FULL};
 pub use thumbs::{decodable, oriented_dimensions, thumb_path, thumbnail};
 pub use trash::{Purged, CLOCK_FLOOR_MS, TRASH_DAYS};
 
@@ -47,6 +49,10 @@ pub enum LibraryError {
     /// The database was written by a newer build.
     #[error("media database is schema version {found}; this build reads up to {supported}")]
     Schema { found: u32, supported: u32 },
+    /// The store has no room even with the trash emptied; nothing that is
+    /// kept was deleted. Its message starts with [`STORAGE_FULL`].
+    #[error("r1/storage-full: {needed} bytes needed, {free} free with the trash empty")]
+    StorageFull { needed: u64, free: u64 },
     /// No item has this id.
     #[error("no media item {0}")]
     NotFound(i64),
@@ -117,6 +123,10 @@ pub struct Album {
     pub photo_count: i64,
     /// The path of one photo in it.
     pub cover_path: String,
+    /// The id of that photo.
+    pub cover_id: i64,
+    /// Its thumbnail's path; empty when it has none.
+    pub cover_thumbnail_path: String,
     /// The newest photo's timestamp, milliseconds since the epoch.
     pub last_modified: i64,
 }
@@ -146,6 +156,16 @@ pub(crate) const ITEM_COLUMNS: &str = "id, type, path,
      IFNULL(album, ''), favourite, trashed_at";
 
 impl Item {
+    /// When `purge_expired` deletes it: `TRASH_DAYS` after it was
+    /// trashed. `None` outside the trash, and for a trash time from before
+    /// `CLOCK_FLOOR_MS`, which the first purge after the clock is set
+    /// replaces with that purge's time.
+    pub fn trash_expires_at_ms(&self) -> Option<i64> {
+        self.trashed_at
+            .filter(|&t| t >= CLOCK_FLOOR_MS)
+            .map(|t| t.saturating_add(trash::TRASH_MS))
+    }
+
     /// An item from a row selected with `ITEM_COLUMNS`, from a query that
     /// keeps to the types this build knows.
     pub(crate) fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
@@ -352,15 +372,21 @@ impl Library {
     /// The albums of photos, the one with the newest photo first.
     pub fn albums(&self) -> Result<Vec<Album>, LibraryError> {
         let mut query = self.db.prepare(
-            "SELECT album, COUNT(*), MIN(path), MAX(timestamp) AS last FROM media
-             WHERE type = 'photo' AND trashed_at IS NULL GROUP BY album ORDER BY last DESC",
+            "SELECT a.album, a.n, a.cover, m.id,
+                    IIF(m.thumbnail_path = '-', '', IFNULL(m.thumbnail_path, '')), a.last
+             FROM (SELECT album, COUNT(*) AS n, MIN(path) AS cover, MAX(timestamp) AS last
+                   FROM media WHERE type = 'photo' AND trashed_at IS NULL GROUP BY album) AS a
+             JOIN media AS m ON m.path = a.cover
+             ORDER BY a.last DESC",
         )?;
         let rows = query.query_map([], |r| {
             Ok(Album {
                 id: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
                 photo_count: r.get(1)?,
                 cover_path: r.get(2)?,
-                last_modified: r.get(3)?,
+                cover_id: r.get(3)?,
+                cover_thumbnail_path: r.get(4)?,
+                last_modified: r.get(5)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -373,6 +399,18 @@ impl Library {
             [kind.as_str()],
             |r| r.get(0),
         )?)
+    }
+
+    /// Item `id`, in the trash or not; `None` if there is none.
+    pub fn item(&self, id: i64) -> Result<Option<Item>, LibraryError> {
+        Ok(self
+            .db
+            .query_row(
+                &format!("SELECT {ITEM_COLUMNS} FROM media WHERE id = ?"),
+                [id],
+                Item::from_row,
+            )
+            .optional()?)
     }
 
     /// Files of `kind` (of `album`, or all), newest first, not counting

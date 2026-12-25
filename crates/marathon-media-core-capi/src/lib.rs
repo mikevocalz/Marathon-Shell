@@ -18,7 +18,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use marathon_media_core::{walk, Cursor, Item, Kind, Library, LibraryError, Query};
+use marathon_media_core::{
+    walk, CropRect, Cursor, DirectoryStore, Edit, EditError, ExportOptions, Filter, Item, Kind,
+    Library, LibraryError, Query, Recipe, Store, STORAGE_FULL, TRASH_DAYS,
+};
 use rusqlite::ErrorCode;
 
 pub const MMC_OK: i32 = 0;
@@ -79,6 +82,7 @@ pub struct MmcItem {
     pub album_len: u32,
     pub kind: u8,
     pub reserved: [u8; 3],
+    pub trash_expires_at_ms: i64,
 }
 
 #[repr(C)]
@@ -120,6 +124,40 @@ pub struct MmcConfig {
     pub thumb_px: u32,
     pub store: u8,
     pub reserved: [u8; 3],
+    pub capacity_bytes: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MmcCapacity {
+    pub used_bytes: u64,
+    pub total_bytes: u64,
+    pub photos_remaining: i64,
+    pub trash_days: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MmcCropRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MmcEditRecipe {
+    pub crop: MmcCropRect,
+    pub exposure: f64,
+    pub contrast: f64,
+    pub warmth: f64,
+    pub rotation_quarter_turns: u8,
+    pub flipped: u8,
+    pub has_crop: u8,
+    pub filter: u8,
+    pub reserved: [u8; 4],
 }
 
 /// Cancellation and progress for one long call.
@@ -152,11 +190,31 @@ impl From<LibraryError> for Fail {
             {
                 MMC_FULL
             }
+            LibraryError::Write { source, .. }
+                if source.kind() == std::io::ErrorKind::StorageFull =>
+            {
+                MMC_FULL
+            }
+            LibraryError::StorageFull { .. } => MMC_FULL,
             LibraryError::Schema { .. } => MMC_UNSUPPORTED,
-            LibraryError::IdRange(_) => MMC_INVALID,
+            LibraryError::NotFound(_) => MMC_NOT_FOUND,
+            LibraryError::IdRange(_)
+            | LibraryError::NotAPhoto(_)
+            | LibraryError::Edit(
+                EditError::Recipe(_)
+                | EditError::CropOutOfRange { .. }
+                | EditError::PreviewSize
+                | EditError::Quality(_)
+                | EditError::ExportSize,
+            ) => MMC_INVALID,
             _ => MMC_IO,
         };
-        Self(status, e.to_string())
+        let message = e.to_string();
+        // Every MMC_FULL message starts with the stable code.
+        if status == MMC_FULL && !message.starts_with(STORAGE_FULL) {
+            return Self(status, format!("{STORAGE_FULL}: {message}"));
+        }
+        Self(status, message)
     }
 }
 
@@ -175,6 +233,8 @@ struct Handle {
     /// would otherwise take the lock straight back, stops at its next item.
     closing: AtomicBool,
     roots: Vec<PathBuf>,
+    /// Where `mmc_import` writes: the first root. Locked after `library`.
+    store: Option<Mutex<DirectoryStore>>,
 }
 
 impl Handle {
@@ -351,6 +411,10 @@ pub unsafe extern "C" fn mmc_open(cfg: *const MmcConfig, err: *mut MmcError) -> 
             .map(|r| unsafe { text(*r, "root") }.map(PathBuf::from))
             .collect::<Result<Vec<_>, _>>()?;
         let library = Library::open(Path::new(db), PathBuf::from(thumbs), cfg.thumb_px)?;
+        let budget = (cfg.capacity_bytes != 0).then_some(cfg.capacity_bytes);
+        let store = roots
+            .first()
+            .map(|dir| Mutex::new(DirectoryStore::new(dir.clone(), budget)));
         let lib = NEXT_LIBRARY.fetch_add(1, Ordering::Relaxed);
         registry().insert(
             lib,
@@ -358,6 +422,7 @@ pub unsafe extern "C" fn mmc_open(cfg: *const MmcConfig, err: *mut MmcError) -> 
                 library: Mutex::new(Some(library)),
                 closing: AtomicBool::new(false),
                 roots,
+                store,
             }),
         );
         opened = lib;
@@ -437,6 +502,126 @@ pub unsafe extern "C" fn mmc_scan(
     status
 }
 
+fn store(handle: &Handle) -> Result<MutexGuard<'_, DirectoryStore>, Fail> {
+    let store = handle
+        .store
+        .as_ref()
+        .ok_or_else(|| invalid("the library has no roots to store files in"))?;
+    Ok(store.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// How full the store (the first root) is.
+///
+/// # Safety
+/// `out` is writable; `err` as in `mmc_open`.
+#[no_mangle]
+pub unsafe extern "C" fn mmc_capacity(
+    lib: MmcLibrary,
+    out: *mut MmcCapacity,
+    err: *mut MmcError,
+) -> i32 {
+    with(err, lib, |handle, _| {
+        if out.is_null() {
+            return Err(invalid("out is NULL"));
+        }
+        let space = store(handle)?.space()?;
+        let capacity = MmcCapacity {
+            used_bytes: space.used,
+            total_bytes: space.total,
+            photos_remaining: space
+                .photos_remaining()
+                .map_or(-1, |n| i64::try_from(n).unwrap_or(i64::MAX)),
+            trash_days: u32::try_from(TRASH_DAYS).unwrap_or(u32::MAX),
+            reserved: 0,
+        };
+        // SAFETY: `out` is not NULL (checked) and writable (caller).
+        unsafe { out.write(capacity) };
+        Ok(())
+    })
+}
+
+/// Writes a new photo or video into the store and indexes it. Makes room
+/// by deleting trashed items, longest in the trash first; never deletes
+/// anything else. When the whole trash would not free enough, `MMC_FULL`
+/// (message starting `r1/storage-full`) and nothing is deleted.
+///
+/// # Safety
+/// `name` is valid for the call; `bytes` points to `len` readable bytes
+/// (or `len` is 0); `out_id` is NULL or writable; `err` as in `mmc_open`.
+#[no_mangle]
+pub unsafe extern "C" fn mmc_import(
+    lib: MmcLibrary,
+    name: MmcStr,
+    bytes: *const u8,
+    len: usize,
+    kind: u8,
+    taken_ms: i64,
+    out_id: *mut i64,
+    err: *mut MmcError,
+) -> i32 {
+    let mut id = 0;
+    let status = with(err, lib, |handle, library| {
+        // SAFETY: forwarded from the caller.
+        let name = unsafe { text(name, "name") }?;
+        if name.is_empty() || name.contains('/') || name == "." || name == ".." {
+            return Err(invalid("name is a plain file name"));
+        }
+        let kind = match kind {
+            0 => Kind::Photo,
+            1 => Kind::Video,
+            other => return Err(invalid(format!("kind {other} is not a kind"))),
+        };
+        let bytes = match (bytes.is_null(), len) {
+            (_, 0) => &[][..],
+            (true, _) => return Err(invalid("bytes is NULL")),
+            // SAFETY: `bytes` points to `len` readable bytes (caller).
+            (false, n) => unsafe { std::slice::from_raw_parts(bytes, n) },
+        };
+        id = library.import(&mut *store(handle)?, name, bytes, kind, taken_ms)?;
+        Ok(())
+    });
+    // SAFETY: forwarded from the caller.
+    unsafe { put(out_id, id) };
+    status
+}
+
+/// # Safety
+/// `recipe` is NULL or points to a readable `MmcEditRecipe`.
+unsafe fn recipe(recipe: *const MmcEditRecipe) -> Result<Recipe, Fail> {
+    // SAFETY: forwarded from the caller.
+    let Some(r) = (unsafe { recipe.as_ref() }) else {
+        return Err(invalid("recipe is NULL"));
+    };
+    let filter = match r.filter {
+        0 => Filter::None,
+        1 => Filter::Mono,
+        2 => Filter::Warm,
+        3 => Filter::Cool,
+        4 => Filter::Vivid,
+        other => return Err(invalid(format!("filter {other} is not a filter"))),
+    };
+    Ok(Recipe {
+        rotation_quarter_turns: r.rotation_quarter_turns,
+        flipped: r.flipped != 0,
+        crop: (r.has_crop != 0).then_some(CropRect {
+            x: r.crop.x,
+            y: r.crop.y,
+            width: r.crop.width,
+            height: r.crop.height,
+        }),
+        exposure: r.exposure,
+        contrast: r.contrast,
+        warmth: r.warmth,
+        filter,
+    })
+}
+
+/// The edit `recipe` means for photo `id`.
+fn edit_of(library: &Library, id: i64, recipe: &Recipe) -> Result<Edit, Fail> {
+    let (width, height) = library.photo_size(id)?;
+    Ok(recipe.to_edit(width, height).map_err(LibraryError::from)?)
+}
+
 /// Appends `s` to the page's strings; its offset and length.
 fn push(strings: &mut Vec<u8>, s: &str) -> Result<(u32, u32), Fail> {
     let too_big = |e: std::num::TryFromIntError| invalid(format!("page strings exceed 4 GiB: {e}"));
@@ -475,6 +660,7 @@ fn item(i: &Item, strings: &mut Vec<u8>) -> Result<MmcItem, Fail> {
             Kind::Video => 1,
         },
         reserved: [0; 3],
+        trash_expires_at_ms: i.trash_expires_at_ms().unwrap_or(0),
     })
 }
 
@@ -569,6 +755,169 @@ fn json_string(json: &mut String, s: &str) {
     json.push('"');
 }
 
+/// A `file://` URI for an absolute path: every byte but unreserved ones
+/// and `/` percent-encoded (RFC 3986), so spaces and `#` survive.
+fn file_uri(path: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut uri = String::from("file://");
+    for &b in path.as_bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
+            uri.push(char::from(b));
+        } else {
+            uri.extend([
+                '%',
+                char::from(HEX[usize::from(b >> 4)]),
+                char::from(HEX[usize::from(b & 0xf)]),
+            ]);
+        }
+    }
+    uri
+}
+
+/// The size of photo `id` as shown (EXIF orientation applied).
+///
+/// # Safety
+/// `out_width` and `out_height` are NULL or writable; `err` as in `mmc_open`.
+#[no_mangle]
+pub unsafe extern "C" fn mmc_photo_size(
+    lib: MmcLibrary,
+    id: i64,
+    out_width: *mut u32,
+    out_height: *mut u32,
+    err: *mut MmcError,
+) -> i32 {
+    let mut size = (0, 0);
+    let status = with(err, lib, |_, library| {
+        size = library.photo_size(id)?;
+        Ok(())
+    });
+    // SAFETY: forwarded from the caller.
+    unsafe {
+        put(out_width, size.0);
+        put(out_height, size.1);
+    }
+    status
+}
+
+/// Photo `id` with `recipe` applied, fitted to `max_edge_px`, as straight
+/// RGBA8; free `out_rgba` with `mmc_free_bytes`.
+///
+/// # Safety
+/// `recipe` is readable; `out_rgba` is writable; `out_width` and
+/// `out_height` are NULL or writable; `err` as in `mmc_open`.
+#[no_mangle]
+pub unsafe extern "C" fn mmc_render_preview(
+    lib: MmcLibrary,
+    id: i64,
+    recipe: *const MmcEditRecipe,
+    max_edge_px: u32,
+    out_rgba: *mut MmcBytes,
+    out_width: *mut u32,
+    out_height: *mut u32,
+    err: *mut MmcError,
+) -> i32 {
+    let mut size = (0, 0);
+    let status = with(err, lib, |_, library| {
+        if out_rgba.is_null() {
+            return Err(invalid("out_rgba is NULL"));
+        }
+        // SAFETY: forwarded from the caller.
+        let recipe = unsafe { self::recipe(recipe) }?;
+        let image = library.render_preview(id, &edit_of(library, id, &recipe)?, max_edge_px)?;
+        size = image.dimensions();
+        // SAFETY: `out_rgba` is not NULL (checked) and writable (caller).
+        unsafe { out_rgba.write(bytes(image.into_raw())) };
+        Ok(())
+    });
+    // SAFETY: forwarded from the caller.
+    unsafe {
+        put(out_width, size.0);
+        put(out_height, size.1);
+    }
+    status
+}
+
+/// The same preview written to `path` as a JPEG, replacing the file in one
+/// rename; its size.
+///
+/// # Safety
+/// `recipe` is readable; `path` is valid for the call; `out_width` and
+/// `out_height` are NULL or writable; `err` as in `mmc_open`.
+#[no_mangle]
+pub unsafe extern "C" fn mmc_render_preview_to_file(
+    lib: MmcLibrary,
+    id: i64,
+    recipe: *const MmcEditRecipe,
+    max_edge_px: u32,
+    path: MmcStr,
+    out_width: *mut u32,
+    out_height: *mut u32,
+    err: *mut MmcError,
+) -> i32 {
+    let mut size = (0, 0);
+    let status = with(err, lib, |_, library| {
+        // SAFETY: forwarded from the caller.
+        let (recipe, path) = unsafe { (self::recipe(recipe)?, text(path, "path")?) };
+        if path.is_empty() {
+            return Err(invalid("path is empty"));
+        }
+        let edit = edit_of(library, id, &recipe)?;
+        size = library.write_preview(id, &edit, max_edge_px, Path::new(path))?;
+        Ok(())
+    });
+    // SAFETY: forwarded from the caller.
+    unsafe {
+        put(out_width, size.0);
+        put(out_height, size.1);
+    }
+    status
+}
+
+/// Saves photo `id` with `recipe` applied as a new JPEG beside it, added
+/// to the library: its id in `out_id` and its path in `out_path` (free
+/// with `mmc_free_bytes`). The original is left as it was.
+///
+/// # Safety
+/// `recipe` is readable; `out_id` is NULL or writable; `out_path` is
+/// writable; `err` as in `mmc_open`.
+#[no_mangle]
+pub unsafe extern "C" fn mmc_export_copy(
+    lib: MmcLibrary,
+    id: i64,
+    recipe: *const MmcEditRecipe,
+    quality: u8,
+    max_edge_px: u32,
+    out_id: *mut i64,
+    out_path: *mut MmcBytes,
+    err: *mut MmcError,
+) -> i32 {
+    let mut new = 0;
+    let status = with(err, lib, |_, library| {
+        if out_path.is_null() {
+            return Err(invalid("out_path is NULL"));
+        }
+        // SAFETY: forwarded from the caller.
+        let recipe = unsafe { self::recipe(recipe) }?;
+        let options = ExportOptions {
+            quality,
+            max_edge: (max_edge_px != 0).then_some(max_edge_px),
+        };
+        let made = library.export_edit_with(id, &edit_of(library, id, &recipe)?, options)?;
+        let path = library
+            .item(made)?
+            .map(|i| i.path)
+            .ok_or_else(|| Fail(MMC_IO, format!("export {made} is not in the library")))?;
+        // SAFETY: `out_path` is not NULL (checked) and writable (caller).
+        unsafe { out_path.write(bytes(path.into_bytes())) };
+        // Only once every output is written, so a failure reports id 0.
+        new = made;
+        Ok(())
+    });
+    // SAFETY: forwarded from the caller.
+    unsafe { put(out_id, new) };
+    status
+}
+
 /// The albums as JSON; free `out_json` with `mmc_free_bytes`.
 ///
 /// # Safety
@@ -594,6 +943,12 @@ pub unsafe extern "C" fn mmc_albums(
             json.push_str(&a.photo_count.to_string());
             json.push_str(",\"cover\":");
             json_string(&mut json, &a.cover_path);
+            json.push_str(",\"coverAssetId\":");
+            json.push_str(&a.cover_id.to_string());
+            if !a.cover_thumbnail_path.is_empty() {
+                json.push_str(",\"coverThumbnailUri\":");
+                json_string(&mut json, &file_uri(&a.cover_thumbnail_path));
+            }
             json.push_str(",\"lastModified\":");
             json.push_str(&a.last_modified.to_string());
             json.push('}');

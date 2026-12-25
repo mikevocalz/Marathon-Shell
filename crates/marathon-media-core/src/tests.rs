@@ -611,6 +611,16 @@ fn an_unset_clock_never_empties_the_trash() {
     let (lib, ids) = trip(dir.path());
     lib.trash(&[ids[0]], 5_000).unwrap();
     lib.trash(&[ids[1]], JUNE).unwrap();
+    let expiry = |id| {
+        lib.trashed()
+            .unwrap()
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .trash_expires_at_ms()
+    };
+    assert_eq!(expiry(ids[0]), None, "a 1970 trash time has no expiry yet");
+    assert_eq!(expiry(ids[1]), Some(JUNE + TRASH_DAYS * DAY_MS));
     assert_eq!(
         lib.purge_expired(40 * DAY_MS).unwrap().deleted,
         Vec::<i64>::new()
@@ -622,16 +632,56 @@ fn an_unset_clock_never_empties_the_trash() {
     let first = lib.trashed().unwrap();
     let boot = first.iter().find(|i| i.id == ids[0]).unwrap();
     assert_eq!(boot.trashed_at, Some(set));
+    assert_eq!(expiry(ids[0]), Some(set + TRASH_DAYS * DAY_MS));
+    assert_eq!(
+        lib.purge_expired(set + TRASH_DAYS * DAY_MS - 1)
+            .unwrap()
+            .deleted,
+        [ids[1]],
+        "the reported expiry is when the purge deletes it"
+    );
     // Back to before either was trashed: nothing is old enough.
     assert_eq!(
         lib.purge_expired(JUNE - DAY_MS).unwrap().deleted,
         Vec::<i64>::new()
     );
     let purged = lib.purge_expired(set + TRASH_DAYS * DAY_MS).unwrap();
-    let (mut deleted, mut both) = (purged.deleted, vec![ids[0], ids[1]]);
-    deleted.sort_unstable();
-    both.sort_unstable();
-    assert_eq!(deleted, both);
+    assert_eq!(purged.deleted, [ids[0]]);
+}
+
+/// An album names its cover photo's id and thumbnail, both of the photo
+/// at `cover_path`; a trashed cover gives way to the next photo.
+#[test]
+fn an_album_names_its_cover_and_its_thumbnail() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, ids) = trip(dir.path());
+    let cover = |lib: &Library| lib.albums().unwrap().remove(0);
+    let first = cover(&lib);
+    let item = |id| {
+        lib.items(Kind::Photo, None)
+            .unwrap()
+            .into_iter()
+            .find(|i| i.id == id)
+            .unwrap()
+    };
+    let a = item(ids[0]);
+    assert_eq!(
+        (
+            first.cover_id,
+            &first.cover_path,
+            &first.cover_thumbnail_path
+        ),
+        (a.id, &a.path, &a.thumbnail_path)
+    );
+    assert!(Path::new(&first.cover_thumbnail_path).is_file());
+
+    lib.trash(&[ids[0]], JUNE).unwrap();
+    let b = item(ids[1]);
+    let next = cover(&lib);
+    assert_eq!(
+        (next.cover_id, next.cover_thumbnail_path, next.photo_count),
+        (b.id, b.thumbnail_path, 2)
+    );
 }
 
 /// Deleting from the trash removes only trashed items.
@@ -883,4 +933,162 @@ fn listings_use_an_index_in_order() {
             );
         }
     }
+}
+
+/// A library with an in-memory store of `total` bytes holding `kept`
+/// photos and `trashed` trashed ones (trashed oldest first), 100 bytes each.
+fn full(
+    dir: &Path,
+    total: u64,
+    kept: usize,
+    trashed: usize,
+) -> (Library, MemoryStore, Vec<i64>, Vec<i64>) {
+    let lib = Library::open(&dir.join("lib.db"), dir.join("thumbs"), 64).unwrap();
+    let mut store = MemoryStore::new(total);
+    let mut add = |n: usize| {
+        lib.import(
+            &mut store,
+            &format!("p{n}.jpg"),
+            &[0; 100],
+            Kind::Photo,
+            JUNE,
+        )
+        .unwrap()
+    };
+    let keep: Vec<i64> = (0..kept).map(&mut add).collect();
+    let bin: Vec<i64> = (kept..kept + trashed).map(&mut add).collect();
+    for (age, id) in bin.iter().enumerate() {
+        lib.trash(&[*id], JUNE + i64::try_from(age).unwrap())
+            .unwrap();
+    }
+    (lib, store, keep, bin)
+}
+
+fn ids_in(lib: &Library) -> Vec<i64> {
+    let mut ids: Vec<i64> = lib
+        .db
+        .prepare("SELECT id FROM media ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    ids.sort_unstable();
+    ids
+}
+
+#[test]
+fn a_store_reports_what_is_used_free_and_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, store, _, _) = full(dir.path(), 1000, 3, 1);
+    let space = store.space().unwrap();
+    assert_eq!((space.used, space.total, space.files), (400, 1000, 4));
+    assert_eq!((space.free(), space.photos_remaining()), (600, Some(6)));
+    assert_eq!(
+        MemoryStore::new(10).space().unwrap().photos_remaining(),
+        None
+    );
+}
+
+#[test]
+fn a_full_store_empties_the_oldest_trash_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, mut store, keep, bin) = full(dir.path(), 500, 2, 3);
+    // 500 used of 500: a 150-byte photo needs the two oldest trashed.
+    let new = lib
+        .import(&mut store, "new.jpg", &[0; 150], Kind::Photo, JUNE)
+        .unwrap();
+    let mut left = keep;
+    left.extend([bin[2], new]);
+    assert_eq!(ids_in(&lib), left);
+    assert_eq!(store.space().unwrap().used, 450);
+}
+
+#[test]
+fn a_full_store_with_no_trash_refuses_and_deletes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, mut store, keep, _) = full(dir.path(), 300, 3, 0);
+    let err = lib
+        .import(&mut store, "new.jpg", &[0; 100], Kind::Photo, JUNE)
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            LibraryError::StorageFull {
+                needed: 100,
+                free: 0
+            }
+        ),
+        "{err}"
+    );
+    assert!(err.to_string().starts_with(STORAGE_FULL));
+    assert_eq!(ids_in(&lib), keep);
+    assert!(!store.contains(Path::new("/memory/new.jpg")));
+}
+
+#[test]
+fn a_photo_the_trash_cannot_make_room_for_leaves_the_trash_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, mut store, keep, bin) = full(dir.path(), 400, 2, 2);
+    let err = lib
+        .import(&mut store, "huge.jpg", &[0; 250], Kind::Photo, JUNE)
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            LibraryError::StorageFull {
+                needed: 250,
+                free: 200
+            }
+        ),
+        "{err}"
+    );
+    assert_eq!(ids_in(&lib), [keep, bin].concat());
+}
+
+#[test]
+fn a_directory_store_writes_new_files_and_counts_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = DirectoryStore::new(dir.path().join("DCIM/Camera"), Some(1_000));
+    let path = store.write("a.jpg", &[1; 300]).unwrap();
+    assert_eq!(fs::read(&path).unwrap().len(), 300);
+    let space = store.space().unwrap();
+    assert_eq!((space.used, space.files, space.free()), (300, 1, 700));
+    assert!(matches!(
+        store.write("a.jpg", &[2; 10]),
+        Err(LibraryError::Io { .. })
+    ));
+    assert_eq!(fs::read(&path).unwrap(), vec![1; 300]);
+}
+
+#[test]
+fn trashed_at_the_same_moment_goes_in_id_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, mut store, keep, bin) = full(dir.path(), 400, 1, 3);
+    lib.restore(&bin).unwrap();
+    lib.trash(&bin, JUNE).unwrap();
+    lib.import(&mut store, "new.jpg", &[0; 100], Kind::Photo, JUNE)
+        .unwrap();
+    let left = ids_in(&lib);
+    assert!(!left.contains(&bin[0]) && left.contains(&bin[1]) && left.contains(&keep[0]));
+}
+
+#[test]
+fn trash_outside_the_store_is_not_counted_or_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(&dir.path().join("lib.db"), dir.path().join("thumbs"), 64).unwrap();
+    let elsewhere = dir.path().join("Pictures/Old/a.jpg");
+    fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
+    fs::write(&elsewhere, [0; 500]).unwrap();
+    lib.add(&Found::new(elsewhere.to_str().unwrap(), Kind::Photo, JUNE))
+        .unwrap();
+    let old = ids_in(&lib);
+    lib.trash(&old, JUNE).unwrap();
+    let mut store = DirectoryStore::new(dir.path().join("DCIM"), Some(50));
+    let err = lib
+        .import(&mut store, "new.jpg", &[0; 100], Kind::Photo, JUNE)
+        .unwrap_err();
+    assert!(matches!(err, LibraryError::StorageFull { .. }), "{err}");
+    assert_eq!(ids_in(&lib), old);
+    assert!(elsewhere.exists());
 }

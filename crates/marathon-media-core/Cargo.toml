@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# statvfs, for the free space of a DirectoryStore (std has no call for it).
+libc = "0.2.191"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 # System SQLite: Alpine's libsqlite3 on Marathon Linux, the SDP's
 # libsqlite3 3.50.4 on QNX (stripped QNX probe: 1,778,168 B against

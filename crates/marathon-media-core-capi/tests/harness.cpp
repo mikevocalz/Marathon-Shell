@@ -1,6 +1,7 @@
 // C++ side of the C ABI, built with ASan and UBSan by
 // scripts/ci/media-core-capi-sanitizers.sh: open, scan, page through
-// with every page freed, a caught panic, and a double close.
+// with every page freed, an edit previewed and exported, a caught panic,
+// and a double close.
 // Usage: harness <empty scratch directory>
 
 #include "marathon_media_core.h"
@@ -17,10 +18,14 @@
 
 // The layouts src/lib.rs's structs_match_the_header pins on the Rust side.
 static_assert(sizeof(MmcError) == 16);
-static_assert(sizeof(MmcItem) == 64 && offsetof(MmcItem, kind) == 60);
+static_assert(sizeof(MmcItem) == 72 && offsetof(MmcItem, kind) == 60 &&
+              offsetof(MmcItem, trash_expires_at_ms) == 64);
 static_assert(sizeof(MmcQuery) == 48 && offsetof(MmcQuery, has_album) == 40);
 static_assert(sizeof(MmcPage) == 48 && offsetof(MmcPage, next) == 32);
-static_assert(sizeof(MmcConfig) == 56 && offsetof(MmcConfig, thumb_px) == 48);
+static_assert(sizeof(MmcConfig) == 64 && offsetof(MmcConfig, capacity_bytes) == 56);
+static_assert(sizeof(MmcCapacity) == 32);
+static_assert(sizeof(MmcEditRecipe) == 64 && offsetof(MmcEditRecipe, exposure) == 32 &&
+              offsetof(MmcEditRecipe, filter) == 59);
 
 namespace {
 
@@ -95,7 +100,7 @@ int main(int argc, char **argv) {
     const std::string thumbs  = (dir / "thumbs").string();
     const std::string root    = (dir / "Pictures").string();
     const MmcStr      roots[] = {str(root)};
-    const MmcConfig   cfg{str(db), str(thumbs), roots, 1, 64, 0, {}};
+    const MmcConfig   cfg{str(db), str(thumbs), roots, 1, 64, 0, {}, 0};
 
     Error             err;
     const MmcLibrary  lib = mmc_open(&cfg, &err);
@@ -129,6 +134,33 @@ int main(int argc, char **argv) {
     check(std::string_view(reinterpret_cast<const char *>(albums.b.ptr), albums.b.len)
                   .find("\"count\":5") != std::string_view::npos,
           "album counts five");
+
+    {
+        const int64_t id = *seen.begin();
+        uint32_t      w = 0, h = 0;
+        check(mmc_photo_size(lib, id, &w, &h, &err) == MMC_OK && w == 3 && h == 2, "photo size");
+        MmcEditRecipe turn{};
+        turn.rotation_quarter_turns = 1;
+        turn.filter                 = MMC_FILTER_VIVID;
+        Bytes rgba;
+        check(mmc_render_preview(lib, id, &turn, 64, &rgba.b, &w, &h, &err) == MMC_OK && w == 2 &&
+                  h == 3 && rgba.b.len == 2 * 3 * 4,
+              "preview turned");
+        Bytes   made_path;
+        int64_t made = 0;
+        check(mmc_export_copy(lib, id, &turn, 90, 0, &made, &made_path.b, &err) == MMC_OK &&
+                  made != 0 &&
+                  fs::exists(std::string(reinterpret_cast<const char *>(made_path.b.ptr),
+                                         made_path.b.len)),
+              "export");
+        MmcEditRecipe too_bright{};
+        too_bright.exposure = 2.0;
+        Bytes none;
+        check(mmc_render_preview(lib, id, &too_bright, 64, &none.b, nullptr, nullptr, &err) ==
+                      MMC_INVALID &&
+                  none.b.ptr == nullptr,
+              "recipe out of range refused");
+    }
 
     MmcQuery bad{};
     bad.limit = 0;

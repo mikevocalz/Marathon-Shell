@@ -17,6 +17,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Cursor, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ignition_core::{Command, Engine, EngineError};
@@ -303,6 +304,12 @@ pub enum EditError {
     /// A recipe value is out of its range.
     #[error("edit recipe: {0}")]
     Recipe(String),
+    /// A JPEG quality outside 1..=100.
+    #[error("JPEG quality {0} is not in 1..100")]
+    Quality(u8),
+    /// An export was asked to fit 0 pixels.
+    #[error("an export's longest edge needs to be above 0")]
+    ExportSize,
     /// photo-engine refused the recipe or the pixels.
     #[error("photo-engine: {0}")]
     Engine(#[from] EngineError),
@@ -569,17 +576,13 @@ fn new_file_next_to(source: &Path) -> Result<(PathBuf, File), LibraryError> {
 /// Encodes `rgb` as a JPEG into `file` and makes it durable: the buffer is
 /// flushed and the file synced, so a full disk is an error here and not a
 /// truncated file later.
-fn write_jpeg(file: File, rgb: RgbImage, name: &str) -> Result<(), LibraryError> {
+fn write_jpeg(file: File, rgb: RgbImage, name: &str, quality: u8) -> Result<(), LibraryError> {
     let write_error = |source| LibraryError::Write {
         path: name.to_owned(),
         source,
     };
     let mut writer = BufWriter::new(file);
-    rgb.write_with_encoder(JpegEncoder::new_with_quality(&mut writer, JPEG_QUALITY))
-        .map_err(|source| LibraryError::Image {
-            path: name.to_owned(),
-            source,
-        })?;
+    encode_jpeg(&mut writer, &rgb, name, quality)?;
     drop(rgb);
     writer.flush().map_err(write_error)?;
     let file = writer
@@ -588,10 +591,100 @@ fn write_jpeg(file: File, rgb: RgbImage, name: &str) -> Result<(), LibraryError>
     file.sync_all().map_err(write_error)
 }
 
+/// Encodes `rgb` as a JPEG into `writer`. The encoder writes as it goes,
+/// so a full disk usually fails here, as an I/O error: it is reported as
+/// `Write` with its kind kept, not as a bad image.
+fn encode_jpeg(
+    writer: &mut impl Write,
+    rgb: &RgbImage,
+    name: &str,
+    quality: u8,
+) -> Result<(), LibraryError> {
+    rgb.write_with_encoder(JpegEncoder::new_with_quality(writer, quality))
+        .map_err(|e| match e {
+            image::ImageError::IoError(source) => LibraryError::Write {
+                path: name.to_owned(),
+                source,
+            },
+            source => LibraryError::Image {
+                path: name.to_owned(),
+                source,
+            },
+        })
+}
+
+/// How an export is written (`ExportOptions`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExportOptions {
+    /// JPEG quality, 1..=100.
+    pub quality: u8,
+    /// Scaled down to fit this many pixels on its longer side; `None` keeps
+    /// the edited size.
+    pub max_edge: Option<u32>,
+}
+
+impl Default for ExportOptions {
+    fn default() -> Self {
+        Self {
+            quality: JPEG_QUALITY,
+            max_edge: None,
+        }
+    }
+}
+
+/// `image` scaled down to fit `side` on its longer side; as it is if it
+/// already fits.
+///
+/// `image` resizes straight alpha as it is, so the hidden colour of a
+/// transparent pixel would bleed into its neighbours. A picture with any
+/// transparency is resized premultiplied, in floating point, instead.
+fn fit(image: RgbaImage, side: u32, filter: FilterType) -> RgbaImage {
+    if image.width() <= side && image.height() <= side {
+        return image;
+    }
+    if image.pixels().all(|p| p.0[3] == u8::MAX) {
+        return DynamicImage::ImageRgba8(image)
+            .resize(side, side, filter)
+            .into_rgba8();
+    }
+    let mut linear = DynamicImage::ImageRgba8(image).into_rgba32f();
+    for p in linear.pixels_mut() {
+        let a = p.0[3];
+        for c in &mut p.0[..3] {
+            *c *= a;
+        }
+    }
+    let mut small = DynamicImage::ImageRgba32F(linear)
+        .resize(side, side, filter)
+        .into_rgba32f();
+    for p in small.pixels_mut() {
+        let a = p.0[3];
+        for c in &mut p.0[..3] {
+            *c = if a > 0.0 {
+                (*c / a).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+        }
+    }
+    DynamicImage::ImageRgba32F(small).into_rgba8()
+}
+
 impl Library {
-    /// The photo `id` decoded, oriented and put through `edit`'s geometry,
-    /// with a developer for its recipe.
-    fn edited(&self, id: i64, edit: &Edit) -> Result<(String, RgbaImage, Developer), LibraryError> {
+    /// The size of photo `id` as shown (EXIF orientation applied), read
+    /// from its header.
+    ///
+    /// # Errors
+    /// `NotFound`, `NotAPhoto`, or `Read` if its header cannot be read.
+    pub fn photo_size(&self, id: i64) -> Result<(u32, u32), LibraryError> {
+        let path = self.photo_path(id)?;
+        crate::oriented_dimensions(Path::new(&path)).ok_or_else(|| LibraryError::Read {
+            path,
+            source: io::Error::new(io::ErrorKind::InvalidData, "not a decodable image"),
+        })
+    }
+
+    fn photo_path(&self, id: i64) -> Result<String, LibraryError> {
         let row: Option<(String, String)> = self
             .db
             .query_row("SELECT path, type FROM media WHERE id = ?", [id], |r| {
@@ -604,6 +697,13 @@ impl Library {
         if Kind::parse(&kind) != Some(Kind::Photo) {
             return Err(LibraryError::NotAPhoto(id));
         }
+        Ok(path)
+    }
+
+    /// The photo `id` decoded, oriented and put through `edit`'s geometry,
+    /// with a developer for its recipe.
+    fn edited(&self, id: i64, edit: &Edit) -> Result<(String, RgbaImage, Developer), LibraryError> {
+        let path = self.photo_path(id)?;
         let bytes = fs::read(&path).map_err(|source| LibraryError::Read {
             path: path.clone(),
             source,
@@ -634,26 +734,93 @@ impl Library {
         }
         let side = max_side.min(TILE_SIDE);
         let (_, image, mut developer) = self.edited(id, edit)?;
-        let mut image = if image.width() > side || image.height() > side {
-            DynamicImage::ImageRgba8(image)
-                .resize(side, side, FilterType::Triangle)
-                .into_rgba8()
-        } else {
-            image
-        };
+        let mut image = fit(image, side, FilterType::Triangle);
         developer.develop(&mut image, TILE_SIDE)?;
         Ok(image)
+    }
+
+    /// `render_preview` written to `path` as a JPEG over white, at the
+    /// default export quality; its size. The file is written beside `path`
+    /// and renamed over it, so a reader sees the old preview or the new one,
+    /// never part of one.
+    ///
+    /// # Errors
+    /// As `render_preview`, and `Write` if the file cannot be made.
+    pub fn write_preview(
+        &self,
+        id: i64,
+        edit: &Edit,
+        max_side: u32,
+        path: &Path,
+    ) -> Result<(u32, u32), LibraryError> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let image = self.render_preview(id, edit, max_side)?;
+        let size = image.dimensions();
+        let rgb = RgbImage::from_fn(size.0, size.1, |x, y| {
+            image::Rgb(over_white(image.get_pixel(x, y).0))
+        });
+        drop(image);
+        // Unique to this process and call, and never an existing file, so
+        // two writers to one path cannot share a partial file.
+        let mut partial = path.as_os_str().to_owned();
+        partial.push(format!(
+            ".{}-{}.partial",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let partial = PathBuf::from(partial);
+        let name = path.to_string_lossy().into_owned();
+        let write_error = |source| LibraryError::Write {
+            path: name.clone(),
+            source,
+        };
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&partial)
+            .map_err(write_error)?;
+        let written = write_jpeg(file, rgb, &name, JPEG_QUALITY)
+            .and_then(|()| fs::rename(&partial, path).map_err(write_error));
+        if written.is_err() {
+            fs::remove_file(&partial).ok();
+        }
+        written.map(|()| size)
     }
 
     /// Applies `edit` to photo `id` at full size and saves the result as
     /// a new JPEG next to it, added to the library; the new item's id. The
     /// original file and its row are left as they were.
     pub fn export_edit(&self, id: i64, edit: &Edit) -> Result<i64, LibraryError> {
+        self.export_edit_with(id, edit, ExportOptions::default())
+    }
+
+    /// `export_edit` at `options`' quality, scaled down to its
+    /// `max_edge` after the geometry and before develop.
+    ///
+    /// # Errors
+    /// `Quality` or `ExportSize` for options out of range; otherwise as
+    /// `export_edit`.
+    pub fn export_edit_with(
+        &self,
+        id: i64,
+        edit: &Edit,
+        options: ExportOptions,
+    ) -> Result<i64, LibraryError> {
+        if !(1..=100).contains(&options.quality) {
+            return Err(EditError::Quality(options.quality).into());
+        }
+        if options.max_edge == Some(0) {
+            return Err(EditError::ExportSize.into());
+        }
         let (source, image, mut developer) = self.edited(id, edit)?;
+        let image = match options.max_edge {
+            Some(side) => fit(image, side, FilterType::Lanczos3),
+            None => image,
+        };
         let rgb = developer.develop_over_white(image, TILE_SIDE)?;
         let (path, file) = new_file_next_to(Path::new(&source))?;
         let name = path.to_string_lossy().into_owned();
-        let saved = write_jpeg(file, rgb, &name).and_then(|()| {
+        let saved = write_jpeg(file, rgb, &name, options.quality).and_then(|()| {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
@@ -1253,5 +1420,130 @@ mod tests {
         .unwrap();
         let out = apply_geometry(image, &edit.geometry).unwrap();
         assert_eq!((out.dimensions(), mark(&out)), ((2, 3), (1, 1)));
+    }
+
+    /// Export options: the quality reaches the encoder, `max_edge` fits
+    /// the export, and values out of range export nothing.
+    #[test]
+    fn export_options_set_quality_and_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("a.png");
+        RgbaImage::from_fn(300, 200, pixel).save(&original).unwrap();
+        let lib = library(dir.path());
+        let id = add(&lib, &original);
+        let export = |quality, max_edge| {
+            lib.export_edit_with(id, &Edit::default(), ExportOptions { quality, max_edge })
+        };
+        let size = |new: i64| {
+            let path = lib.item(new).unwrap().unwrap().path;
+            (
+                image::image_dimensions(&path).unwrap(),
+                fs::metadata(&path).unwrap().len(),
+            )
+        };
+        let (small, low) = size(export(10, Some(60)).unwrap());
+        let (full, high) = size(export(100, None).unwrap());
+        assert_eq!((small, full), ((60, 40), (300, 200)));
+        let (_, same_size_low) = size(export(10, None).unwrap());
+        assert!(same_size_low < high && low < high);
+        assert!(matches!(
+            export(0, None),
+            Err(LibraryError::Edit(EditError::Quality(0)))
+        ));
+        assert!(matches!(
+            export(101, None),
+            Err(LibraryError::Edit(EditError::Quality(101)))
+        ));
+        assert!(matches!(
+            export(90, Some(0)),
+            Err(LibraryError::Edit(EditError::ExportSize))
+        ));
+        assert_eq!(lib.count(Kind::Photo).unwrap(), 4);
+        assert_eq!(lib.photo_size(id).unwrap(), (300, 200));
+        assert!(matches!(
+            lib.photo_size(id + 100),
+            Err(LibraryError::NotFound(_))
+        ));
+    }
+
+    /// A full disk while encoding is a `Write` error with the I/O kind
+    /// kept, so the C ABI reports it as `r1/storage-full`.
+    #[test]
+    fn a_full_disk_is_a_write_error() {
+        /// A disk with no room: every write fails as ENOSPC does.
+        struct Full;
+        impl Write for Full {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::StorageFull.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let rgb = RgbImage::from_fn(64, 64, |x, y| {
+            let p = pixel(x, y).0;
+            image::Rgb([p[0], p[1], p[2]])
+        });
+        let result = encode_jpeg(&mut Full, &rgb, "full.jpg", 90);
+        assert!(
+            matches!(&result, Err(LibraryError::Write { source, .. })
+                if source.kind() == io::ErrorKind::StorageFull),
+            "{result:?}"
+        );
+    }
+
+    /// Writing a preview leaves no partial file behind, keeps an unrelated
+    /// file named like the old fixed partial, and reports a missing folder.
+    #[test]
+    fn a_preview_file_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("a.png");
+        RgbaImage::from_fn(40, 30, pixel).save(&original).unwrap();
+        let lib = library(dir.path());
+        let id = add(&lib, &original);
+        let out = dir.path().join("p.jpg");
+        fs::write(dir.path().join("p.jpg.partial"), b"keep").unwrap();
+        assert_eq!(
+            lib.write_preview(id, &Edit::default(), 20, &out).unwrap(),
+            (20, 15)
+        );
+        let mut names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with("p.jpg"))
+            .collect();
+        names.sort();
+        assert_eq!(names, ["p.jpg", "p.jpg.partial"]);
+        assert_eq!(fs::read(dir.path().join("p.jpg.partial")).unwrap(), b"keep");
+        assert!(matches!(
+            lib.write_preview(id, &Edit::default(), 20, &dir.path().join("no/p.jpg")),
+            Err(LibraryError::Write { .. })
+        ));
+    }
+
+    /// Scaling down a picture with transparency does not darken the
+    /// edges: transparent black next to opaque white averages to white at
+    /// half alpha, not to grey.
+    #[test]
+    fn fitting_keeps_transparent_edges_clean() {
+        let image = RgbaImage::from_fn(4, 4, |x, _| {
+            if x < 2 {
+                image::Rgba([255, 255, 255, 255])
+            } else {
+                image::Rgba([0, 0, 0, 0])
+            }
+        });
+        let small = fit(image, 1, FilterType::Triangle);
+        let [r, g, b, a] = small.get_pixel(0, 0).0;
+        assert!((120..=135).contains(&a), "alpha {a}");
+        assert!(
+            r >= 250 && g >= 250 && b >= 250,
+            "edge darkened: {r} {g} {b}"
+        );
+        let opaque = RgbaImage::from_pixel(4, 4, image::Rgba([10, 20, 30, 255]));
+        assert_eq!(
+            fit(opaque, 2, FilterType::Triangle).get_pixel(1, 1).0,
+            [10, 20, 30, 255]
+        );
     }
 }

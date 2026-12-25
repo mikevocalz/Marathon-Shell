@@ -17,10 +17,11 @@ fn structs_match_the_header() {
     assert_eq!((size_of::<MmcError>(), align_of::<MmcError>()), (16, 8));
     assert_eq!(size_of::<MmcBytes>(), 16);
     assert_eq!(size_of::<MmcStr>(), 16);
-    assert_eq!(size_of::<MmcItem>(), 64);
+    assert_eq!(size_of::<MmcItem>(), 72);
     assert_eq!(offset_of!(MmcItem, width), 24);
     assert_eq!(offset_of!(MmcItem, path_off), 36);
     assert_eq!(offset_of!(MmcItem, kind), 60);
+    assert_eq!(offset_of!(MmcItem, trash_expires_at_ms), 64);
     assert_eq!(size_of::<MmcCursor>(), 16);
     assert_eq!(size_of::<MmcQuery>(), 48);
     assert_eq!(offset_of!(MmcQuery, after), 16);
@@ -28,8 +29,19 @@ fn structs_match_the_header() {
     assert_eq!(offset_of!(MmcQuery, has_album), 40);
     assert_eq!(size_of::<MmcPage>(), 48);
     assert_eq!(offset_of!(MmcPage, next), 32);
-    assert_eq!(size_of::<MmcConfig>(), 56);
+    assert_eq!(size_of::<MmcConfig>(), 64);
+    assert_eq!(offset_of!(MmcConfig, capacity_bytes), 56);
+    assert_eq!(size_of::<MmcCapacity>(), 32);
     assert_eq!(offset_of!(MmcConfig, thumb_px), 48);
+    assert_eq!(size_of::<MmcCropRect>(), 32);
+    assert_eq!(
+        (size_of::<MmcEditRecipe>(), align_of::<MmcEditRecipe>()),
+        (64, 8)
+    );
+    assert_eq!(offset_of!(MmcEditRecipe, exposure), 32);
+    assert_eq!(offset_of!(MmcEditRecipe, warmth), 48);
+    assert_eq!(offset_of!(MmcEditRecipe, rotation_quarter_turns), 56);
+    assert_eq!(offset_of!(MmcEditRecipe, filter), 59);
 }
 
 fn s(text: &str) -> MmcStr {
@@ -61,6 +73,12 @@ struct Fixture {
 
 /// A library over a folder with `photos` PNGs in album "Trip".
 fn open(photos: usize) -> Fixture {
+    open_with(photos, None)
+}
+
+/// As `open`; with `spare`, the store's capacity is what the PNGs use
+/// plus `spare` bytes.
+fn open_with(photos: usize, spare: Option<u64>) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let trip = dir.path().join("Pictures/Trip");
     std::fs::create_dir_all(&trip).unwrap();
@@ -69,6 +87,10 @@ fn open(photos: usize) -> Fixture {
             .save(trip.join(format!("p{n}.png")))
             .unwrap();
     }
+    let used: u64 = std::fs::read_dir(&trip)
+        .unwrap()
+        .map(|e| e.unwrap().metadata().unwrap().len())
+        .sum();
     let db = dir.path().join("lib.db");
     let thumbs = dir.path().join("thumbs");
     let (db, thumbs, root) = (
@@ -85,6 +107,7 @@ fn open(photos: usize) -> Fixture {
         thumb_px: 64,
         store: 0,
         reserved: [0; 3],
+        capacity_bytes: spare.map_or(0, |r| used + r),
     };
     let mut err = zeroed();
     // SAFETY: cfg and err are valid for the call.
@@ -147,6 +170,7 @@ fn a_scan_pages_through_the_abi() {
             assert_eq!(at(i.album_off, i.album_len), b"Trip");
             assert!(at(i.path_off, i.path_len).ends_with(b".png"));
             assert_eq!((i.width, i.height, i.kind, i.flags), (4, 3, 0, 0));
+            assert_eq!(i.trash_expires_at_ms, 0);
             seen.push(i.id);
         }
         after = page.next;
@@ -173,6 +197,35 @@ fn a_scan_pages_through_the_abi() {
         )
     };
     assert_eq!((err.status, changed), (MMC_OK, 1));
+    let mut page = MmcPage {
+        items: null_mut(),
+        count: 0,
+        strings: MmcBytes {
+            ptr: null_mut(),
+            len: 0,
+        },
+        next: MmcCursor::default(),
+    };
+    let in_trash = MmcQuery {
+        trashed: 1,
+        ..query(10, MmcCursor::default())
+    };
+    // SAFETY: all pointers valid for the call.
+    assert_eq!(
+        unsafe { mmc_query(f.lib, &in_trash, &mut page, &mut err) },
+        MMC_OK
+    );
+    // SAFETY: mmc_query made it with this length.
+    let trashed = unsafe { std::slice::from_raw_parts(page.items, page.count) };
+    assert_eq!(
+        trashed
+            .iter()
+            .map(|i| (i.trashed_ms, i.trash_expires_at_ms))
+            .collect::<Vec<_>>(),
+        [(1_800_000_000_000, 1_800_000_000_000 + 30 * 86_400_000)]
+    );
+    // SAFETY: from mmc_query, freed once.
+    unsafe { mmc_free_page(page) };
     let mut json = MmcBytes {
         ptr: null_mut(),
         len: 0,
@@ -187,10 +240,24 @@ fn a_scan_pages_through_the_abi() {
         text.starts_with(r#"[{"name":"Trip","count":2,"cover":"#),
         "{text}"
     );
+    assert!(text.contains(r#","coverAssetId":"#), "{text}");
+    assert!(text.contains(r#","coverThumbnailUri":"file:///"#), "{text}");
     // SAFETY: from mmc_albums, freed once.
     unsafe { mmc_free_bytes(json) };
     assert_eq!(mmc_close(f.lib), 1);
     drop(f.dir);
+}
+
+#[test]
+fn file_uris_escape_what_a_uri_cannot_hold() {
+    assert_eq!(
+        crate::file_uri("/home/u/My Photos/#1 (edited).jpg"),
+        "file:///home/u/My%20Photos/%231%20%28edited%29.jpg"
+    );
+    assert_eq!(
+        crate::file_uri("/t/caf\u{e9}.jpg"),
+        "file:///t/caf%C3%A9.jpg"
+    );
 }
 
 #[test]
@@ -345,4 +412,251 @@ fn close_stops_a_scan_running_on_another_thread() {
     );
     unsafe { mmc_free_error(&mut err) };
     unsafe { mmc_task_free(task as *mut MmcTask) };
+}
+
+#[test]
+fn import_reports_storage_full_and_uses_the_trash() {
+    let f = open_with(2, Some(0));
+    let mut err = zeroed();
+    let mut cap = MmcCapacity::default();
+    assert_eq!(unsafe { mmc_capacity(f.lib, &mut cap, &mut err) }, MMC_OK);
+    assert_eq!(cap.total_bytes, cap.used_bytes);
+    assert_eq!((cap.photos_remaining, cap.trash_days), (0, 30));
+
+    let photo = [7_u8; 40];
+    let mut id = 0;
+    let import = |name: &str, id: &mut i64, err: &mut MmcError| unsafe {
+        mmc_import(
+            f.lib,
+            s(name),
+            photo.as_ptr(),
+            photo.len(),
+            0,
+            1_800_000_000_000,
+            id,
+            err,
+        )
+    };
+    // Full, nothing in the trash: refused with the stable code.
+    assert_eq!(import("new.jpg", &mut id, &mut err), MMC_FULL);
+    assert!(
+        message(&err).starts_with("r1/storage-full"),
+        "{}",
+        message(&err)
+    );
+    assert!(!f.dir.path().join("Pictures/new.jpg").exists());
+
+    // Trash one photo: the import deletes it and goes ahead.
+    let mut page = MmcPage {
+        items: null_mut(),
+        count: 0,
+        strings: MmcBytes {
+            ptr: null_mut(),
+            len: 0,
+        },
+        next: MmcCursor::default(),
+    };
+    assert_eq!(
+        unsafe { mmc_query(f.lib, &query(10, MmcCursor::default()), &mut page, &mut err) },
+        MMC_OK
+    );
+    let first = unsafe { (*page.items).id };
+    unsafe { mmc_free_page(page) };
+    assert_eq!(
+        unsafe { mmc_trash(f.lib, &first, 1, 1_800_000_000_000, null_mut(), &mut err) },
+        MMC_OK
+    );
+    assert_eq!(import("new.jpg", &mut id, &mut err), MMC_OK);
+    assert_ne!(id, 0);
+    assert!(f.dir.path().join("Pictures/new.jpg").exists());
+    assert_eq!(
+        unsafe { mmc_restore(f.lib, &first, 1, null_mut(), &mut err) },
+        MMC_OK
+    );
+
+    assert_eq!(import("../x.jpg", &mut id, &mut err), MMC_INVALID);
+    unsafe { mmc_free_error(&mut err) };
+    assert_eq!(mmc_close(f.lib), 1);
+}
+
+/// The id of the library's first item.
+fn first_id(lib: MmcLibrary) -> i64 {
+    let mut err = zeroed();
+    let mut page = MmcPage {
+        items: null_mut(),
+        count: 0,
+        strings: MmcBytes {
+            ptr: null_mut(),
+            len: 0,
+        },
+        next: MmcCursor::default(),
+    };
+    // SAFETY: all pointers valid for the call.
+    assert_eq!(
+        unsafe { mmc_query(lib, &query(1, MmcCursor::default()), &mut page, &mut err) },
+        MMC_OK
+    );
+    // SAFETY: mmc_query made one item.
+    let id = unsafe { (*page.items).id };
+    // SAFETY: from mmc_query, freed once.
+    unsafe { mmc_free_page(page) };
+    id
+}
+
+#[test]
+fn edits_render_and_export_through_the_abi() {
+    let f = open(1);
+    let id = first_id(f.lib);
+    let mut err = zeroed();
+    let (mut width, mut height) = (0, 0);
+    // SAFETY: all pointers valid for the call.
+    assert_eq!(
+        unsafe { mmc_photo_size(f.lib, id, &mut width, &mut height, &mut err) },
+        MMC_OK
+    );
+    assert_eq!((width, height), (4, 3));
+
+    let turned = MmcEditRecipe {
+        rotation_quarter_turns: 1,
+        flipped: 1,
+        filter: 1,
+        ..MmcEditRecipe::default()
+    };
+    let mut rgba = MmcBytes {
+        ptr: null_mut(),
+        len: 0,
+    };
+    // SAFETY: as above.
+    let status = unsafe {
+        mmc_render_preview(
+            f.lib,
+            id,
+            &turned,
+            64,
+            &mut rgba,
+            &mut width,
+            &mut height,
+            &mut err,
+        )
+    };
+    assert_eq!((status, width, height, rgba.len), (MMC_OK, 3, 4, 3 * 4 * 4));
+    // SAFETY: from mmc_render_preview, freed once.
+    unsafe { mmc_free_bytes(rgba) };
+
+    let preview = f.dir.path().join("preview.jpg");
+    let path = preview.to_str().unwrap();
+    for _ in 0..2 {
+        // SAFETY: as above.
+        let status = unsafe {
+            mmc_render_preview_to_file(
+                f.lib,
+                id,
+                &turned,
+                64,
+                s(path),
+                &mut width,
+                &mut height,
+                &mut err,
+            )
+        };
+        assert_eq!((status, width, height), (MMC_OK, 3, 4), "{}", message(&err));
+        assert_eq!(image::image_dimensions(&preview).unwrap(), (3, 4));
+    }
+    assert!(!f.dir.path().join("preview.jpg.partial").exists());
+
+    let (mut new, mut out_path) = (
+        0,
+        MmcBytes {
+            ptr: null_mut(),
+            len: 0,
+        },
+    );
+    // SAFETY: as above.
+    let status =
+        unsafe { mmc_export_copy(f.lib, id, &turned, 80, 2, &mut new, &mut out_path, &mut err) };
+    assert_eq!(status, MMC_OK, "{}", message(&err));
+    assert!(new != 0 && new != id);
+    // SAFETY: from mmc_export_copy.
+    let made = String::from_utf8(
+        unsafe { std::slice::from_raw_parts(out_path.ptr, out_path.len) }.to_vec(),
+    )
+    .unwrap();
+    // SAFETY: from mmc_export_copy, freed once.
+    unsafe { mmc_free_bytes(out_path) };
+    assert!(made.ends_with("Trip/p0 (edited).jpg"), "{made}");
+    let (w, h) = image::image_dimensions(&made).unwrap();
+    assert_eq!(w.max(h), 2, "fitted to 2: {w}x{h}");
+}
+
+#[test]
+fn bad_edits_are_refused_with_their_status() {
+    let f = open(1);
+    let id = first_id(f.lib);
+    let mut err = zeroed();
+    let mut rgba = MmcBytes {
+        ptr: null_mut(),
+        len: 0,
+    };
+    let mut render = |id, recipe: *const MmcEditRecipe, err: &mut MmcError| {
+        // SAFETY: valid pointers or the NULL the call refuses.
+        unsafe {
+            mmc_render_preview(
+                f.lib,
+                id,
+                recipe,
+                64,
+                &mut rgba,
+                null_mut(),
+                null_mut(),
+                err,
+            )
+        }
+    };
+    let ok = MmcEditRecipe::default();
+    assert_eq!(render(id + 100, &ok, &mut err), MMC_NOT_FOUND);
+    assert_eq!(render(id, null(), &mut err), MMC_INVALID);
+    for (bad, says) in [
+        (
+            MmcEditRecipe {
+                exposure: 2.0,
+                ..ok
+            },
+            "exposure",
+        ),
+        (MmcEditRecipe { filter: 9, ..ok }, "filter"),
+        (
+            MmcEditRecipe {
+                rotation_quarter_turns: 4,
+                ..ok
+            },
+            "rotation",
+        ),
+        (MmcEditRecipe { has_crop: 1, ..ok }, "crop"),
+    ] {
+        assert_eq!(render(id, &bad, &mut err), MMC_INVALID);
+        assert!(message(&err).contains(says), "{}", message(&err));
+    }
+    assert!(rgba.ptr.is_null(), "a failed call wrote its output");
+    let mut out_path = MmcBytes {
+        ptr: null_mut(),
+        len: 0,
+    };
+    // SAFETY: as above.
+    let status =
+        unsafe { mmc_export_copy(f.lib, id, &ok, 0, 0, null_mut(), &mut out_path, &mut err) };
+    assert_eq!(status, MMC_INVALID);
+    assert!(message(&err).contains("quality"), "{}", message(&err));
+    // SAFETY: zeroed by the caller; freeing it frees the message.
+    unsafe { mmc_free_error(&mut err) };
+    assert_eq!(mmc_close(f.lib), 1);
+}
+
+#[test]
+fn a_full_disk_write_is_storage_full() {
+    let Fail(status, message) = Fail::from(LibraryError::Write {
+        path: "/r1/p (edited).jpg".into(),
+        source: std::io::Error::from(std::io::ErrorKind::StorageFull),
+    });
+    assert_eq!(status, MMC_FULL);
+    assert!(message.starts_with("r1/storage-full: "), "{message}");
 }

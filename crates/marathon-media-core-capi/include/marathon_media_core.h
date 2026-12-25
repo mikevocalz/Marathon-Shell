@@ -31,17 +31,20 @@ typedef int64_t MmcLibrary; /* 0 = invalid; ids are never reused */
 
 typedef enum MmcStatus {
     MMC_OK          = 0,
-    MMC_NOT_FOUND   = 1, /* reserved: no call returns it yet */
+    MMC_NOT_FOUND   = 1, /* no item with that id */
     MMC_INVALID     = 2, /* a NULL, non-UTF-8 or out-of-range argument */
     MMC_IO          = 3,
     MMC_DB          = 4,
-    MMC_FULL        = 5, /* the disk is full */
+    MMC_FULL        = 5, /* no room; the message starts with MMC_CODE_STORAGE_FULL */
     MMC_UNSUPPORTED = 6, /* not in this build, or a newer database */
     MMC_CANCELLED   = 7,
     MMC_CLOSED      = 8, /* the library handle is closed or was never open */
     MMC_PANIC       = 9,
     MMC_BUSY        = 10 /* another process holds the database */
 } MmcStatus;
+
+/* Stable code at the start of every MMC_FULL message. */
+#define MMC_CODE_STORAGE_FULL "r1/storage-full"
 
 typedef struct MmcError {
     int32_t status;  /* MmcStatus */
@@ -82,6 +85,8 @@ typedef struct MmcItem {
     uint32_t album_len;
     uint8_t  kind; /* MmcKind */
     uint8_t  reserved[3];
+    int64_t  trash_expires_at_ms; /* when mmc_purge_expired deletes it; 0 outside the
+                                * trash or while its trash time predates a set clock */
 } MmcItem;
 
 typedef struct MmcCursor {
@@ -115,7 +120,46 @@ typedef struct MmcConfig {
     uint32_t      thumb_px; /* thumbnail size, 16..4096 */
     uint8_t       store;    /* 0 = directory tree; others MMC_UNSUPPORTED here */
     uint8_t       reserved[3];
+    uint64_t      capacity_bytes; /* most the store (roots[0]) may use; 0 = the disk's */
 } MmcConfig;
+
+typedef struct MmcCapacity {
+    uint64_t used_bytes;       /* what files under roots[0] use */
+    uint64_t total_bytes;      /* used plus free, capped at capacity_bytes */
+    int64_t  photos_remaining; /* at the average size so far; -1 = no photos yet */
+    uint32_t trash_days;       /* how long the trash keeps an item */
+    uint32_t reserved;
+} MmcCapacity;
+
+/* EditFilter in apps/media-shared/src/native/photo-editor.ts. */
+typedef enum MmcFilter {
+    MMC_FILTER_NONE  = 0,
+    MMC_FILTER_MONO  = 1,
+    MMC_FILTER_WARM  = 2,
+    MMC_FILTER_COOL  = 3,
+    MMC_FILTER_VIVID = 4
+} MmcFilter;
+
+typedef struct MmcCropRect { /* fractions 0..1 of the photo as shown, before the turn */
+    double x;
+    double y;
+    double width;
+    double height;
+} MmcCropRect;
+
+/* EditRecipe, field for field. Out-of-range values are MMC_INVALID, never
+ * clamped. Crop, then turn clockwise, then mirror left to right. */
+typedef struct MmcEditRecipe {
+    MmcCropRect crop;                   /* with has_crop */
+    double      exposure;               /* -1..1: +-2 stops */
+    double      contrast;               /* -1..1: contrast x 2^contrast */
+    double      warmth;                 /* -1..1: white balance 6500 K x 2^warmth */
+    uint8_t     rotation_quarter_turns; /* 0..3 */
+    uint8_t     flipped;
+    uint8_t     has_crop;
+    uint8_t     filter; /* MmcFilter */
+    uint8_t     reserved[4];
+} MmcEditRecipe;
 
 typedef struct MmcTask MmcTask; /* cancellation and progress for a long call */
 
@@ -131,8 +175,10 @@ int32_t mmc_close(MmcLibrary lib);
  * cancelled task stays cancelled, so use a new one for the next scan. */
 MmcStatus mmc_scan(MmcLibrary lib, const MmcTask *task, uint32_t *out_added, MmcError *err);
 MmcStatus mmc_query(MmcLibrary lib, const MmcQuery *q, MmcPage *out, MmcError *err);
-/* [{"name": s, "count": n, "cover": s, "lastModified": n}], newest first;
- * name "" is items with no album. */
+/* [{"name": s, "count": n, "cover": s, "coverAssetId": n,
+ *   "coverThumbnailUri": s, "lastModified": n}], newest first; name "" is
+ * items with no album. "cover" is the cover photo's path; coverThumbnailUri
+ * is a file:// URI, absent until that photo has a thumbnail. */
 MmcStatus mmc_albums(MmcLibrary lib, MmcBytes *out_json, MmcError *err);
 
 /* Each takes ids, skips those it does not apply to, and reports how many
@@ -150,6 +196,34 @@ MmcStatus mmc_delete(MmcLibrary lib, const int64_t *ids, size_t n, size_t *out_d
 /* Deletes what was trashed 30 days or more before now_ms; MMC_IO if some
  * could not be removed (they stay in the trash). */
 MmcStatus mmc_purge_expired(MmcLibrary lib, int64_t now_ms, size_t *out_deleted, MmcError *err);
+
+MmcStatus mmc_capacity(MmcLibrary lib, MmcCapacity *out, MmcError *err);
+/* Writes bytes into roots[0] as name (a plain file name, never replacing
+ * a file) and indexes it. Makes room by deleting trashed items, longest
+ * in the trash first, and nothing else. When the whole trash would not
+ * free enough, MMC_FULL and nothing is deleted or written. */
+MmcStatus mmc_import(MmcLibrary lib, MmcStr name, const uint8_t *bytes, size_t len, uint8_t kind,
+                     int64_t taken_ms, int64_t *out_id, MmcError *err);
+
+/* Editing. Each takes a photo id; MMC_NOT_FOUND for no such item,
+ * MMC_INVALID for a video or a recipe out of range. */
+MmcStatus mmc_photo_size(MmcLibrary lib, int64_t id, uint32_t *out_width, uint32_t *out_height,
+                         MmcError *err);
+/* Straight RGBA8, out_width x out_height x 4 bytes, the longer side at most
+ * min(max_edge_px, 1024); free with mmc_free_bytes. */
+MmcStatus mmc_render_preview(MmcLibrary lib, int64_t id, const MmcEditRecipe *recipe,
+                             uint32_t max_edge_px, MmcBytes *out_rgba, uint32_t *out_width,
+                             uint32_t *out_height, MmcError *err);
+/* The same preview as a JPEG at path, written beside it and renamed over
+ * it, so a reader never sees half a file. */
+MmcStatus mmc_render_preview_to_file(MmcLibrary lib, int64_t id, const MmcEditRecipe *recipe,
+                                     uint32_t max_edge_px, MmcStr path, uint32_t *out_width,
+                                     uint32_t *out_height, MmcError *err);
+/* A new JPEG beside the photo, "<name> (edited).jpg", added to the library;
+ * quality 1..100, max_edge_px 0 = the edited size. out_path is its path;
+ * free with mmc_free_bytes. A full disk is MMC_FULL ("r1/storage-full"). */
+MmcStatus mmc_export_copy(MmcLibrary lib, int64_t id, const MmcEditRecipe *recipe, uint8_t quality,
+                          uint32_t max_edge_px, int64_t *out_id, MmcBytes *out_path, MmcError *err);
 
 MmcTask  *mmc_task_create(void);
 void      mmc_task_cancel(const MmcTask *t);
