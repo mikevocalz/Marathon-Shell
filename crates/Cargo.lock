@@ -3434,6 +3434,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "marathon-media-core-capi"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "marathon-media-core",
+ "rusqlite",
+ "tempfile",
+]
+
+[[package]]
 name = "marathon-medialibd"
 version = "0.1.0"
 dependencies = [
