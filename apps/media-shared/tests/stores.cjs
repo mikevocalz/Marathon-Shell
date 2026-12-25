@@ -102,6 +102,28 @@ async function main() {
   await lib.getState().loadMore();
   assert.equal(state.calls.filter(c => c[0] === 'query').length, 2, 'no request past the last page');
 
+  // A failed next page keeps the list and says so on the notice line.
+  {
+    const {state: s2, MediaLibrary: L2} = library(PAGE_SIZE + 5);
+    installNative({MediaLibrary: L2});
+    const fav = assetListStore({kind: 'album', albumId: 'paging'});
+    await fav.getState().load();
+    const query = L2.prototype.queryAssets;
+    L2.prototype.queryAssets = async () => {
+      throw new Error('library/failed: io');
+    };
+    await fav.getState().loadMore();
+    assert.deepEqual(fav.getState().status, {kind: 'ready'});
+    assert.equal(fav.getState().loadingMore, false);
+    assert.equal(useNotice.getState().notice.code, 'library/failed');
+    L2.prototype.queryAssets = query;
+    await fav.getState().loadMore();
+    assert.equal(fav.getState().assets.length, PAGE_SIZE + 5, 'paging works again');
+    useNotice.getState().clear();
+    installNative({MediaLibrary});
+    void s2;
+  }
+
   // Removed outside the app: the change event drops it.
   state.listener({kind: 'removed', assetIds: ['a0']});
   assert.equal(lib.getState().assets[0].id, 'a1');

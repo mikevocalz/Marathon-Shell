@@ -2,6 +2,8 @@
 // Recently deleted each get one store, created on first use and kept for
 // the process, so Back returns to a list that is already loaded.
 import {createStore, useStore} from 'zustand';
+import {copy} from '../ui/copy';
+import {useNotice} from './notice';
 import {isOfflineCode, libraryCode, mediaLibrary} from '../native/media-library';
 import type {MediaAsset, MediaChange, MediaQuery} from '../native/media-library';
 
@@ -78,7 +80,8 @@ function createAssetListStore(scope: AssetScope) {
         subscribedTo = library.object;
       }
       const id = ++request;
-      set({status: {kind: 'loading'}});
+      // A newer first page supersedes any page still loading below it.
+      set({status: {kind: 'loading'}, loadingMore: false});
       try {
         const page = await library.object.queryAssets(queryFor(scope));
         if (id !== request) return;
@@ -104,7 +107,8 @@ function createAssetListStore(scope: AssetScope) {
           next: page.next,
         });
       } catch (error) {
-        if (id === request) set({status: statusFor(error)});
+        // What is loaded stays on screen; the failure goes to the notice line.
+        if (id === request) useNotice.getState().show({tone: 'error', text: copy.library.loadMoreFailed, code: libraryCode(error)});
       } finally {
         if (id === request) set({loadingMore: false});
       }

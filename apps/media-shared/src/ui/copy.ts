@@ -38,6 +38,7 @@ export const copy = {
     cell: (position: number, total: number, date: string) => `Photo ${position} of ${total}, ${date}`,
     video: (date: string) => `Video, ${date}`,
     loadingMore: 'Loading more photos',
+    loadMoreFailed: "Couldn't load more photos. Scroll down to try again.",
   },
 
   actions: {

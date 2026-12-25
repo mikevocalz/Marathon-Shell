@@ -18,7 +18,7 @@
  * The wheel pages to the previous or next photo; pinch waits for
  * react-native-qnx pinch (N15).
  */
-import {useEffect} from 'react';
+import {useEffect, useRef} from 'react';
 import type {ReactNode} from 'react';
 import {Image, Text, View} from 'react-native';
 import {listenToMediaInput} from '../native/media-input';
@@ -58,19 +58,22 @@ export function PhotoViewer(props: PhotoViewerProps) {
     if (status.kind === 'idle') void load();
   }, [status.kind, load]);
 
+  // The newest callbacks, so the input listener is not resubscribed on every render.
+  const latest = useRef(props);
+  latest.current = props;
   useEffect(
     () =>
       listenToMediaInput({
         onWheel: steps => {
           const next = assets[Math.min(assets.length - 1, Math.max(0, index + Math.sign(steps)))];
-          if (next && next.id !== assetId) props.onShow(next.id);
+          if (next && next.id !== assetId) latest.current.onShow(next.id);
         },
         onCommand: command => {
-          if (command === 'back' && !dismissConfirmation()) props.onBack();
+          if (command === 'back' && !dismissConfirmation()) latest.current.onBack();
           if (command === 'action') useViewerUi.getState().toggleChrome();
         },
       }),
-    [assets, index, assetId, props]
+    [assets, index, assetId]
   );
 
   const frame = (children: ReactNode, bottomBar?: ReactNode, title: string = copy.photosApp) => (
