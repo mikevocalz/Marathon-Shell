@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use marathon_apps::{archive, install, manifest, paths, signature};
+use marathon_apps::{apps, archive, install, manifest, paths, react_native, signature};
 
 #[derive(Parser)]
 #[command(version, about = "Build and package Marathon apps")]
@@ -57,6 +57,8 @@ enum Command {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
     },
+    /// Print the command the launcher runs for an installed React Native app.
+    RnPlan { app_id: String },
 }
 
 fn ok(message: &str) {
@@ -236,6 +238,28 @@ fn install(path: &Path, approve: bool) -> ExitCode {
     }
 }
 
+/// The launcher's own plan for `app_id`: the installed app, the host at
+/// `paths::react_native_host` and its `rnqnx-runtime.json`, checked by
+/// `react_native::plan`. Prints the program and arguments as JSON, or the
+/// stable launch-error code.
+fn rn_plan(app_id: &str) -> ExitCode {
+    let Some(app) = apps::find(app_id) else {
+        return fail(&format!("{app_id} is not installed"));
+    };
+    let launch = react_native::Host::installed().and_then(|host| react_native::plan(&app, &host));
+    match launch {
+        Ok(launch) => {
+            let plan = serde_json::json!({
+                "program": launch.program,
+                "arguments": launch.arguments,
+            });
+            println!("{plan}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(&e.to_string()),
+    }
+}
+
 fn init(name: &str) -> ExitCode {
     let slug = name.to_lowercase().replace(' ', "-");
     let id = format!("com.example.{slug}");
@@ -322,5 +346,6 @@ fn main() -> ExitCode {
             approve_permissions,
         } => install(&path, approve_permissions),
         Command::Lint { system_app, paths } => lint(&paths, system_app),
+        Command::RnPlan { app_id } => rn_plan(&app_id),
     }
 }

@@ -25,18 +25,25 @@ jobs:
         with:
           path: marathon
 
+      - name: Read the React Native pins
+        id: pins
+        run: |
+          . marathon/apps/media-shared/tools/pins.env
+          echo "rnqnx=$RNQNX_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "tron=$NYC_TRON_COMMIT" >> "$GITHUB_OUTPUT"
+
       - name: Check out React Native QNX
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: mikevocalz/react-native-qnx
-          ref: 4b62fbd5bca323af510760184fcfa87c2d443226
+          ref: ${{ steps.pins.outputs.rnqnx }}
           path: dependencies/react-native-qnx
 
       - name: Check out NYC-Tron QNX controls
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: mikevocalz/NYC-Tron-UI
-          ref: 08874605544ab0089c801ad856806cffacb4ecba
+          ref: ${{ steps.pins.outputs.tron }}
           path: dependencies/nyc-tron-ui
 
       - name: Use the React Native QNX Node runtime
