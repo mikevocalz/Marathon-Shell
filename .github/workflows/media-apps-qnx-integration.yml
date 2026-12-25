@@ -72,3 +72,11 @@ jobs:
       - name: Build Photos for Marathon with Hermes
         working-directory: marathon/apps/photos-rn
         run: node bundle.cjs "$GITHUB_WORKSPACE/dependencies/react-native-qnx" "$GITHUB_WORKSPACE/dependencies/nyc-tron-ui" "$RUNNER_TEMP/photos-rn-bundle"
+
+      - name: Check Camera
+        working-directory: marathon/apps/camera-rn
+        run: node check.cjs "$GITHUB_WORKSPACE/dependencies/react-native-qnx" "$GITHUB_WORKSPACE/dependencies/nyc-tron-ui" "$RUNNER_TEMP/camera-rn"
+
+      - name: Build Camera for Marathon with Hermes
+        working-directory: marathon/apps/camera-rn
+        run: node bundle.cjs "$GITHUB_WORKSPACE/dependencies/react-native-qnx" "$GITHUB_WORKSPACE/dependencies/nyc-tron-ui" "$RUNNER_TEMP/camera-rn-bundle"
