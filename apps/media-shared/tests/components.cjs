@@ -10,6 +10,7 @@ const {assetListStore} = shared('src/stores/assets.ts');
 const {useNotice} = shared('src/stores/notice.ts');
 const {useConfirm} = shared('src/stores/confirm.ts');
 const {copy} = shared('src/ui/copy.ts');
+const {HYBRID_KEYS} = shared('src/native/hybrid-keys.ts');
 const {unresolvedUtilities} = shared('src/tron/utilities.ts');
 
 const NOW = Date.UTC(2026, 11, 25, 18);
@@ -61,7 +62,7 @@ async function main() {
   await screen.unmount();
 
   // Offline: the daemon is unreachable.
-  installNative({MediaLibrary: libraryClass([], [], {fail: 'library/unreachable: no daemon'})});
+  installNative({[HYBRID_KEYS.mediaLibrary]: libraryClass([], [], {fail: 'library/unreachable: no daemon'})});
   assetListStore({kind: 'album', albumId: 'off'});
   screen = await render(viewer({kind: 'album', albumId: 'off'}, 'a1'));
   await screen.act(settle);
@@ -72,7 +73,7 @@ async function main() {
   // Loading: the first page is in flight.
   let release;
   installNative({
-    MediaLibrary: class extends libraryClass([asset(1)], []) {
+    [HYBRID_KEYS.mediaLibrary]: class extends libraryClass([asset(1)], []) {
       queryAssets() {
         return new Promise(resolve => (release = () => resolve({assets: [asset(1)], totalCount: 1})));
       }
@@ -97,7 +98,7 @@ async function main() {
 
   // Success: Favourite and Delete report through the notice line; every target is at least 80 high on the R1.
   const calls = [];
-  installNative({MediaLibrary: libraryClass([asset(1), asset(2)], calls)});
+  installNative({[HYBRID_KEYS.mediaLibrary]: libraryClass([asset(1), asset(2)], calls)});
   let backs = 0;
   screen = await render(viewer({kind: 'album', albumId: 'main'}, 'a2', {onBack: () => backs++, onEdit: () => {}}));
   await screen.act(settle);
@@ -120,7 +121,7 @@ async function main() {
   useNotice.getState().clear();
 
   // In Recently deleted: days left, Restore, and Delete now behind a confirmation.
-  installNative({MediaLibrary: libraryClass([asset(3, {isTrashed: true, trashExpiresAtMs: NOW + 29 * 86_400_000})], calls)});
+  installNative({[HYBRID_KEYS.mediaLibrary]: libraryClass([asset(3, {isTrashed: true, trashExpiresAtMs: NOW + 29 * 86_400_000})], calls)});
   await assetListStore({kind: 'trash'}).getState().load();
   screen = await render(viewer({kind: 'trash'}, 'a3'));
   await screen.act(settle);

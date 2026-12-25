@@ -9,6 +9,9 @@ export function count(n: number, one: string, many: string): string {
 }
 export const photos = (n: number) => count(n, 'photo', 'photos');
 
+/** No VisionCamera class, or one with no camera source linked in. */
+const CAMERA_NOT_IN_BUILD = {title: "This build can't use the camera", line: 'The camera backend is not part of this build yet.'};
+
 export const copy = {
   photosApp: 'Photos',
   cameraApp: 'Camera',
@@ -200,8 +203,10 @@ export const copy = {
     'storage/full': {title: 'Storage is full.', line: 'Delete some photos or videos to take more.'},
     'storage/write-failed': {title: "Photo wasn't saved.", line: 'Free up space and try again.'},
     'r1/storage-full': {title: 'R1 is full.', line: 'Delete photos to take more. Emptying Recently deleted frees space right away.'},
+    'camera/backend-unavailable': CAMERA_NOT_IN_BUILD,
+    'camera/frame-processors-unsupported': CAMERA_NOT_IN_BUILD,
   } as Record<string, {title: string; line: string} | undefined>,
-  cameraMissing: {title: "This build can't use the camera", line: 'The camera backend is not part of this build yet.'},
+  cameraMissing: CAMERA_NOT_IN_BUILD,
 } as const;
 
 /** Title and line for a camera failure code, including codes of missing native objects. */

@@ -2,6 +2,7 @@
 // named commands and wheel steps, never key codes. The board's native side
 // owns the key mapping, including the R1 side key debounce.
 import {sharedNativeObject} from './nitro';
+import {HYBRID_KEYS} from './hybrid-keys';
 import type {ListenerSubscription, Native} from './nitro';
 
 export type MediaCommand = 'action' | 'action-long' | 'back' | 'focus' | 'shutter';
@@ -20,7 +21,7 @@ export interface MediaInputHandlers {
 }
 
 export function mediaInput(): Native<MediaInput> {
-  return sharedNativeObject<MediaInput>('media-input', 'MediaInput');
+  return sharedNativeObject<MediaInput>('media-input', HYBRID_KEYS.mediaInput);
 }
 
 /**

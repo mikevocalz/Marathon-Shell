@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const {shared} = require('./loader.cjs');
 
 const {createCameraSessionStore, isBusy} = shared('src/stores/camera-session.ts');
+const {CAMERA_CODES, PHOTO_OUTPUT_OPTIONS} = shared('src/native/vision-camera.ts');
+const {cameraMessage, copy} = shared('src/ui/copy.ts');
 
 const deferred = () => {
   let resolve, reject;
@@ -16,21 +18,48 @@ const deferred = () => {
 };
 const tick = () => new Promise(setImmediate);
 
-/** A VisionCamera double that records calls and lets the test settle each capture. */
-function fakeCamera({permission = 'authorized', grant = true, devices = ['back', 'front'], startError} = {}) {
+/** What VisionCamera's `capturePhotoToFile` resolves with (`PhotoFile`, Nitro .145 spec). */
+const photoFile = filePath => ({
+  filePath, width: 360, height: 480, orientation: 'up', isMirrored: false,
+  timestamp: 1.5, isRawPhoto: false, containerFormat: 'jpeg',
+});
+
+/** The JSI conversion of `PhotoOutputOptions`: every required field present, with the spec's types. */
+function convertPhotoOutputOptions(options) {
+  const {targetResolution: r, containerFormat, quality, qualityPrioritization} = options ?? {};
+  if (typeof r?.width !== 'number' || typeof r?.height !== 'number') throw new Error('CameraFactory.createPhotoOutput(...): Value is not a Size (targetResolution)');
+  if (!['jpeg', 'heic', 'dng', 'native'].includes(containerFormat)) throw new Error('CameraFactory.createPhotoOutput(...): Invalid TargetPhotoContainerFormat');
+  if (typeof quality !== 'number' || quality < 0 || quality > 1) throw new Error('CameraFactory.createPhotoOutput(...): quality must be 0..1');
+  if (!['speed', 'balanced', 'quality'].includes(qualityPrioritization)) throw new Error('CameraFactory.createPhotoOutput(...): Invalid QualityPrioritization');
+}
+
+/**
+ * A VisionCamera double with the Nitro .145 shapes: `createCameraSession`
+ * resolves a Promise, `createPhotoOutput` converts its options the way JSI
+ * does, `getDefaultCamera` takes a `TargetCameraPosition`. It records calls
+ * and lets the test settle each capture. `permissionThrows` makes the
+ * permission getter throw the way a Nitro sync call does.
+ */
+function fakeCamera({permission = 'authorized', grant = true, devices = ['back', 'front'], startError, permissionThrows} = {}) {
   const log = [];
   const captures = [];
   const factory = {
-    cameraPermissionStatus: permission,
+    get cameraPermissionStatus() {
+      if (permissionThrows) throw new Error(permissionThrows);
+      return permission;
+    },
     requestCameraPermission: async () => {
       log.push('request-permission');
       return grant;
     },
     createDeviceFactory: async () => ({
       cameraDevices: devices.map(position => ({id: position, position})),
-      getDefaultCamera: position => (devices.includes(position) ? {id: position, position} : undefined),
+      getDefaultCamera: position => {
+        if (!['front', 'back', 'external'].includes(position)) throw new Error(`CameraDeviceFactory.getDefaultCamera(...): Invalid TargetCameraPosition ${position}`);
+        return devices.includes(position) ? {id: position, position} : undefined;
+      },
     }),
-    createCameraSession: () => ({
+    createCameraSession: async () => ({
       configure: async connections => {
         log.push('configure:' + connections[0].input.position);
         return [];
@@ -43,14 +72,18 @@ function fakeCamera({permission = 'authorized', grant = true, devices = ['back',
         log.push('stop');
       },
     }),
-    createPhotoOutput: () => ({
+    createPhotoOutput: options => {
+      convertPhotoOutputOptions(options);
+      factory.photoOutputOptions = options;
+      return {
       capturePhotoToFile: () => {
         log.push('capture');
         const d = deferred();
         captures.push(d);
         return d.promise;
       },
-    }),
+      };
+    },
   };
   return {factory, log, captures};
 }
@@ -108,7 +141,7 @@ async function main() {
     assert.equal(isBusy(store.getState().state), true);
     await store.getState().takePhoto();
     assert.equal(camera.captures.length, 1, 'a press while capturing takes no second photo');
-    camera.captures[0].resolve({filePath: '/photos/IMG_1.jpg'});
+    camera.captures[0].resolve(photoFile('/photos/IMG_1.jpg'));
     await shot;
     assert.deepEqual(store.getState().state, {status: 'ready', generation: 1});
     assert.deepEqual(store.getState().lastCapture, {filePath: '/photos/IMG_1.jpg', atMs: 1_000});
@@ -143,7 +176,7 @@ async function main() {
     const late = store.getState().takePhoto();
     await store.getState().close();
     assert.deepEqual(store.getState().state, {status: 'closed'});
-    camera.captures.at(-1).resolve({filePath: '/photos/IMG_late.jpg'});
+    camera.captures.at(-1).resolve(photoFile('/photos/IMG_late.jpg'));
     await late;
     assert.deepEqual(store.getState().state, {status: 'closed'}, 'a late capture does not reopen the state');
     assert.equal(camera.log.at(-1), 'stop');
@@ -217,7 +250,7 @@ async function main() {
     assert.deepEqual(store.getState().state, {status: 'moving', generation: 1, facing: 'back'});
     r1.emit({facing: 'back'});
     assert.equal(store.getState().state.status, 'capturing');
-    camera.captures[0].resolve({filePath: '/r1/1.jpg'});
+    camera.captures[0].resolve(photoFile('/r1/1.jpg'));
     await shot;
     assert.equal(store.getState().state.status, 'ready');
 
@@ -225,7 +258,7 @@ async function main() {
     const hot = store.getState().takePhoto();
     r1.emit({state: 'too-hot'});
     assert.equal(store.getState().state.status, 'capturing');
-    camera.captures[1].resolve({filePath: '/r1/2.jpg'});
+    camera.captures[1].resolve(photoFile('/r1/2.jpg'));
     await hot;
     assert.deepEqual(store.getState().state, {status: 'unavailable', code: 'r1/too-hot'});
     r1.emit({state: 'ready'});
@@ -240,6 +273,48 @@ async function main() {
 
     await store.getState().close();
     assert.equal(r1.listening, false, 'closing removes the R1 listener');
+  }
+
+  // Nitro .145 boundary (react-native-qnx #334, VisionCamera specs at bdd57f58).
+  {
+    // createCameraSession resolves a Promise; the photo output gets the R1 storage decision.
+    const camera = fakeCamera();
+    const store = make({camera});
+    await store.getState().open();
+    assert.deepEqual(store.getState().state, {status: 'ready', generation: 1}, 'an async createCameraSession is awaited');
+    assert.deepEqual(camera.factory.photoOutputOptions, {
+      targetResolution: {width: 360, height: 480},
+      containerFormat: 'jpeg',
+      quality: 0.85,
+      qualityPrioritization: 'balanced',
+    });
+    assert.strictEqual(camera.factory.photoOutputOptions, PHOTO_OUTPUT_OPTIONS);
+    // getDefaultCamera gets a TargetCameraPosition on both sides (the double throws otherwise).
+    await store.getState().setFacing('front');
+    assert.deepEqual(store.getState().state, {status: 'ready', generation: 2});
+    // capturePhotoToFile resolves a PhotoFile; the file path is what the session keeps.
+    const shot = store.getState().takePhoto();
+    camera.captures[0].resolve(photoFile('/photos/IMG_2.jpg'));
+    await shot;
+    assert.deepEqual(store.getState().lastCapture, {filePath: '/photos/IMG_2.jpg', atMs: 1_000});
+    await store.getState().close();
+  }
+  {
+    // A build with no camera source: the sync getter throws with Nitro's member prefix.
+    const store = make({camera: fakeCamera({permissionThrows: 'CameraFactory.cameraPermissionStatus: camera/backend-unavailable: cameraPermissionStatus needs a camera source, and this build has none'})});
+    await store.getState().open();
+    assert.deepEqual(store.getState().state, {status: 'unavailable', code: 'camera/backend-unavailable'});
+    const {title, line} = cameraMessage('camera/backend-unavailable');
+    assert.deepEqual({title, line}, copy.cameraMissing, 'says the camera is not part of this build');
+    assert.notEqual(title, copy.cameraErrors['session/start-failed'].title);
+  }
+  {
+    // Rejected async calls carry no prefix; both QNX codes are known and lasting.
+    const store = make({camera: fakeCamera({startError: 'camera/frame-processors-unsupported: createFrameOutput is not available on QNX'})});
+    await store.getState().open();
+    assert.deepEqual(store.getState().state, {status: 'unavailable', code: 'camera/frame-processors-unsupported'});
+    assert.deepEqual(cameraMessage('camera/frame-processors-unsupported'), copy.cameraMissing);
+    for (const code of ['camera/backend-unavailable', 'camera/frame-processors-unsupported']) assert.ok(CAMERA_CODES.includes(code), code);
   }
 
   // fail() records any stable code.

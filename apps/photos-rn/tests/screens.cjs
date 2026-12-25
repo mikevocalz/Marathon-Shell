@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {installNative, mountApp, router, shared, uninstallNative} = require('../../media-shared/tests/loader.cjs');
 
 const {copy} = shared('src/ui/copy.ts');
+const {HYBRID_KEYS} = shared('src/native/hybrid-keys.ts');
 const {useNotice} = shared('src/stores/notice.ts');
 const {unresolvedUtilities} = shared('src/tron/utilities.ts');
 
@@ -91,7 +92,7 @@ async function main() {
 
   // 2. Offline: the library service is not on the bus.
   const state = {assets: [], fail: 'library/unreachable: no reply'};
-  installNative({MediaLibrary: libraryClass(state)});
+  installNative({[HYBRID_KEYS.mediaLibrary]: libraryClass(state)});
   screen = await mountApp();
   await screen.act(settle);
   assert.ok(screen.has('state-offline'));
@@ -156,8 +157,8 @@ async function main() {
   // 5. Editor: the preview file, a nudge, Save copy.
   const calls = [];
   installNative({
-    MediaLibrary: libraryClass(state),
-    PhotoEditor: class {
+    [HYBRID_KEYS.mediaLibrary]: libraryClass(state),
+    [HYBRID_KEYS.photoEditor]: class {
       async openSession(assetId) {
         if (assetId === 'gone') throw new Error('editor/file-missing: no such file');
         let n = 0;
