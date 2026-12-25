@@ -42,6 +42,13 @@ export interface EditSession extends HybridObjectLike {
   readonly sourceWidthPx: number;
   readonly sourceHeightPx: number;
   renderPreview(recipe: EditRecipe, maxEdgePx: number): Promise<PreviewImage>;
+  /**
+   * The same preview written to a JPEG in the app's cache, for hosts where
+   * nitro-image has no view (QNX). Each call replaces the previous file and
+   * returns a new `file://` URI so React Native's Image reloads it.
+   * Addition to out/02-native.md 6.3, for lane D.
+   */
+  renderPreviewToFile(recipe: EditRecipe, maxEdgePx: number): Promise<{uri: string}>;
   exportCopy(recipe: EditRecipe, options: ExportOptions): Promise<ExportResult>;
   dispose(): void;
 }
