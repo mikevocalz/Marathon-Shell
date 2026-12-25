@@ -650,3 +650,13 @@ fn bad_edits_are_refused_with_their_status() {
     unsafe { mmc_free_error(&mut err) };
     assert_eq!(mmc_close(f.lib), 1);
 }
+
+#[test]
+fn a_full_disk_write_is_storage_full() {
+    let Fail(status, message) = Fail::from(LibraryError::Write {
+        path: "/r1/p (edited).jpg".into(),
+        source: std::io::Error::from(std::io::ErrorKind::StorageFull),
+    });
+    assert_eq!(status, MMC_FULL);
+    assert!(message.starts_with("r1/storage-full: "), "{message}");
+}

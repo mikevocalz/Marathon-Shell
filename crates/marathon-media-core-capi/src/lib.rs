@@ -902,13 +902,15 @@ pub unsafe extern "C" fn mmc_export_copy(
             quality,
             max_edge: (max_edge_px != 0).then_some(max_edge_px),
         };
-        new = library.export_edit_with(id, &edit_of(library, id, &recipe)?, options)?;
+        let made = library.export_edit_with(id, &edit_of(library, id, &recipe)?, options)?;
         let path = library
-            .item(new)?
+            .item(made)?
             .map(|i| i.path)
-            .ok_or_else(|| Fail(MMC_IO, format!("export {new} is not in the library")))?;
+            .ok_or_else(|| Fail(MMC_IO, format!("export {made} is not in the library")))?;
         // SAFETY: `out_path` is not NULL (checked) and writable (caller).
         unsafe { out_path.write(bytes(path.into_bytes())) };
+        // Only once every output is written, so a failure reports id 0.
+        new = made;
         Ok(())
     });
     // SAFETY: forwarded from the caller.

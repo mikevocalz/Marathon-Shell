@@ -17,6 +17,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Cursor, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ignition_core::{Command, Engine, EngineError};
@@ -581,17 +582,35 @@ fn write_jpeg(file: File, rgb: RgbImage, name: &str, quality: u8) -> Result<(), 
         source,
     };
     let mut writer = BufWriter::new(file);
-    rgb.write_with_encoder(JpegEncoder::new_with_quality(&mut writer, quality))
-        .map_err(|source| LibraryError::Image {
-            path: name.to_owned(),
-            source,
-        })?;
+    encode_jpeg(&mut writer, &rgb, name, quality)?;
     drop(rgb);
     writer.flush().map_err(write_error)?;
     let file = writer
         .into_inner()
         .map_err(|e| write_error(e.into_error()))?;
     file.sync_all().map_err(write_error)
+}
+
+/// Encodes `rgb` as a JPEG into `writer`. The encoder writes as it goes,
+/// so a full disk usually fails here, as an I/O error: it is reported as
+/// `Write` with its kind kept, not as a bad image.
+fn encode_jpeg(
+    writer: &mut impl Write,
+    rgb: &RgbImage,
+    name: &str,
+    quality: u8,
+) -> Result<(), LibraryError> {
+    rgb.write_with_encoder(JpegEncoder::new_with_quality(writer, quality))
+        .map_err(|e| match e {
+            image::ImageError::IoError(source) => LibraryError::Write {
+                path: name.to_owned(),
+                source,
+            },
+            source => LibraryError::Image {
+                path: name.to_owned(),
+                source,
+            },
+        })
 }
 
 /// How an export is written (`ExportOptions`).
@@ -615,14 +634,40 @@ impl Default for ExportOptions {
 
 /// `image` scaled down to fit `side` on its longer side; as it is if it
 /// already fits.
+///
+/// `image` resizes straight alpha as it is, so the hidden colour of a
+/// transparent pixel would bleed into its neighbours. A picture with any
+/// transparency is resized premultiplied, in floating point, instead.
 fn fit(image: RgbaImage, side: u32, filter: FilterType) -> RgbaImage {
-    if image.width() > side || image.height() > side {
-        DynamicImage::ImageRgba8(image)
-            .resize(side, side, filter)
-            .into_rgba8()
-    } else {
-        image
+    if image.width() <= side && image.height() <= side {
+        return image;
     }
+    if image.pixels().all(|p| p.0[3] == u8::MAX) {
+        return DynamicImage::ImageRgba8(image)
+            .resize(side, side, filter)
+            .into_rgba8();
+    }
+    let mut linear = DynamicImage::ImageRgba8(image).into_rgba32f();
+    for p in linear.pixels_mut() {
+        let a = p.0[3];
+        for c in &mut p.0[..3] {
+            *c *= a;
+        }
+    }
+    let mut small = DynamicImage::ImageRgba32F(linear)
+        .resize(side, side, filter)
+        .into_rgba32f();
+    for p in small.pixels_mut() {
+        let a = p.0[3];
+        for c in &mut p.0[..3] {
+            *c = if a > 0.0 {
+                (*c / a).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+        }
+    }
+    DynamicImage::ImageRgba32F(small).into_rgba8()
 }
 
 impl Library {
@@ -708,23 +753,33 @@ impl Library {
         max_side: u32,
         path: &Path,
     ) -> Result<(u32, u32), LibraryError> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         let image = self.render_preview(id, edit, max_side)?;
         let size = image.dimensions();
         let rgb = RgbImage::from_fn(size.0, size.1, |x, y| {
             image::Rgb(over_white(image.get_pixel(x, y).0))
         });
         drop(image);
+        // Unique to this process and call, and never an existing file, so
+        // two writers to one path cannot share a partial file.
         let mut partial = path.as_os_str().to_owned();
-        partial.push(".partial");
+        partial.push(format!(
+            ".{}-{}.partial",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         let partial = PathBuf::from(partial);
         let name = path.to_string_lossy().into_owned();
         let write_error = |source| LibraryError::Write {
             path: name.clone(),
             source,
         };
-        let written = File::create(&partial)
-            .map_err(write_error)
-            .and_then(|file| write_jpeg(file, rgb, &name, JPEG_QUALITY))
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&partial)
+            .map_err(write_error)?;
+        let written = write_jpeg(file, rgb, &name, JPEG_QUALITY)
             .and_then(|()| fs::rename(&partial, path).map_err(write_error));
         if written.is_err() {
             fs::remove_file(&partial).ok();
@@ -1409,5 +1464,86 @@ mod tests {
             lib.photo_size(id + 100),
             Err(LibraryError::NotFound(_))
         ));
+    }
+
+    /// A full disk while encoding is a `Write` error with the I/O kind
+    /// kept, so the C ABI reports it as `r1/storage-full`.
+    #[test]
+    fn a_full_disk_is_a_write_error() {
+        /// A disk with no room: every write fails as ENOSPC does.
+        struct Full;
+        impl Write for Full {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::StorageFull.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let rgb = RgbImage::from_fn(64, 64, |x, y| {
+            let p = pixel(x, y).0;
+            image::Rgb([p[0], p[1], p[2]])
+        });
+        let result = encode_jpeg(&mut Full, &rgb, "full.jpg", 90);
+        assert!(
+            matches!(&result, Err(LibraryError::Write { source, .. })
+                if source.kind() == io::ErrorKind::StorageFull),
+            "{result:?}"
+        );
+    }
+
+    /// Writing a preview leaves no partial file behind, keeps an unrelated
+    /// file named like the old fixed partial, and reports a missing folder.
+    #[test]
+    fn a_preview_file_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("a.png");
+        RgbaImage::from_fn(40, 30, pixel).save(&original).unwrap();
+        let lib = library(dir.path());
+        let id = add(&lib, &original);
+        let out = dir.path().join("p.jpg");
+        fs::write(dir.path().join("p.jpg.partial"), b"keep").unwrap();
+        assert_eq!(
+            lib.write_preview(id, &Edit::default(), 20, &out).unwrap(),
+            (20, 15)
+        );
+        let mut names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with("p.jpg"))
+            .collect();
+        names.sort();
+        assert_eq!(names, ["p.jpg", "p.jpg.partial"]);
+        assert_eq!(fs::read(dir.path().join("p.jpg.partial")).unwrap(), b"keep");
+        assert!(matches!(
+            lib.write_preview(id, &Edit::default(), 20, &dir.path().join("no/p.jpg")),
+            Err(LibraryError::Write { .. })
+        ));
+    }
+
+    /// Scaling down a picture with transparency does not darken the
+    /// edges: transparent black next to opaque white averages to white at
+    /// half alpha, not to grey.
+    #[test]
+    fn fitting_keeps_transparent_edges_clean() {
+        let image = RgbaImage::from_fn(4, 4, |x, _| {
+            if x < 2 {
+                image::Rgba([255, 255, 255, 255])
+            } else {
+                image::Rgba([0, 0, 0, 0])
+            }
+        });
+        let small = fit(image, 1, FilterType::Triangle);
+        let [r, g, b, a] = small.get_pixel(0, 0).0;
+        assert!((120..=135).contains(&a), "alpha {a}");
+        assert!(
+            r >= 250 && g >= 250 && b >= 250,
+            "edge darkened: {r} {g} {b}"
+        );
+        let opaque = RgbaImage::from_pixel(4, 4, image::Rgba([10, 20, 30, 255]));
+        assert_eq!(
+            fit(opaque, 2, FilterType::Triangle).get_pixel(1, 1).0,
+            [10, 20, 30, 255]
+        );
     }
 }
