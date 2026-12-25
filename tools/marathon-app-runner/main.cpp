@@ -577,7 +577,7 @@ int main(int argc, char *argv[]) {
         return 3;
     }
 
-    const bool        viewPrewarmed = pooledView != nullptr;
+    const bool                  viewPrewarmed = pooledView != nullptr;
     std::unique_ptr<QQuickView> ownedView =
         pooledView ? std::move(pooledView) : std::make_unique<QQuickView>();
     QQuickView &view = *ownedView;
