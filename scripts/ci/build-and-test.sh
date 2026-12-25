@@ -31,6 +31,7 @@ unset KEEL_QML
 export QT_QPA_PLATFORM=offscreen
 export MARATHON_TEST_STRICT=1
 cargo fmt --manifest-path crates/Cargo.toml --all -- --check
+sh scripts/ci/check-media-core-deps.sh
 # Verify the portable compact input target without Keel or Linux shell services.
 cmake -S devices/rabbit/r1 -B build-compact -G Ninja -DBUILD_TESTING=ON
 cmake --build build-compact

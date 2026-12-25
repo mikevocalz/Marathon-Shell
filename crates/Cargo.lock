@@ -3409,6 +3409,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "marathon-media-core"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "rusqlite",
+ "tempfile",
+ "thiserror 2.0.21",
+ "walkdir",
+]
+
+[[package]]
 name = "marathon-medialibd"
 version = "0.1.0"
 dependencies = [
@@ -3419,8 +3430,8 @@ dependencies = [
  "futures-lite",
  "image",
  "inotify",
+ "marathon-media-core",
  "marathon-rt",
- "rusqlite",
  "serde",
  "tempfile",
  "walkdir",

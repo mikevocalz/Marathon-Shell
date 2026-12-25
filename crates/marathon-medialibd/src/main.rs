@@ -20,7 +20,7 @@ use zbus::object_server::SignalEmitter;
 use zbus::{fdo, interface, Connection};
 use zbus::{ObjectPath, Variant as Value};
 
-use library::Library;
+use library::{Kind, Library, LibraryError};
 
 const BUS_NAME: &str = "org.marathonos.MediaLibrary";
 const PATH: &str = "/org/marathonos/Shell/MediaLibrary";
@@ -122,12 +122,28 @@ impl Core {
         }
         let (photos, videos) = self
             .library
-            .with(|l| (l.count("photo"), l.count("video")))
+            .with(|l| (count(l, Kind::Photo), count(l, Kind::Video)))
             .await;
         MediaLibrary::albums_changed(&e).await.ok();
         MediaLibrary::scan_complete(&e, photos, videos).await.ok();
         MediaLibrary::library_changed(&e).await.ok();
         self.show(Some(false), 100).await;
+    }
+}
+
+#[allow(clippy::needless_pass_by_value, reason = "used as map_err(failed)")]
+fn failed(e: LibraryError) -> fdo::Error {
+    fdo::Error::Failed(e.to_string())
+}
+
+/// For `ScanComplete`: a count that cannot be read is logged and sent as 0.
+fn count(l: &Library, kind: Kind) -> i32 {
+    match l.count(kind) {
+        Ok(n) => i32::try_from(n).unwrap_or(i32::MAX),
+        Err(e) => {
+            log::warn("MediaLibrary", format_args!("cannot count {kind:?}s: {e}"));
+            0
+        }
     }
 }
 
@@ -141,17 +157,31 @@ impl MediaLibrary {
     async fn rows(
         &self,
         h: &Header<'_>,
-        kind: &'static str,
+        kind: Kind,
         album: Option<String>,
     ) -> fdo::Result<Vec<Value<'static>>> {
         self.admit(h).await?;
-        let rows = self
+        let with_album = album.is_none();
+        let items = self
             .0
             .library
             .with(move |l| l.items(kind, album.as_deref()))
             .await
-            .map_err(|e| fdo::Error::Failed(e.to_string()))?;
-        Ok(rows.into_iter().map(Value::from).collect())
+            .map_err(failed)?;
+        Ok(items
+            .iter()
+            .map(|i| Value::from(library::item_row(i, with_album)))
+            .collect())
+    }
+
+    async fn count(&self, kind: Kind) -> fdo::Result<i32> {
+        let n = self
+            .0
+            .library
+            .with(move |l| l.count(kind))
+            .await
+            .map_err(failed)?;
+        Ok(i32::try_from(n).unwrap_or(i32::MAX))
     }
 
     fn start_scan(&self) {
@@ -164,13 +194,11 @@ impl MediaLibrary {
 impl MediaLibrary {
     async fn albums(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<Vec<Value<'static>>> {
         self.admit(&h).await?;
-        let rows = self
-            .0
-            .library
-            .with(|l| l.albums())
-            .await
-            .map_err(|e| fdo::Error::Failed(e.to_string()))?;
-        Ok(rows.into_iter().map(Value::from).collect())
+        let rows = self.0.library.with(|l| l.albums()).await.map_err(failed)?;
+        Ok(rows
+            .iter()
+            .map(|a| Value::from(library::album_row(a)))
+            .collect())
     }
 
     async fn is_scanning(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<bool> {
@@ -185,12 +213,12 @@ impl MediaLibrary {
 
     async fn photo_count(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<i32> {
         self.admit(&h).await?;
-        Ok(self.0.library.with(|l| l.count("photo")).await)
+        self.count(Kind::Photo).await
     }
 
     async fn video_count(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<i32> {
         self.admit(&h).await?;
-        Ok(self.0.library.with(|l| l.count("video")).await)
+        self.count(Kind::Video).await
     }
 
     async fn scan_library(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
@@ -210,18 +238,18 @@ impl MediaLibrary {
         #[zbus(header)] h: Header<'_>,
         album_id: String,
     ) -> fdo::Result<Vec<Value<'static>>> {
-        self.rows(&h, "photo", Some(album_id)).await
+        self.rows(&h, Kind::Photo, Some(album_id)).await
     }
 
     async fn get_all_photos(
         &self,
         #[zbus(header)] h: Header<'_>,
     ) -> fdo::Result<Vec<Value<'static>>> {
-        self.rows(&h, "photo", None).await
+        self.rows(&h, Kind::Photo, None).await
     }
 
     async fn get_videos(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<Vec<Value<'static>>> {
-        self.rows(&h, "video", None).await
+        self.rows(&h, Kind::Video, None).await
     }
 
     async fn generate_thumbnail(
@@ -237,7 +265,7 @@ impl MediaLibrary {
         Ok(self
             .0
             .library
-            .with(move |l| library::thumbnail(&path, &l.thumbnails, l.size))
+            .with(move |l| library::thumbnail(&path, l.thumbnails(), l.size()))
             .await
             .unwrap_or_default())
     }
@@ -247,9 +275,9 @@ impl MediaLibrary {
         if self
             .0
             .library
-            .with(move |l| l.delete(media_id))
+            .with(move |l| l.delete(i64::from(media_id)))
             .await
-            .map_err(|e| fdo::Error::Failed(e.to_string()))?
+            .map_err(failed)?
         {
             let e = self.0.emitter();
             Self::albums_changed(&e).await?;
@@ -341,11 +369,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|s| s.parse().ok())
         .filter(|s| *s > 0)
         .unwrap_or(768);
-    let library = Library::open(
+    let mut library = Library::open(
         &shell_data().join("marathon/medialibrary.db"),
         shell_cache().join("marathon/thumbnails"),
         size,
     )?;
+    library.set_video_thumbnailer(library::video_thumbnail);
     let bus = io::session_bus().await?;
     let core = Core {
         bus: bus.clone(),

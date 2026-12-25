@@ -1,0 +1,355 @@
+//! Marathon's photo and video library: the photos and videos under a set
+//! of roots, by album (the folder they are in), indexed in SQLite with a
+//! thumbnail for each. `marathon-medialibd` serves it on D-Bus on Marathon
+//! Linux; apps on QNX link it directly. No D-Bus, inotify or subprocess
+//! here: video thumbnails come from a [`VideoThumbnailer`] the host sets.
+
+mod scan;
+mod thumbs;
+
+use std::collections::HashSet;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+pub use scan::{album, walk, Found, Kind};
+pub use thumbs::{decodable, oriented_dimensions, thumb_path, thumbnail};
+
+/// Why a library call failed.
+#[derive(Debug, thiserror::Error)]
+pub enum LibraryError {
+    #[error("media database: {0}")]
+    Db(#[from] rusqlite::Error),
+    /// A file under the library could not be removed.
+    #[error("cannot remove {path}: {source}")]
+    Io { path: String, source: io::Error },
+}
+
+/// The `thumbnail_path` of a file no thumbnail can be made for here: a
+/// photo this build cannot decode (HEIC, HEIF), or a video with no
+/// [`VideoThumbnailer`]. It is not an empty path, so `reconcile()` does not
+/// hand the file back on every scan, until a build that can make one runs;
+/// readers see an empty thumbnail path.
+const NO_THUMBNAIL: &str = "-";
+
+/// Makes a video's thumbnail: `(source, folder, size)` to the thumbnail's
+/// path, `None` if it could not be made.
+pub type VideoThumbnailer = fn(&str, &Path, u32) -> Option<String>;
+
+/// Whether `path` is certainly not on disk any more; an error other than
+/// "not found" (a folder that cannot be read) does not count.
+fn is_gone(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+}
+
+/// Whether a stored `thumbnail_path` names a file.
+fn is_thumbnail(path: &str) -> bool {
+    !path.is_empty() && path != NO_THUMBNAIL
+}
+
+/// Removes `path`; one that does not exist is already removed.
+fn remove(path: String) -> Result<(), LibraryError> {
+    match fs::remove_file(&path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(LibraryError::Io { path, source: e }),
+        _ => Ok(()),
+    }
+}
+
+/// What `Library::reconcile()` found.
+#[derive(Debug)]
+pub struct Reconciled {
+    /// Files to add, or to give a thumbnail.
+    pub todo: Vec<Found>,
+    /// Unused thumbnails that could not be removed.
+    pub stale: Vec<LibraryError>,
+}
+
+/// An album: the photos in one folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Album {
+    /// The folder's name, as stored; empty for photos with no album.
+    pub id: String,
+    pub photo_count: i64,
+    /// The path of one photo in it.
+    pub cover_path: String,
+    /// The newest photo's timestamp, milliseconds since the epoch.
+    pub last_modified: i64,
+}
+
+impl Album {
+    /// What to show for the album.
+    pub fn name(&self) -> &str {
+        if self.id.is_empty() {
+            "All Photos"
+        } else {
+            &self.id
+        }
+    }
+}
+
+/// A photo or video in the library.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub id: i64,
+    pub kind: Kind,
+    pub path: String,
+    /// Empty when there is no thumbnail.
+    pub thumbnail_path: String,
+    /// As shown (EXIF orientation applied); 0 when unknown.
+    pub width: u32,
+    pub height: u32,
+    /// Milliseconds since the epoch.
+    pub timestamp: i64,
+    pub album: String,
+}
+
+pub struct Library {
+    db: Connection,
+    thumbnails: PathBuf,
+    size: u32,
+    video_thumbnailer: Option<VideoThumbnailer>,
+    /// How old an unused thumbnail must be before a scan removes it.
+    grace: Duration,
+}
+
+impl Library {
+    /// Opens (creating if needed) the index at `db`, with thumbnails of
+    /// `size` pixels in `thumbnails`.
+    pub fn open(db: &Path, thumbnails: PathBuf, size: u32) -> Result<Self, LibraryError> {
+        if let Some(dir) = db.parent().filter(|d| !d.as_os_str().is_empty()) {
+            fs::create_dir_all(dir).map_err(|source| LibraryError::Io {
+                path: dir.to_string_lossy().into_owned(),
+                source,
+            })?;
+        }
+        let db = Connection::open(db)?;
+        db.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS media (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 path TEXT NOT NULL UNIQUE, type TEXT NOT NULL, album TEXT, timestamp INTEGER NOT NULL,
+                 width INTEGER DEFAULT 0, height INTEGER DEFAULT 0, thumbnail_path TEXT);",
+        )?;
+        Ok(Self {
+            db,
+            thumbnails,
+            size,
+            video_thumbnailer: None,
+            grace: Duration::from_secs(60),
+        })
+    }
+
+    /// Where thumbnails are kept.
+    pub fn thumbnails(&self) -> &Path {
+        &self.thumbnails
+    }
+
+    /// The thumbnail size, in pixels.
+    pub fn size(&self) -> u32 {
+        self.size
+    }
+
+    /// Lets videos get thumbnails from `make`. Without one they are
+    /// indexed with none.
+    pub fn set_video_thumbnailer(&mut self, make: VideoThumbnailer) {
+        self.video_thumbnailer = Some(make);
+    }
+
+    /// Whether a thumbnail can be made for `path` of `kind` here.
+    fn can_thumbnail(&self, path: &Path, kind: Kind) -> bool {
+        match kind {
+            Kind::Photo => decodable(path),
+            Kind::Video => self.video_thumbnailer.is_some(),
+        }
+    }
+
+    /// The files a scan found that the library does not have, and the
+    /// ones without a thumbnail. Rows whose file is gone are dropped; a
+    /// file the scan missed but that may still exist (an unreadable folder)
+    /// keeps its row. Thumbnails no row uses are then removed; one that
+    /// cannot be removed is reported in `Reconciled::stale` and tried again
+    /// on the next scan.
+    pub fn reconcile(&self, found: Vec<Found>) -> Result<Reconciled, LibraryError> {
+        let known: HashSet<String> = self
+            .db
+            .prepare("SELECT path FROM media")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let present: HashSet<&str> = found.iter().map(|f| f.path.as_str()).collect();
+        for gone in known.iter().filter(|p| !present.contains(p.as_str())) {
+            if is_gone(Path::new(gone)) {
+                self.db
+                    .execute("DELETE FROM media WHERE path = ?", [gone])?;
+            }
+        }
+        let stale = self.sweep_thumbnails()?;
+        // Rows marked NO_THUMBNAIL come back once one can be made.
+        let unthumbed: HashSet<String> = self
+            .db
+            .prepare(
+                "SELECT path, IFNULL(thumbnail_path, ''), type FROM media
+                 WHERE IFNULL(thumbnail_path, '') IN ('', ?)",
+            )?
+            .query_map([NO_THUMBNAIL], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
+            .filter_map(|row| match row {
+                Ok((path, thumb, kind)) => {
+                    let kind = if kind == Kind::Video.as_str() {
+                        Kind::Video
+                    } else {
+                        Kind::Photo
+                    };
+                    (thumb.is_empty() || self.can_thumbnail(Path::new(&path), kind))
+                        .then_some(Ok(path))
+                }
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<rusqlite::Result<_>>()?;
+        let todo = found
+            .into_iter()
+            .filter(|f| !known.contains(f.path.as_str()) || unthumbed.contains(&f.path))
+            .collect();
+        Ok(Reconciled { todo, stale })
+    }
+
+    /// Removes thumbnails no row refers to: those of files gone from the
+    /// library, and those of sizes or versions no longer made. A file
+    /// written within `grace` (a minute) is left, as a host may have just
+    /// made it for a caller with [`thumbnail`].
+    fn sweep_thumbnails(&self) -> Result<Vec<LibraryError>, LibraryError> {
+        let Ok(entries) = fs::read_dir(&self.thumbnails) else {
+            return Ok(Vec::new());
+        };
+        let used: HashSet<String> = self
+            .db
+            .prepare("SELECT thumbnail_path FROM media WHERE thumbnail_path IS NOT NULL")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let recent = SystemTime::now()
+            .checked_sub(self.grace)
+            .unwrap_or(UNIX_EPOCH);
+        let mut stale = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path().to_string_lossy().into_owned();
+            let unused = thumbs::is_thumb_name(&entry.file_name().to_string_lossy())
+                && !used.contains(&path);
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t <= recent);
+            if unused && old {
+                if let Err(e) = remove(path) {
+                    stale.push(e);
+                }
+            }
+        }
+        Ok(stale)
+    }
+
+    /// Adds or completes a file's row; whether it is new.
+    pub fn add(&self, f: &Found) -> Result<bool, LibraryError> {
+        let path = Path::new(&f.path);
+        let (mut width, mut height) = (0, 0);
+        let thumb = if !self.can_thumbnail(path, f.kind) {
+            NO_THUMBNAIL.to_owned()
+        } else if f.kind == Kind::Photo {
+            (width, height) = oriented_dimensions(path).unwrap_or_default();
+            thumbnail(&f.path, &self.thumbnails, self.size).unwrap_or_default()
+        } else {
+            self.video_thumbnailer
+                .and_then(|make| make(&f.path, &self.thumbnails, self.size))
+                .unwrap_or_default()
+        };
+        let added = self.db.execute(
+            "INSERT OR IGNORE INTO media (path, type, album, timestamp, width, height, thumbnail_path) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            params![f.path, f.kind.as_str(), album(path), f.timestamp, width, height, thumb],
+        )? > 0;
+        if !added && !thumb.is_empty() {
+            self.db.execute(
+                "UPDATE media SET thumbnail_path = ?, width = ?, height = ? WHERE path = ?",
+                params![thumb, width, height, f.path],
+            )?;
+        }
+        Ok(added)
+    }
+
+    /// The albums of photos, the one with the newest photo first.
+    pub fn albums(&self) -> Result<Vec<Album>, LibraryError> {
+        let mut query = self.db.prepare(
+            "SELECT album, COUNT(*), MIN(path), MAX(timestamp) AS last FROM media WHERE type = 'photo'
+             GROUP BY album ORDER BY last DESC",
+        )?;
+        let rows = query.query_map([], |r| {
+            Ok(Album {
+                id: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                photo_count: r.get(1)?,
+                cover_path: r.get(2)?,
+                last_modified: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// How many files of `kind` the library has.
+    pub fn count(&self, kind: Kind) -> Result<i64, LibraryError> {
+        Ok(self.db.query_row(
+            "SELECT COUNT(*) FROM media WHERE type = ?",
+            [kind.as_str()],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Files of `kind` (of `album`, or all), newest first.
+    pub fn items(&self, kind: Kind, album: Option<&str>) -> Result<Vec<Item>, LibraryError> {
+        let mut query = self.db.prepare(
+            "SELECT id, path, IIF(thumbnail_path = ?3, '', IFNULL(thumbnail_path, '')), width, height, timestamp, IFNULL(album, '') FROM media
+             WHERE type = ?1 AND (?2 IS NULL OR album = ?2) ORDER BY timestamp DESC",
+        )?;
+        let rows = query.query_map(params![kind.as_str(), album, NO_THUMBNAIL], |r| {
+            Ok(Item {
+                id: r.get(0)?,
+                kind,
+                path: r.get(1)?,
+                thumbnail_path: r.get(2)?,
+                width: r.get(3)?,
+                height: r.get(4)?,
+                timestamp: r.get(5)?,
+                album: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Deletes the file, its thumbnail and its row; whether there was such
+    /// a row. A file that is already gone counts as removed; any other
+    /// removal failure is returned and the row stays, so the library still
+    /// lists what is on disk.
+    pub fn delete(&self, id: i64) -> Result<bool, LibraryError> {
+        let found: Option<(String, Option<String>)> = self
+            .db
+            .query_row(
+                "SELECT path, thumbnail_path FROM media WHERE id = ?",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((path, thumb)) = found else {
+            return Ok(false);
+        };
+        remove(path)?;
+        if let Some(thumb) = thumb.filter(|t| is_thumbnail(t)) {
+            remove(thumb)?;
+        }
+        Ok(self.db.execute("DELETE FROM media WHERE id = ?", [id])? > 0)
+    }
+}
+
+#[cfg(test)]
+mod tests;
