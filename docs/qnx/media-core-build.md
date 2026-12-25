@@ -24,29 +24,41 @@ is that lockfile pruned to the probe's 53 packages.
 
 ## What is built
 
-1. `marathon-media-core` from the `crates/` workspace with its release profile
-   (`panic = "abort"`, thin LTO) and `-Zbuild-std=std,panic_abort`. Normal
-   dependencies only. Output: `libmarathon_media_core.rlib`.
+1. `marathon-media-core` from the `crates/` workspace with its
+   `release-unwind` profile (`panic = "unwind"`, thin LTO) and
+   `-Zbuild-std=std,panic_unwind`. This is the shipping configuration: the C
+   ABI crate `marathon-media-core-capi` refuses to build with
+   `panic = "abort"`, so apps link media-core under unwind. Normal
+   dependencies only. Output: `libmarathon_media_core.rlib`. The rlib is
+   compiled, not linked: nothing in this build links it into an executable,
+   and its hash below is of the compiled library.
 2. `tools/qnx-probe`, an executable with its own `[workspace]` and lockfile, so
    media-core's dev-dependencies stay out of the build (`tempfile` pulls
-   `rustix`, which has no QNX backend). Release profile with
-   `panic = "unwind"` and `-Zbuild-std=std,panic_unwind`. Linked by `qcc`.
+   `rustix`, which has no QNX backend). It takes media-core as a path
+   dependency, so cargo compiles media-core again for the probe, under the
+   probe's release profile with `panic = "unwind"` and
+   `-Zbuild-std=std,panic_unwind`, the same panic strategy as step 1. `qcc`
+   links the probe, media-core included.
 
 The probe creates a folder under `std::env::temp_dir()`, writes a 160x120 PNG
 and JPEG into `Pictures/Probe/`, opens a `Library` on a file database there,
-runs `walk`, `reconcile` and `add`, checks `items(Kind::Photo, None)` returns
-both photos with their sizes and thumbnails, drops the library, reopens the
-database, checks `query(&Query::default(), None, 10)` returns the same two
-rows with no next cursor and that `reconcile` finds nothing to redo, removes
-the folder and prints `MCG_QNX_PROBE_OK sqlite=<version> added=2
-rows_after_reopen=2 album=Probe`. Any failure prints `MCG_QNX_PROBE_FAIL
-<step>: <error>` and exits 1.
+runs `walk`, `reconcile` and `add`, checks that `add` inserted exactly 2 rows
+and that `items(Kind::Photo, None)` returns both photos with their sizes and a
+non-empty thumbnail file each, drops the library and reopens the database. It
+then pages through `query(&Query::default(), from, 1)`: one row per page,
+following each page's `next` cursor, expecting 2 pages, a cursor after the
+first and none after the second, and two different rows. It checks that
+`reconcile` finds nothing to redo, removes the folder and prints
+`MCG_QNX_PROBE_OK sqlite=<version> added=2 rows_after_reopen=2 pages=2
+album=Probe`. Any failure prints `MCG_QNX_PROBE_FAIL <step>: <error>` and
+exits 1.
 
 ## Commands
 
 ```sh
 export CARGO_HOME=<cache dir> QNX_BUILD_DIR=<scratch dir>
-export QX_CONTAINER=<SDP container> QNX_TARGET=/work/qnx800/target/qnx
+export QX_CONTAINER=<SDP container>
+QNX_TARGET=/work/qnx800/target/qnx \
 scripts/qnx/build-media-core.sh sdp       # probe links libsqlite3.so.1
 scripts/qnx/build-media-core.sh bundled   # probe compiles SQLite with qcc
 ```
@@ -66,13 +78,17 @@ SQLITE3_INCLUDE_DIR=$QNX_TARGET/usr/include        # sdp only
 and runs:
 
 ```sh
-CARGO_TARGET_DIR=$QNX_BUILD_DIR/workspace cargo build --locked --release \
+CARGO_TARGET_DIR=$QNX_BUILD_DIR/workspace cargo build --locked --profile release-unwind \
   --manifest-path crates/Cargo.toml -p marathon-media-core \
-  -Zbuild-std=std,panic_abort --target aarch64-unknown-qnx
+  -Zbuild-std=std,panic_unwind --target aarch64-unknown-qnx \
+  --message-format=json-render-diagnostics
 CARGO_TARGET_DIR=$QNX_BUILD_DIR/probe-$variant cargo build --locked --release \
   --manifest-path tools/qnx-probe/Cargo.toml [--features bundled] \
   -Zbuild-std=std,panic_unwind --target aarch64-unknown-qnx
 ```
+
+The script takes the rlib's path from cargo's artifact message for that build
+and stops if it names anything other than one rlib.
 
 On macOS the SDP has no host tools. With `QX_CONTAINER` set and `QNX_TOOLS`
 unset, the script writes shims for `qcc`, `ntoaarch64-ar`,
@@ -80,7 +96,10 @@ unset, the script writes shims for `qcc`, `ntoaarch64-ar`,
 copies the input files named on the command line into the container at the
 same absolute paths (tar over `docker exec`), runs the tool there after
 sourcing `qnxsdp-env.sh`, and copies the `-o` output, or the `ar` archive,
-back. It does not change the container's mounts.
+back. It does not change the container's mounts. It also copies `@file`
+response files that sit under `QX_ROOTS`, refuses (exit 1) any output outside
+`QX_ROOTS`, and exits 1 and removes its temp file if a copy back fails. It
+needs bsdtar as `tar`, which macOS has.
 
 `CC` must be `qcc`, not `ntoaarch64-gcc`: cc-rs passes qcc's
 `-Vgcc_ntoaarch64le_cxx` for this target, and gcc stops with
@@ -88,25 +107,26 @@ back. It does not change the container's mounts.
 
 ## Results
 
-media-core, `libmarathon_media_core.rlib` (workspace release profile):
-1,786,386 bytes, SHA-256
-`54a0db6466feffda29ec74c8a167f4ea56b1e8281c5bfbb9199e8813fb4aba3a`.
+media-core, `libmarathon_media_core.rlib` (workspace `release-unwind`
+profile, compiled, not linked): 1,922,882 bytes, SHA-256
+`332137bb4f21f7d510949af179e623dc7c53d86d98d97bd1b8108dc5ff1b20ad`. Both
+script runs, `sdp` and `bundled`, produced this hash.
 
 Probe, `mcg-qnx-probe`:
 
 | Variant | NEEDED | Unstripped | Stripped |
 | --- | --- | --- | --- |
-| SDP SQLite | libsqlite3.so.1, libgcc_s.so.1, libc.so.6, libm.so.3 | 1,907,792 B | 1,425,912 B |
-| bundled SQLite | libgcc_s.so.1, libc.so.6, libm.so.3 | 3,878,304 B | 3,244,024 B |
+| SDP SQLite | libsqlite3.so.1, libgcc_s.so.1, libc.so.6, libm.so.3 | 1,912,120 B | 1,430,008 B |
+| bundled SQLite | libgcc_s.so.1, libc.so.6, libm.so.3 | 3,878,184 B | 3,244,024 B |
 
 SHA-256:
 
 | File | SHA-256 |
 | --- | --- |
-| probe, SDP SQLite | `63617f8391666a4718c75674b9d1b3467eb2e635bf066c032b8695ac0a9b3daf` |
-| probe, SDP SQLite, stripped | `37f13c699345deaff036d59acd98603464d5a87eaa53c2af23f975293d8bc9ed` |
-| probe, bundled SQLite | `7a5ec34e8a43525035b6f65779c6712c330af22ea1c33744ad4bdcf40af6db41` |
-| probe, bundled SQLite, stripped | `830228abc1c4ebf80ccc802c4870b7050845bb283a76a1a30c2dedf7f287cd5c` |
+| probe, SDP SQLite | `05bddb1a3b4f131a8736ff0dfa2dcab11fe90bb4d3add52c0a16770c259c6299` |
+| probe, SDP SQLite, stripped | `0bc81658618b976b2e2a652d3996e0b6bbfb8d7676089a695e2e5e8eaee0a0ce` |
+| probe, bundled SQLite | `42109cf18bc24041989a0255187a9000c1b0136979324c4b0917e91009631116` |
+| probe, bundled SQLite, stripped | `cb64cda665c8e475a3a050f6b9e5c511351a52d0ab0a876fd795961f88976413` |
 
 Both probes: `ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV),
 dynamically linked, interpreter /usr/lib/ldqnx-64.so.2`; `BIND_NOW`,
@@ -121,12 +141,13 @@ tree has 50 crates and none of them either.
 
 | Step | Result |
 | --- | --- |
-| media-core rlib for `aarch64-unknown-qnx` | built |
+| media-core rlib for `aarch64-unknown-qnx`, `release-unwind` | compiled (not linked) |
 | probe linked by qcc, SDP SQLite | linked |
 | probe linked by qcc, bundled SQLite | linked |
 | `file`, `readelf -d`, `readelf -l`, `readelf -p .comment`, `strip` | ran, output above |
-| Probe on macOS (host build, system SQLite) | `MCG_QNX_PROBE_OK sqlite=3.54.0 added=2 rows_after_reopen=2 album=Probe`, exit 0 |
-| Probe on QNX | not run. The container has no `qemu-system-aarch64`, `qemu-aarch64` or `qvm`, and no binfmt handler for QNX binaries. No device was used |
+| `qx` with `-o /tmp/...` (outside `QX_ROOTS`) | refused, `qx: refusing output outside QX_ROOTS`, exit 1, nothing written |
+| Probe on macOS (host debug build, `cargo run`, system SQLite) | `MCG_QNX_PROBE_OK sqlite=3.54.0 added=2 rows_after_reopen=2 pages=2 album=Probe`, exit 0 |
+| Probe on QNX | not run. The QNX binaries cannot run anywhere in this setup: the container has no `qemu-system-aarch64`, `qemu-aarch64` or `qvm`, and no binfmt handler for QNX binaries. No device was used |
 
 Running the probe needs a QNX 8 aarch64 target with `libsqlite3.so.1` (the
 SDP variant) and a writable temp directory.

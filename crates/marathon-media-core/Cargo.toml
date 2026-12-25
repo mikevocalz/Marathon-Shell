@@ -9,8 +9,8 @@ publish.workspace = true
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 # System SQLite: Alpine's libsqlite3 on Marathon Linux, the SDP's
-# libsqlite3 3.50.4 on QNX (0.96 MB stripped probe against 2.78 MB with
-# rusqlite/bundled, QNX build probe of 2026-12-25).
+# libsqlite3 3.50.4 on QNX (stripped QNX probe: 1,430,008 B against
+# 3,244,024 B with rusqlite/bundled; docs/qnx/media-core-build.md).
 rusqlite = "0.41.1"
 thiserror = "2.0.21"
 walkdir = "2.5.0"

@@ -9,9 +9,9 @@
 #   bundled  the probe compiles SQLite from source with qcc (size comparison)
 #
 # Inputs (environment):
-#   QNX_TARGET    the SDP's target tree as qcc sees it, e.g. /work/qnx800/target/qnx;
-#                 SQLite comes from $QNX_TARGET/aarch64le/usr/lib and
-#                 $QNX_TARGET/usr/include
+#   QNX_TARGET    sdp only: the SDP's target tree as qcc sees it, e.g.
+#                 /work/qnx800/target/qnx; SQLite comes from
+#                 $QNX_TARGET/aarch64le/usr/lib and $QNX_TARGET/usr/include
 #   QNX_TOOLS     directory with qcc and ntoaarch64-ar: the SDP's own host tools,
 #                 or wrappers that run them. Optional when QX_CONTAINER is set.
 #   QX_CONTAINER  on a host without SDP tools (macOS): a Linux x86_64 container
@@ -34,7 +34,9 @@ case $variant in sdp | bundled) ;; *)
 esac
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-: "${QNX_TARGET:?set QNX_TARGET to the SDP target tree as qcc sees it}"
+if [[ $variant == sdp ]]; then
+	: "${QNX_TARGET:?set QNX_TARGET to the SDP target tree as qcc sees it}"
+fi
 build=${QNX_BUILD_DIR:-$repo/build/qnx}
 mkdir -p "$build/tmp"
 build=$(cd "$build" && pwd)
@@ -68,18 +70,35 @@ else
 	features=(--features bundled)
 fi
 
-# 1. The library as the workspace builds it for apps: release profile,
-#    panic = "abort". Normal dependencies only (no tempfile, no rustix).
-CARGO_TARGET_DIR=$build/workspace cargo build --locked --release \
+# 1. The library as it ships: the C ABI crate (marathon-media-core-capi)
+#    needs panic = "unwind", so media-core is built with the workspace's
+#    release-unwind profile, the same panic strategy the probe links with.
+#    Normal dependencies only (no tempfile, no rustix). This compiles the
+#    rlib; nothing links it here.
+json=$build/workspace-$variant.json
+CARGO_TARGET_DIR=$build/workspace cargo build --locked --profile release-unwind \
 	--manifest-path "$repo/crates/Cargo.toml" -p marathon-media-core \
-	-Zbuild-std=std,panic_abort --target "$target"
+	-Zbuild-std=std,panic_unwind --target "$target" \
+	--message-format=json-render-diagnostics >"$json"
 
 # 2. The probe executable, linked by qcc. Its own workspace and lockfile.
 CARGO_TARGET_DIR=$build/probe-$variant cargo build --locked --release \
 	--manifest-path "$repo/tools/qnx-probe/Cargo.toml" ${features[@]+"${features[@]}"} \
 	-Zbuild-std=std,panic_unwind --target "$target"
 
-rlib=$(ls "$build/workspace/$target/release/deps/"libmarathon_media_core-*.rlib)
+# The rlib this build produced, as named in cargo's artifact message (the
+# copy cargo places beside deps/). A glob over deps/ could also match
+# libmarathon_media_core-*.rlib files left by older builds.
+rlibs=()
+while IFS= read -r f; do rlibs+=("$f"); done < <(
+	grep '"reason":"compiler-artifact"' "$json" |
+		grep -o '"[^"]*/libmarathon_media_core[^"/]*\.rlib"' | tr -d '"' | sort -u
+)
+if ((${#rlibs[@]} != 1)); then
+	echo "expected one media-core rlib from this build, got ${#rlibs[@]}: ${rlibs[*]-}" >&2
+	exit 1
+fi
+rlib=${rlibs[0]}
 probe=$build/probe-$variant/$target/release/mcg-qnx-probe
 echo "media-core rlib: $rlib"
 echo "probe ($variant): $probe"
