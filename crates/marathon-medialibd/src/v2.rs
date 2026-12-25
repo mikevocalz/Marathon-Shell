@@ -11,11 +11,43 @@ use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::{fdo, interface, Variant as Value};
 
-use crate::library::{self, Item, Library, LibraryError, Purged, TRASH_DAYS};
+use std::collections::HashMap;
+
+use crate::library::{self, Cursor, Item, Kind, Library, LibraryError, Purged, Query, TRASH_DAYS};
 use crate::{failed, Core, MediaLibrary};
 
 /// The most ids one call takes.
 const MAX_IDS: usize = 10_000;
+/// The most items one page holds.
+const MAX_PAGE: u32 = 1_000;
+
+fn bad(what: impl std::fmt::Display) -> fdo::Error {
+    fdo::Error::InvalidArgs(what.to_string())
+}
+
+/// `Query`'s filter: `kind` ("photo" or "video"), `album` (s),
+/// `favourites` (b), `trashed` (b); any other key is refused.
+fn filter(
+    f: &HashMap<String, Value<'_>>,
+) -> fdo::Result<(Option<Kind>, Option<String>, bool, bool)> {
+    let (mut kind, mut album, mut favourites, mut trashed) = (None, None, false, false);
+    for (key, value) in f {
+        match (key.as_str(), value) {
+            ("kind", Value::Str(k)) => {
+                kind = Some(Kind::parse(k).ok_or_else(|| bad(format!("no kind {k}")))?);
+            }
+            ("album", Value::Str(a)) => album = Some(a.to_string()),
+            ("favourites", Value::Bool(b)) => favourites = *b,
+            ("trashed", Value::Bool(b)) => trashed = *b,
+            _ => {
+                return Err(bad(format!(
+                    "filter {key} is not kind s, album s, favourites b or trashed b"
+                )))
+            }
+        }
+    }
+    Ok((kind, album, favourites, trashed))
+}
 
 /// Milliseconds since the epoch, as the library stores times; 0 if the
 /// clock reads before 1970, which the library treats as unset.
@@ -179,6 +211,51 @@ impl MediaLibrary2 {
             .await
             .map_err(failed)?;
         Ok(count(report(&self.0, purged).await))
+    }
+
+    /// One page of items, newest first (the trash: most recently trashed
+    /// first), after the item `(after_key, after_id)` from the previous
+    /// page's reply; `after_id` 0 starts at the top. Returns the items and
+    /// where the next page starts, `next_id` 0 after the last page.
+    async fn query(
+        &self,
+        #[zbus(header)] h: Header<'_>,
+        filter: HashMap<String, Value<'_>>,
+        after_key: i64,
+        after_id: i64,
+        limit: u32,
+    ) -> fdo::Result<(Vec<Value<'static>>, i64, i64)> {
+        self.0.admit(&h).await?;
+        let (kind, album, favourites, trashed) = self::filter(&filter)?;
+        if limit == 0 || limit > MAX_PAGE {
+            return Err(bad(format!("limit is 1 to {MAX_PAGE}")));
+        }
+        let from = (after_id != 0).then_some(Cursor {
+            key: after_key,
+            id: after_id,
+        });
+        let page = self
+            .0
+            .library
+            .with(move |l| {
+                let q = Query {
+                    kind,
+                    album: album.as_deref(),
+                    favourites,
+                    trashed,
+                };
+                l.query(&q, from, limit)
+            })
+            .await
+            .map_err(failed)?;
+        let items = page
+            .items
+            .iter()
+            .map(|i| library::item_row2(i).map(Value::from))
+            .collect::<Result<_, _>>()
+            .map_err(failed)?;
+        let next = page.next.map_or((0, 0), |c| (c.key, c.id));
+        Ok((items, next.0, next.1))
     }
 
     /// The trash, most recently trashed first.

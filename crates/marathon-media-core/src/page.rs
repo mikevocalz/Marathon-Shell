@@ -45,16 +45,12 @@ pub(crate) fn sql(q: &Query<'_>, from: Option<Cursor>, limit: u32) -> (String, V
     // In the trash, the partial trashed_at index is the one to walk; `+`
     // keeps SQLite from choosing a type index there instead.
     let kind = if q.trashed { "+type" } else { "type" };
-    match q.kind {
-        Some(k) => {
-            sql.push_str(kind);
-            sql.push_str(" = ?");
-            args.push(k.as_str().to_owned().into());
-        }
-        None => {
-            sql.push_str(kind);
-            sql.push_str(" IN ('photo', 'video')");
-        }
+    sql.push_str(kind);
+    if let Some(k) = q.kind {
+        sql.push_str(" = ?");
+        args.push(k.as_str().to_owned().into());
+    } else {
+        sql.push_str(" IN ('photo', 'video')");
     }
     if let Some(album) = q.album {
         sql.push_str(if q.trashed {

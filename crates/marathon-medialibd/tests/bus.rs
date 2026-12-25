@@ -265,3 +265,70 @@ fn favourites_and_the_trash_over_the_bus() {
         assert!(call2::<i32>(&app, "Trash", &(too_many,)).await.is_err());
     });
 }
+
+/// `MediaLibrary2.Query` pages through the library with the cursor it
+/// hands back, and refuses filters and limits it does not take.
+#[test]
+fn query_pages_over_the_bus() {
+    let Some(mut bus) = PrivateBus::start() else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    let trip = home.path().join("Pictures/Trip");
+    std::fs::create_dir_all(&trip).unwrap();
+    for i in 0..5 {
+        image::RgbImage::new(4, 4)
+            .save(trip.join(format!("{i}.png")))
+            .unwrap();
+    }
+    async_io::block_on(async {
+        let _shell = bus.shell(&[]).await.unwrap();
+        bus.run(env!("CARGO_BIN_EXE_marathon-medialibd"), home.path(), BUS)
+            .await
+            .unwrap();
+        let app = bus.connect().await.unwrap();
+        let rule = MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(INTERFACE)
+            .member("ScanComplete")
+            .build();
+        let mut done = MessageStream::for_match_rule(rule.unwrap(), &app, None)
+            .await
+            .unwrap();
+        call::<()>(&app, "ScanLibraryAsync", &()).await.unwrap();
+        assert!(next(&mut done).await);
+
+        let filter = HashMap::from([("album", zbus::Variant::from("Trip"))]);
+        let (mut seen, mut key, mut id) = (Vec::new(), 0_i64, 0_i64);
+        loop {
+            let (items, k, i): (Vec<OwnedValue>, i64, i64) =
+                call2(&app, "Query", &(&filter, key, id, 2_u32))
+                    .await
+                    .unwrap();
+            assert!(items.len() <= 2);
+            seen.extend(rows(items).iter().map(|r| int(r, "id")));
+            if i == 0 {
+                break;
+            }
+            (key, id) = (k, i);
+        }
+        let mut unique = seen.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!((seen.len(), unique.len()), (5, 5));
+
+        let odd = HashMap::from([("colour", zbus::Variant::from("red"))]);
+        assert!(
+            call2::<(Vec<OwnedValue>, i64, i64)>(&app, "Query", &(&odd, 0_i64, 0_i64, 2_u32))
+                .await
+                .is_err()
+        );
+        assert!(call2::<(Vec<OwnedValue>, i64, i64)>(
+            &app,
+            "Query",
+            &(&filter, 0_i64, 0_i64, 0_u32)
+        )
+        .await
+        .is_err());
+    });
+}

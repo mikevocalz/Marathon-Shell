@@ -663,7 +663,7 @@ fn big(n: i64) -> Library {
             add.execute(params![
                 format!("/p/{i}.jpg"),
                 if i % 7 == 0 { "video" } else { "photo" },
-                ["Trip", "Home", "Work", "Camera Roll"][(i % 4) as usize],
+                ["Trip", "Home", "Work", "Camera Roll"][usize::try_from(i % 4).unwrap()],
                 i / 3,
                 i % 5 == 0,
                 (i % 11 == 0).then_some(JUNE + i),
