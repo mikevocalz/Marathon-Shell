@@ -1,0 +1,66 @@
+name: Media apps QNX integration
+
+on:
+  pull_request:
+    paths:
+      - "apps/media-shared/**"
+      - "apps/photos-rn/**"
+      - "apps/camera-rn/**"
+      - ".github/workflows/media-apps-qnx-integration.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: media-apps-qnx-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out Marathon
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: marathon
+
+      - name: Check out React Native QNX
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: mikevocalz/react-native-qnx
+          ref: 4b62fbd5bca323af510760184fcfa87c2d443226
+          path: dependencies/react-native-qnx
+
+      - name: Check out NYC-Tron QNX controls
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: mikevocalz/NYC-Tron-UI
+          ref: 08874605544ab0089c801ad856806cffacb4ecba
+          path: dependencies/nyc-tron-ui
+
+      - name: Use the React Native QNX Node runtime
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "26"
+
+      - name: Install pinned package managers
+        run: npm install --global corepack@0.34.6
+
+      - name: Install React Native QNX
+        working-directory: dependencies/react-native-qnx
+        run: corepack pnpm@12.26.0 install --frozen-lockfile
+
+      - name: Build NYC-Tron QNX controls
+        working-directory: dependencies/nyc-tron-ui
+        run: |
+          corepack pnpm@12.18.0 install --frozen-lockfile
+          corepack pnpm@12.18.0 build
+
+      - name: Install the pinned media dependencies
+        working-directory: marathon/apps/media-shared
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check the shared media code
+        working-directory: marathon/apps/media-shared
+        run: node check.cjs "$GITHUB_WORKSPACE/dependencies/react-native-qnx" "$GITHUB_WORKSPACE/dependencies/nyc-tron-ui" "$RUNNER_TEMP/media-shared"
