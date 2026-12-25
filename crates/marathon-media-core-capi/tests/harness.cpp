@@ -20,7 +20,8 @@ static_assert(sizeof(MmcError) == 16);
 static_assert(sizeof(MmcItem) == 64 && offsetof(MmcItem, kind) == 60);
 static_assert(sizeof(MmcQuery) == 48 && offsetof(MmcQuery, has_album) == 40);
 static_assert(sizeof(MmcPage) == 48 && offsetof(MmcPage, next) == 32);
-static_assert(sizeof(MmcConfig) == 56 && offsetof(MmcConfig, thumb_px) == 48);
+static_assert(sizeof(MmcConfig) == 64 && offsetof(MmcConfig, capacity_bytes) == 56);
+static_assert(sizeof(MmcCapacity) == 32);
 
 namespace {
 
@@ -87,7 +88,7 @@ int main(int argc, char** argv) {
   const std::string thumbs = (dir / "thumbs").string();
   const std::string root = (dir / "Pictures").string();
   const MmcStr roots[] = {str(root)};
-  const MmcConfig cfg{str(db), str(thumbs), roots, 1, 64, 0, {}};
+  const MmcConfig cfg{str(db), str(thumbs), roots, 1, 64, 0, {}, 0};
 
   Error err;
   const MmcLibrary lib = mmc_open(&cfg, &err);

@@ -884,3 +884,129 @@ fn listings_use_an_index_in_order() {
         }
     }
 }
+
+/// A library with an in-memory store of `total` bytes holding `kept`
+/// photos and `trashed` trashed ones (trashed oldest first), 100 bytes each.
+fn full(
+    dir: &Path,
+    total: u64,
+    kept: usize,
+    trashed: usize,
+) -> (Library, MemoryStore, Vec<i64>, Vec<i64>) {
+    let lib = Library::open(&dir.join("lib.db"), dir.join("thumbs"), 64).unwrap();
+    let mut store = MemoryStore::new(total);
+    let mut add = |n: usize| {
+        lib.import(
+            &mut store,
+            &format!("p{n}.jpg"),
+            &[0; 100],
+            Kind::Photo,
+            JUNE,
+        )
+        .unwrap()
+    };
+    let keep: Vec<i64> = (0..kept).map(&mut add).collect();
+    let bin: Vec<i64> = (kept..kept + trashed).map(&mut add).collect();
+    for (age, id) in bin.iter().enumerate() {
+        lib.trash(&[*id], JUNE + i64::try_from(age).unwrap())
+            .unwrap();
+    }
+    (lib, store, keep, bin)
+}
+
+fn ids_in(lib: &Library) -> Vec<i64> {
+    let mut ids: Vec<i64> = lib
+        .db
+        .prepare("SELECT id FROM media ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    ids.sort_unstable();
+    ids
+}
+
+#[test]
+fn a_store_reports_what_is_used_free_and_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, store, _, _) = full(dir.path(), 1000, 3, 1);
+    let space = store.space().unwrap();
+    assert_eq!((space.used, space.total, space.files), (400, 1000, 4));
+    assert_eq!((space.free(), space.photos_remaining()), (600, Some(6)));
+    assert_eq!(
+        MemoryStore::new(10).space().unwrap().photos_remaining(),
+        None
+    );
+}
+
+#[test]
+fn a_full_store_empties_the_oldest_trash_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, mut store, keep, bin) = full(dir.path(), 500, 2, 3);
+    // 500 used of 500: a 150-byte photo needs the two oldest trashed.
+    let new = lib
+        .import(&mut store, "new.jpg", &[0; 150], Kind::Photo, JUNE)
+        .unwrap();
+    let mut left = keep;
+    left.extend([bin[2], new]);
+    assert_eq!(ids_in(&lib), left);
+    assert_eq!(store.space().unwrap().used, 450);
+}
+
+#[test]
+fn a_full_store_with_no_trash_refuses_and_deletes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, mut store, keep, _) = full(dir.path(), 300, 3, 0);
+    let err = lib
+        .import(&mut store, "new.jpg", &[0; 100], Kind::Photo, JUNE)
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            LibraryError::StorageFull {
+                needed: 100,
+                free: 0
+            }
+        ),
+        "{err}"
+    );
+    assert!(err.to_string().starts_with(STORAGE_FULL));
+    assert_eq!(ids_in(&lib), keep);
+    assert!(!store.contains(Path::new("/memory/new.jpg")));
+}
+
+#[test]
+fn a_photo_the_trash_cannot_make_room_for_leaves_the_trash_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, mut store, keep, bin) = full(dir.path(), 400, 2, 2);
+    let err = lib
+        .import(&mut store, "huge.jpg", &[0; 250], Kind::Photo, JUNE)
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            LibraryError::StorageFull {
+                needed: 250,
+                free: 200
+            }
+        ),
+        "{err}"
+    );
+    assert_eq!(ids_in(&lib), [keep, bin].concat());
+}
+
+#[test]
+fn a_directory_store_writes_new_files_and_counts_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = DirectoryStore::new(dir.path().join("DCIM/Camera"), Some(1_000));
+    let path = store.write("a.jpg", &[1; 300]).unwrap();
+    assert_eq!(fs::read(&path).unwrap().len(), 300);
+    let space = store.space().unwrap();
+    assert_eq!((space.used, space.files, space.free()), (300, 1, 700));
+    assert!(matches!(
+        store.write("a.jpg", &[2; 10]),
+        Err(LibraryError::Io { .. })
+    ));
+    assert_eq!(fs::read(&path).unwrap(), vec![1; 300]);
+}

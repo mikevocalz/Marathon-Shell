@@ -35,13 +35,16 @@ typedef enum MmcStatus {
   MMC_INVALID = 2,     /* a NULL, non-UTF-8 or out-of-range argument */
   MMC_IO = 3,
   MMC_DB = 4,
-  MMC_FULL = 5,        /* the disk is full */
+  MMC_FULL = 5,        /* no room; the message starts with MMC_CODE_STORAGE_FULL */
   MMC_UNSUPPORTED = 6, /* not in this build, or a newer database */
   MMC_CANCELLED = 7,
   MMC_CLOSED = 8,      /* the library handle is closed or was never open */
   MMC_PANIC = 9,
   MMC_BUSY = 10        /* another process holds the database */
 } MmcStatus;
+
+/* Stable code at the start of every MMC_FULL message. */
+#define MMC_CODE_STORAGE_FULL "r1/storage-full"
 
 typedef struct MmcError {
   int32_t status; /* MmcStatus */
@@ -109,7 +112,16 @@ typedef struct MmcConfig {
   uint32_t thumb_px;    /* thumbnail size, 16..4096 */
   uint8_t store;        /* 0 = directory tree; others MMC_UNSUPPORTED here */
   uint8_t reserved[3];
+  uint64_t capacity_bytes; /* most the store (roots[0]) may use; 0 = the disk's */
 } MmcConfig;
+
+typedef struct MmcCapacity {
+  uint64_t used_bytes;      /* what files under roots[0] use */
+  uint64_t total_bytes;     /* used plus free, capped at capacity_bytes */
+  int64_t photos_remaining; /* at the average size so far; -1 = no photos yet */
+  uint32_t trash_days;      /* how long the trash keeps an item */
+  uint32_t reserved;
+} MmcCapacity;
 
 typedef struct MmcTask MmcTask; /* cancellation and progress for a long call */
 
@@ -144,6 +156,14 @@ MmcStatus mmc_delete(MmcLibrary lib, const int64_t* ids, size_t n, size_t* out_d
 /* Deletes what was trashed 30 days or more before now_ms; MMC_IO if some
  * could not be removed (they stay in the trash). */
 MmcStatus mmc_purge_expired(MmcLibrary lib, int64_t now_ms, size_t* out_deleted, MmcError* err);
+
+MmcStatus mmc_capacity(MmcLibrary lib, MmcCapacity* out, MmcError* err);
+/* Writes bytes into roots[0] as name (a plain file name, never replacing
+ * a file) and indexes it. Makes room by deleting trashed items, longest
+ * in the trash first, and nothing else. MMC_FULL when even an empty
+ * trash leaves too little room; then nothing was deleted or written. */
+MmcStatus mmc_import(MmcLibrary lib, MmcStr name, const uint8_t* bytes, size_t len,
+                     uint8_t kind, int64_t taken_ms, int64_t* out_id, MmcError* err);
 
 MmcTask* mmc_task_create(void);
 void mmc_task_cancel(const MmcTask* t);

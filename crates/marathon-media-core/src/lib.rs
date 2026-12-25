@@ -7,6 +7,7 @@
 mod page;
 mod scan;
 mod schema;
+mod store;
 mod thumbs;
 mod trash;
 
@@ -20,6 +21,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 pub use page::{Cursor, Page, Query};
 pub use scan::{album, walk, Found, Kind};
+pub use store::{DirectoryStore, MemoryStore, Space, Store, STORAGE_FULL};
 pub use thumbs::{decodable, oriented_dimensions, thumb_path, thumbnail};
 pub use trash::{Purged, CLOCK_FLOOR_MS, TRASH_DAYS};
 
@@ -41,6 +43,10 @@ pub enum LibraryError {
     /// The database was written by a newer build.
     #[error("media database is schema version {found}; this build reads up to {supported}")]
     Schema { found: u32, supported: u32 },
+    /// The store has no room even with the trash emptied; nothing that is
+    /// kept was deleted. Its message starts with [`STORAGE_FULL`].
+    #[error("r1/storage-full: {needed} bytes needed, {free} free with the trash empty")]
+    StorageFull { needed: u64, free: u64 },
 }
 
 /// The `thumbnail_path` of a file no thumbnail can be made for here: a

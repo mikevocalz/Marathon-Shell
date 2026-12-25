@@ -18,7 +18,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use marathon_media_core::{walk, Cursor, Item, Kind, Library, LibraryError, Query};
+use marathon_media_core::{
+    walk, Cursor, DirectoryStore, Item, Kind, Library, LibraryError, Query, Store, STORAGE_FULL,
+    TRASH_DAYS,
+};
 use rusqlite::ErrorCode;
 
 pub const MMC_OK: i32 = 0;
@@ -120,6 +123,17 @@ pub struct MmcConfig {
     pub thumb_px: u32,
     pub store: u8,
     pub reserved: [u8; 3],
+    pub capacity_bytes: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MmcCapacity {
+    pub used_bytes: u64,
+    pub total_bytes: u64,
+    pub photos_remaining: i64,
+    pub trash_days: u32,
+    pub reserved: u32,
 }
 
 /// Cancellation and progress for one long call.
@@ -152,11 +166,17 @@ impl From<LibraryError> for Fail {
             {
                 MMC_FULL
             }
+            LibraryError::StorageFull { .. } => MMC_FULL,
             LibraryError::Schema { .. } => MMC_UNSUPPORTED,
             LibraryError::IdRange(_) => MMC_INVALID,
             _ => MMC_IO,
         };
-        Self(status, e.to_string())
+        let message = e.to_string();
+        // Every MMC_FULL message starts with the stable code.
+        if status == MMC_FULL && !message.starts_with(STORAGE_FULL) {
+            return Self(status, format!("{STORAGE_FULL}: {message}"));
+        }
+        Self(status, message)
     }
 }
 
@@ -175,6 +195,8 @@ struct Handle {
     /// would otherwise take the lock straight back, stops at its next item.
     closing: AtomicBool,
     roots: Vec<PathBuf>,
+    /// Where `mmc_import` writes: the first root. Locked after `library`.
+    store: Option<Mutex<DirectoryStore>>,
 }
 
 impl Handle {
@@ -351,6 +373,10 @@ pub unsafe extern "C" fn mmc_open(cfg: *const MmcConfig, err: *mut MmcError) -> 
             .map(|r| unsafe { text(*r, "root") }.map(PathBuf::from))
             .collect::<Result<Vec<_>, _>>()?;
         let library = Library::open(Path::new(db), PathBuf::from(thumbs), cfg.thumb_px)?;
+        let budget = (cfg.capacity_bytes != 0).then_some(cfg.capacity_bytes);
+        let store = roots
+            .first()
+            .map(|dir| Mutex::new(DirectoryStore::new(dir.clone(), budget)));
         let lib = NEXT_LIBRARY.fetch_add(1, Ordering::Relaxed);
         registry().insert(
             lib,
@@ -358,6 +384,7 @@ pub unsafe extern "C" fn mmc_open(cfg: *const MmcConfig, err: *mut MmcError) -> 
                 library: Mutex::new(Some(library)),
                 closing: AtomicBool::new(false),
                 roots,
+                store,
             }),
         );
         opened = lib;
@@ -434,6 +461,89 @@ pub unsafe extern "C" fn mmc_scan(
     });
     // SAFETY: forwarded from the caller.
     unsafe { put(out_added, added) };
+    status
+}
+
+fn store(handle: &Handle) -> Result<MutexGuard<'_, DirectoryStore>, Fail> {
+    let store = handle
+        .store
+        .as_ref()
+        .ok_or_else(|| invalid("the library has no roots to store files in"))?;
+    Ok(store.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// How full the store (the first root) is.
+///
+/// # Safety
+/// `out` is writable; `err` as in `mmc_open`.
+#[no_mangle]
+pub unsafe extern "C" fn mmc_capacity(
+    lib: MmcLibrary,
+    out: *mut MmcCapacity,
+    err: *mut MmcError,
+) -> i32 {
+    with(err, lib, |handle, _| {
+        if out.is_null() {
+            return Err(invalid("out is NULL"));
+        }
+        let space = store(handle)?.space()?;
+        let capacity = MmcCapacity {
+            used_bytes: space.used,
+            total_bytes: space.total,
+            photos_remaining: space
+                .photos_remaining()
+                .map_or(-1, |n| i64::try_from(n).unwrap_or(i64::MAX)),
+            trash_days: u32::try_from(TRASH_DAYS).unwrap_or(u32::MAX),
+            reserved: 0,
+        };
+        // SAFETY: `out` is not NULL (checked) and writable (caller).
+        unsafe { out.write(capacity) };
+        Ok(())
+    })
+}
+
+/// Writes a new photo or video into the store and indexes it. Makes room
+/// by deleting trashed items, longest in the trash first; never deletes
+/// anything else. `MMC_FULL` (message starting `r1/storage-full`) when
+/// even an empty trash leaves too little room; then nothing changed.
+///
+/// # Safety
+/// `name` is valid for the call; `bytes` points to `len` readable bytes
+/// (or `len` is 0); `out_id` is NULL or writable; `err` as in `mmc_open`.
+#[no_mangle]
+pub unsafe extern "C" fn mmc_import(
+    lib: MmcLibrary,
+    name: MmcStr,
+    bytes: *const u8,
+    len: usize,
+    kind: u8,
+    taken_ms: i64,
+    out_id: *mut i64,
+    err: *mut MmcError,
+) -> i32 {
+    let mut id = 0;
+    let status = with(err, lib, |handle, library| {
+        // SAFETY: forwarded from the caller.
+        let name = unsafe { text(name, "name") }?;
+        if name.is_empty() || name.contains('/') || name == "." || name == ".." {
+            return Err(invalid("name is a plain file name"));
+        }
+        let kind = match kind {
+            0 => Kind::Photo,
+            1 => Kind::Video,
+            other => return Err(invalid(format!("kind {other} is not a kind"))),
+        };
+        let bytes = match (bytes.is_null(), len) {
+            (_, 0) => &[][..],
+            (true, _) => return Err(invalid("bytes is NULL")),
+            // SAFETY: `bytes` points to `len` readable bytes (caller).
+            (false, n) => unsafe { std::slice::from_raw_parts(bytes, n) },
+        };
+        id = library.import(&mut *store(handle)?, name, bytes, kind, taken_ms)?;
+        Ok(())
+    });
+    // SAFETY: forwarded from the caller.
+    unsafe { put(out_id, id) };
     status
 }
 
