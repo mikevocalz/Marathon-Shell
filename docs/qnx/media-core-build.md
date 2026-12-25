@@ -260,7 +260,7 @@ probe, the console showed `MCG_QNX_PROBE_EXIT 1` and the script exited 1.
    ```
 
    The script copies the probe, `run-probe.sh` and `probe-qemu.build` into the
-   SDP container with tar, runs `mkifs` there, copies the image into the QEMU
+   SDP container with tar (bsdtar or GNU tar on the host), runs `mkifs` there, copies the image into the QEMU
    container and boots it with `qemu-system-aarch64 -machine virt -cpu
    cortex-a57 -smp 2 -m 1G -nographic -no-reboot -serial mon:stdio -kernel
    probe.ifs` under `timeout` (`QEMU_TIMEOUT`, default 600 s). The console

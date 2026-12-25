@@ -16,8 +16,8 @@
 #                   current directory)
 #
 # Files go into the containers through docker exec and tar, as with qx, so
-# neither container needs a bind mount. Like qx, it needs bsdtar as tar
-# (macOS). Exits 0 only if QEMU exits 0 (the image shut down before the
+# neither container needs a bind mount. Works with bsdtar (macOS) or GNU tar
+# on the host. Exits 0 only if QEMU exits 0 (the image shut down before the
 # timeout) and the console shows MCG_QNX_PROBE_OK and MCG_QNX_PROBE_EXIT 0.
 set -euo pipefail
 
@@ -42,7 +42,13 @@ cp "$probe" "$stage/mcg-qnx-probe"
 cp "$here/run-probe.sh" "$here/probe-qemu.build" "$stage/"
 
 # 1. Image, built by the SDP's mkifs.
-COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "$stage" -cf - . |
+# bsdtar on macOS would add xattr and AppleDouble entries; GNU tar adds
+# neither and rejects --no-mac-metadata.
+tar_flags=()
+if tar --version 2>/dev/null | grep -q bsdtar; then
+    tar_flags=(--no-xattrs --no-mac-metadata)
+fi
+COPYFILE_DISABLE=1 tar ${tar_flags[@]+"${tar_flags[@]}"} -C "$stage" -cf - . |
     docker exec -i "$sdp" bash -c "mkdir -p $work && tar --warning=no-unknown-keyword -C $work -xf - &&
         source /work/qnx800/qnxsdp-env.sh >/dev/null && cd $work && mkifs probe-qemu.build probe.ifs"
 
