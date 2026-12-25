@@ -1,6 +1,6 @@
 # QNX 8 build probe for marathon-media-core. Built by
 # scripts/qnx/build-media-core.sh for aarch64-unknown-qnx; see
-# docs/build/media-core-qnx.md. Its own workspace: media-core's
+# docs/qnx/media-core-build.md. Its own workspace: media-core's
 # dev-dependencies (tempfile pulls rustix, which has no QNX backend) stay out.
 [workspace]
 
