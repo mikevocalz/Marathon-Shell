@@ -8,6 +8,11 @@
 //! export runs a full-size photo through it in tiles of that size and
 //! stitches them; `tiled_develop_matches_one_pass` checks that the result
 //! is the same, byte for byte, as one call.
+//!
+//! [`Recipe`] is the apps' `EditRecipe` (`apps/media-shared/src/native/
+//! photo-editor.ts`); [`Recipe::to_edit`] turns it into an [`Edit`]. The
+//! mono and vivid filters are a [`Look`] applied to each developed pixel,
+//! as photo-engine has no saturation control.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Cursor, Write};
@@ -88,11 +93,201 @@ pub struct Geometry {
     pub flip_vertical: bool,
 }
 
-/// An edit: geometry, then photo-engine's develop recipe.
+/// An edit: geometry, then photo-engine's develop recipe, then a look.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Edit {
     pub geometry: Geometry,
     pub develop: Develop,
+    pub look: Look,
+}
+
+/// A change to each developed pixel's saturation, in sRGB, around its
+/// Rec. 709 luma.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Look {
+    #[default]
+    None,
+    /// No colour: every channel set to the luma.
+    Mono,
+    /// Saturation times `VIVID_SATURATION`.
+    Vivid,
+}
+
+/// How much the vivid look multiplies saturation.
+pub const VIVID_SATURATION: i32 = 135;
+
+impl Look {
+    fn apply(self, image: &mut RgbaImage) {
+        if self == Self::None {
+            return;
+        }
+        for pixel in image.pixels_mut() {
+            let [red, green, blue, _] = pixel.0.map(i32::from);
+            let luma = (2126 * red + 7152 * green + 722 * blue + 5000) / 10_000;
+            for channel in &mut pixel.0[..3] {
+                let value = match self {
+                    Self::Mono => luma,
+                    Self::Vivid | Self::None => {
+                        luma + (VIVID_SATURATION * (i32::from(*channel) - luma)) / 100
+                    }
+                };
+                *channel = u8::try_from(value.clamp(0, 255)).unwrap_or(u8::MAX);
+            }
+        }
+    }
+}
+
+/// The apps' filters (`EditFilter`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Filter {
+    #[default]
+    None,
+    Mono,
+    Warm,
+    Cool,
+    Vivid,
+}
+
+/// A rectangle of the photo as shown, in fractions 0..=1 of its width and
+/// height (`CropRect`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CropRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// The apps' edit recipe (`EditRecipe`), field for field.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Recipe {
+    /// Clockwise quarter turns, 0..=3.
+    pub rotation_quarter_turns: u8,
+    /// Mirrored left to right, after the turn.
+    pub flipped: bool,
+    /// Cut first, from the photo as shown before the turn ("0..1 of the
+    /// source" in `EditRecipe`).
+    pub crop: Option<CropRect>,
+    /// -1..=1: ±`EXPOSURE_EV` stops.
+    pub exposure: f64,
+    /// -1..=1: contrast times 2^contrast.
+    pub contrast: f64,
+    /// -1..=1: white balance from `NEUTRAL_KELVIN` / 2 (cooler) to
+    /// `NEUTRAL_KELVIN` × 2 (warmer).
+    pub warmth: f64,
+    pub filter: Filter,
+}
+
+/// The stops `exposure` ±1 means.
+pub const EXPOSURE_EV: f64 = 2.0;
+/// photo-engine's neutral white balance (its `WB_REFERENCE_KELVIN`):
+/// `warmth` 0 is no white-balance change.
+pub const NEUTRAL_KELVIN: f64 = 6500.0;
+/// The warmth the warm filter adds and the cool filter takes away.
+pub const FILTER_WARMTH: f64 = 0.35;
+/// What a crop's right and bottom edges may pass 1 by, for fractions that
+/// add up to a little over 1 in floating point.
+const CROP_SLACK: f64 = 1e-9;
+
+/// `v` if it is a number in -1..=1.
+fn unit(name: &str, v: f64) -> Result<f64, EditError> {
+    if (-1.0..=1.0).contains(&v) {
+        Ok(v)
+    } else {
+        Err(EditError::Recipe(format!("{name} {v} is not in -1..1")))
+    }
+}
+
+/// The pixel edge at fraction `f` (0..=1) of `side`.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "f is in 0..=1, so the rounded product is in 0..=side"
+)]
+fn edge(f: f64, side: u32) -> u32 {
+    (f.clamp(0.0, 1.0) * f64::from(side)).round() as u32
+}
+
+impl CropRect {
+    /// The rectangle in pixels of a `width` × `height` photo as shown.
+    ///
+    /// # Errors
+    /// `Recipe` if it is not inside 0..1 or is empty; `CropOutOfRange` if
+    /// it rounds to no pixels.
+    pub fn to_pixels(&self, width: u32, height: u32) -> Result<Crop, EditError> {
+        let fits = |at: f64, len: f64| at >= 0.0 && len > 0.0 && at + len <= 1.0 + CROP_SLACK;
+        if !(fits(self.x, self.width) && fits(self.y, self.height)) {
+            return Err(EditError::Recipe(format!(
+                "crop {self:?} is not inside 0..1"
+            )));
+        }
+        let (left, top) = (edge(self.x, width), edge(self.y, height));
+        let crop = Crop {
+            x: left,
+            y: top,
+            width: edge(self.x + self.width, width) - left,
+            height: edge(self.y + self.height, height) - top,
+        };
+        if crop.fits(width, height) {
+            Ok(crop)
+        } else {
+            Err(EditError::CropOutOfRange {
+                crop,
+                width,
+                height,
+            })
+        }
+    }
+}
+
+impl Recipe {
+    /// The edit this recipe means for a photo shown `width` × `height`.
+    ///
+    /// # Errors
+    /// `Recipe` for a value out of its range, NaN or infinite; the crop's
+    /// errors as in [`CropRect::to_pixels`].
+    pub fn to_edit(&self, width: u32, height: u32) -> Result<Edit, EditError> {
+        let exposure = unit("exposure", self.exposure)?;
+        let contrast = unit("contrast", self.contrast)?;
+        let shift = match self.filter {
+            Filter::Warm => FILTER_WARMTH,
+            Filter::Cool => -FILTER_WARMTH,
+            _ => 0.0,
+        };
+        // The input is checked; only the filter's shift is held to the
+        // range, so warm on top of warmth 1 stays at warmth 1.
+        let warmth = (unit("warmth", self.warmth)? + shift).clamp(-1.0, 1.0);
+        let rotation = match self.rotation_quarter_turns {
+            0 => Rotation::None,
+            1 => Rotation::Cw90,
+            2 => Rotation::Cw180,
+            3 => Rotation::Cw270,
+            n => {
+                return Err(EditError::Recipe(format!(
+                    "rotation {n} quarter turns is not in 0..3"
+                )))
+            }
+        };
+        Ok(Edit {
+            geometry: Geometry {
+                crop: self.crop.map(|c| c.to_pixels(width, height)).transpose()?,
+                rotation,
+                flip_horizontal: self.flipped,
+                flip_vertical: false,
+            },
+            develop: Develop {
+                exposure_ev: EXPOSURE_EV * exposure,
+                contrast: contrast.exp2(),
+                temperature_kelvin: (warmth != 0.0).then(|| NEUTRAL_KELVIN * warmth.exp2()),
+                ..Develop::default()
+            },
+            look: match self.filter {
+                Filter::Mono => Look::Mono,
+                Filter::Vivid => Look::Vivid,
+                _ => Look::None,
+            },
+        })
+    }
 }
 
 /// Why an edit could not be applied.
@@ -105,6 +300,9 @@ pub enum EditError {
     /// A preview was asked for at 0 pixels.
     #[error("a preview needs a size above 0")]
     PreviewSize,
+    /// A recipe value is out of its range.
+    #[error("edit recipe: {0}")]
+    Recipe(String),
     /// photo-engine refused the recipe or the pixels.
     #[error("photo-engine: {0}")]
     Engine(#[from] EngineError),
@@ -178,6 +376,8 @@ pub(crate) struct Developer {
     version_id: String,
     sha256: String,
     develop: Develop,
+    /// Applied to each tile after `processPreview`.
+    pub(crate) look: Look,
 }
 
 /// A string field of a photo-engine reply.
@@ -219,6 +419,7 @@ impl Developer {
             version_id,
             sha256: sha256.to_owned(),
             develop: develop.clone(),
+            look: Look::None,
         })
     }
 
@@ -265,9 +466,10 @@ impl Developer {
             while x < width {
                 let columns = tile.min(width - x);
                 let part = image.view(x, y, columns, rows).to_image().into_raw();
-                let done =
+                let mut done =
                     RgbaImage::from_raw(columns, rows, self.process(part, columns, rows)?)
                         .ok_or_else(|| EngineError::internal("processPreview changed the size"))?;
+                self.look.apply(&mut done);
                 put(x, y, &done)?;
                 x += columns;
             }
@@ -411,7 +613,8 @@ impl Library {
             source,
         })?;
         let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        let developer = Developer::new(&edit.develop, &sha256_hex(&bytes), length)?;
+        let mut developer = Developer::new(&edit.develop, &sha256_hex(&bytes), length)?;
+        developer.look = edit.look;
         drop(bytes);
         let image = apply_geometry(image, &edit.geometry)?;
         Ok((path, image, developer))
@@ -511,9 +714,17 @@ mod tests {
             let source = RgbaImage::from_fn(width, height, pixel);
             let sha = sha_of(source.as_raw());
             let mut developer = Developer::new(&recipe(), &sha, 1).unwrap();
-            let whole = developer
-                .process(source.as_raw().clone(), width, height)
-                .unwrap();
+            let mut whole = RgbaImage::from_raw(
+                width,
+                height,
+                developer
+                    .process(source.as_raw().clone(), width, height)
+                    .unwrap(),
+            )
+            .unwrap();
+            Look::Vivid.apply(&mut whole);
+            let whole = whole.into_raw();
+            developer.look = Look::Vivid;
             let mut tiled = source.clone();
             developer.develop(&mut tiled, 512).unwrap();
             assert_ne!(&whole, source.as_raw(), "the recipe changed nothing");
@@ -698,6 +909,7 @@ mod tests {
                 ..Geometry::default()
             },
             develop: recipe(),
+            look: Look::None,
         };
         let new = lib.export_edit(id, &edit).unwrap();
         assert_ne!(new, id);
@@ -854,5 +1066,192 @@ mod tests {
             lib.render_preview(id, &edit, 0),
             Err(LibraryError::Edit(EditError::PreviewSize))
         ));
+    }
+
+    #[test]
+    fn the_neutral_recipe_is_no_edit() {
+        assert_eq!(Recipe::default().to_edit(40, 30).unwrap(), Edit::default());
+    }
+
+    #[test]
+    fn a_recipe_maps_field_by_field() {
+        let recipe = Recipe {
+            rotation_quarter_turns: 1,
+            flipped: true,
+            crop: Some(CropRect {
+                x: 0.25,
+                y: 0.5,
+                width: 0.5,
+                height: 0.5,
+            }),
+            exposure: 0.5,
+            contrast: -1.0,
+            warmth: 1.0,
+            filter: Filter::Vivid,
+        };
+        let edit = recipe.to_edit(400, 200).unwrap();
+        assert_eq!(
+            edit.geometry,
+            Geometry {
+                crop: Some(Crop {
+                    x: 100,
+                    y: 100,
+                    width: 200,
+                    height: 100,
+                }),
+                rotation: Rotation::Cw90,
+                flip_horizontal: true,
+                flip_vertical: false,
+            }
+        );
+        assert_eq!(
+            (
+                edit.develop.exposure_ev,
+                edit.develop.contrast,
+                edit.develop.temperature_kelvin,
+                edit.look
+            ),
+            (1.0, 0.5, Some(13_000.0), Look::Vivid)
+        );
+        let kelvin = |warmth, filter| {
+            Recipe {
+                warmth,
+                filter,
+                ..Recipe::default()
+            }
+            .to_edit(1, 1)
+            .unwrap()
+            .develop
+            .temperature_kelvin
+        };
+        assert_eq!(kelvin(0.9, Filter::Warm), Some(13_000.0), "clamped at 1");
+        assert_eq!(
+            kelvin(0.0, Filter::Cool),
+            Some(NEUTRAL_KELVIN * (-FILTER_WARMTH).exp2())
+        );
+        assert_eq!(kelvin(-FILTER_WARMTH, Filter::Warm), None, "they cancel");
+        // 0.1 + 0.9 is a little over 1 in f64.
+        let edge = CropRect {
+            x: 0.1,
+            y: 0.0,
+            width: 0.9,
+            height: 1.0,
+        };
+        assert_eq!(
+            edge.to_pixels(10, 10).unwrap(),
+            Crop {
+                x: 1,
+                y: 0,
+                width: 9,
+                height: 10
+            }
+        );
+    }
+
+    #[test]
+    fn a_recipe_out_of_range_is_refused() {
+        let crop = |x, width| Recipe {
+            crop: Some(CropRect {
+                x,
+                y: 0.0,
+                width,
+                height: 1.0,
+            }),
+            ..Recipe::default()
+        };
+        let bad = [
+            Recipe {
+                rotation_quarter_turns: 4,
+                ..Recipe::default()
+            },
+            Recipe {
+                exposure: 1.5,
+                ..Recipe::default()
+            },
+            Recipe {
+                contrast: f64::NAN,
+                ..Recipe::default()
+            },
+            Recipe {
+                warmth: -2.0,
+                ..Recipe::default()
+            },
+            crop(0.6, 0.5),
+            crop(0.2, 0.0),
+            crop(-0.1, 0.5),
+            crop(0.0, f64::INFINITY),
+        ];
+        for recipe in bad {
+            assert!(
+                matches!(recipe.to_edit(100, 100), Err(EditError::Recipe(_))),
+                "{recipe:?}"
+            );
+        }
+        assert!(matches!(
+            crop(0.5, 0.001).to_edit(100, 100),
+            Err(EditError::CropOutOfRange { .. })
+        ));
+    }
+
+    /// Rendered through photo-engine: warmth +1 makes a grey photo redder
+    /// than blue and -1 the reverse; mono leaves no colour and vivid more.
+    #[test]
+    fn warmth_and_the_filters_change_the_pixels() {
+        let dir = tempfile::tempdir().unwrap();
+        let grey = dir.path().join("grey.png");
+        RgbaImage::from_pixel(8, 8, image::Rgba([128, 128, 128, 255]))
+            .save(&grey)
+            .unwrap();
+        let tan = dir.path().join("tan.png");
+        RgbaImage::from_pixel(8, 8, image::Rgba([200, 120, 60, 255]))
+            .save(&tan)
+            .unwrap();
+        let lib = library(dir.path());
+        let (grey, tan) = (add(&lib, &grey), add(&lib, &tan));
+        let render = |id, warmth, filter| {
+            let edit = Recipe {
+                warmth,
+                filter,
+                ..Recipe::default()
+            }
+            .to_edit(8, 8)
+            .unwrap();
+            lib.render_preview(id, &edit, 8).unwrap().get_pixel(4, 4).0
+        };
+        let [r, _, b, _] = render(grey, 1.0, Filter::None);
+        assert!(r > b, "warmth 1 gave {r} red, {b} blue");
+        let [r, _, b, _] = render(grey, -1.0, Filter::None);
+        assert!(b > r, "warmth -1 gave {r} red, {b} blue");
+        let [r, g, b, _] = render(tan, 0.0, Filter::Mono);
+        assert!(r == g && g == b, "mono left colour: {r} {g} {b}");
+        let spread = |p: [u8; 4]| p[0] - p[2];
+        let plain = render(tan, 0.0, Filter::None);
+        assert_eq!(plain, [200, 120, 60, 255], "neutral changed the photo");
+        assert!(spread(render(tan, 0.0, Filter::Vivid)) > spread(plain));
+    }
+
+    /// The recipe's order: crop the photo as shown, turn, then mirror. A
+    /// mark at (2, 1) of 4 × 2 is at (1, 1) of the 3 × 2 crop, (0, 1) of
+    /// the 2 × 3 turn, and (1, 1) once mirrored; mirroring before the turn
+    /// would leave it at (0, 1).
+    #[test]
+    fn a_recipe_crops_then_turns_then_mirrors() {
+        let mut image = RgbaImage::from_pixel(4, 2, image::Rgba([0, 0, 0, 255]));
+        image.put_pixel(2, 1, image::Rgba([255, 0, 0, 255]));
+        let edit = Recipe {
+            rotation_quarter_turns: 1,
+            flipped: true,
+            crop: Some(CropRect {
+                x: 0.25,
+                y: 0.0,
+                width: 0.75,
+                height: 1.0,
+            }),
+            ..Recipe::default()
+        }
+        .to_edit(4, 2)
+        .unwrap();
+        let out = apply_geometry(image, &edit.geometry).unwrap();
+        assert_eq!((out.dimensions(), mark(&out)), ((2, 3), (1, 1)));
     }
 }

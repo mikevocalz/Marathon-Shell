@@ -20,8 +20,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 
 pub use edit::{
-    apply_geometry, Crop, Develop, Edit, EditError, Geometry, Rotation, MAX_TILE_PIXELS,
-    MAX_TILE_SIDE, TILE_SIDE,
+    apply_geometry, Crop, CropRect, Develop, Edit, EditError, Filter, Geometry, Look, Recipe,
+    Rotation, EXPOSURE_EV, FILTER_WARMTH, MAX_TILE_PIXELS, MAX_TILE_SIDE, NEUTRAL_KELVIN,
+    TILE_SIDE, VIVID_SATURATION,
 };
 pub use page::{Cursor, Page, Query};
 pub use scan::{album, walk, Found, Kind};
