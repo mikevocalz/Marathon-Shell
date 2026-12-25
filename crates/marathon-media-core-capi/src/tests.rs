@@ -28,7 +28,9 @@ fn structs_match_the_header() {
     assert_eq!(offset_of!(MmcQuery, has_album), 40);
     assert_eq!(size_of::<MmcPage>(), 48);
     assert_eq!(offset_of!(MmcPage, next), 32);
-    assert_eq!(size_of::<MmcConfig>(), 56);
+    assert_eq!(size_of::<MmcConfig>(), 64);
+    assert_eq!(offset_of!(MmcConfig, capacity_bytes), 56);
+    assert_eq!(size_of::<MmcCapacity>(), 32);
     assert_eq!(offset_of!(MmcConfig, thumb_px), 48);
 }
 
@@ -61,6 +63,12 @@ struct Fixture {
 
 /// A library over a folder with `photos` PNGs in album "Trip".
 fn open(photos: usize) -> Fixture {
+    open_with(photos, None)
+}
+
+/// As `open`; with `spare`, the store's capacity is what the PNGs use
+/// plus `spare` bytes.
+fn open_with(photos: usize, spare: Option<u64>) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let trip = dir.path().join("Pictures/Trip");
     std::fs::create_dir_all(&trip).unwrap();
@@ -69,6 +77,10 @@ fn open(photos: usize) -> Fixture {
             .save(trip.join(format!("p{n}.png")))
             .unwrap();
     }
+    let used: u64 = std::fs::read_dir(&trip)
+        .unwrap()
+        .map(|e| e.unwrap().metadata().unwrap().len())
+        .sum();
     let db = dir.path().join("lib.db");
     let thumbs = dir.path().join("thumbs");
     let (db, thumbs, root) = (
@@ -85,6 +97,7 @@ fn open(photos: usize) -> Fixture {
         thumb_px: 64,
         store: 0,
         reserved: [0; 3],
+        capacity_bytes: spare.map_or(0, |r| used + r),
     };
     let mut err = zeroed();
     // SAFETY: cfg and err are valid for the call.
@@ -345,4 +358,69 @@ fn close_stops_a_scan_running_on_another_thread() {
     );
     unsafe { mmc_free_error(&mut err) };
     unsafe { mmc_task_free(task as *mut MmcTask) };
+}
+
+#[test]
+fn import_reports_storage_full_and_uses_the_trash() {
+    let f = open_with(2, Some(0));
+    let mut err = zeroed();
+    let mut cap = MmcCapacity::default();
+    assert_eq!(unsafe { mmc_capacity(f.lib, &mut cap, &mut err) }, MMC_OK);
+    assert_eq!(cap.total_bytes, cap.used_bytes);
+    assert_eq!((cap.photos_remaining, cap.trash_days), (0, 30));
+
+    let photo = [7_u8; 40];
+    let mut id = 0;
+    let import = |name: &str, id: &mut i64, err: &mut MmcError| unsafe {
+        mmc_import(
+            f.lib,
+            s(name),
+            photo.as_ptr(),
+            photo.len(),
+            0,
+            1_800_000_000_000,
+            id,
+            err,
+        )
+    };
+    // Full, nothing in the trash: refused with the stable code.
+    assert_eq!(import("new.jpg", &mut id, &mut err), MMC_FULL);
+    assert!(
+        message(&err).starts_with("r1/storage-full"),
+        "{}",
+        message(&err)
+    );
+    assert!(!f.dir.path().join("Pictures/new.jpg").exists());
+
+    // Trash one photo: the import deletes it and goes ahead.
+    let mut page = MmcPage {
+        items: null_mut(),
+        count: 0,
+        strings: MmcBytes {
+            ptr: null_mut(),
+            len: 0,
+        },
+        next: MmcCursor::default(),
+    };
+    assert_eq!(
+        unsafe { mmc_query(f.lib, &query(10, MmcCursor::default()), &mut page, &mut err) },
+        MMC_OK
+    );
+    let first = unsafe { (*page.items).id };
+    unsafe { mmc_free_page(page) };
+    assert_eq!(
+        unsafe { mmc_trash(f.lib, &first, 1, 1_800_000_000_000, null_mut(), &mut err) },
+        MMC_OK
+    );
+    assert_eq!(import("new.jpg", &mut id, &mut err), MMC_OK);
+    assert_ne!(id, 0);
+    assert!(f.dir.path().join("Pictures/new.jpg").exists());
+    assert_eq!(
+        unsafe { mmc_restore(f.lib, &first, 1, null_mut(), &mut err) },
+        MMC_OK
+    );
+
+    assert_eq!(import("../x.jpg", &mut id, &mut err), MMC_INVALID);
+    unsafe { mmc_free_error(&mut err) };
+    assert_eq!(mmc_close(f.lib), 1);
 }
