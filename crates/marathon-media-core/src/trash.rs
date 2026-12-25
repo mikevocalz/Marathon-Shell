@@ -8,7 +8,7 @@ use crate::{Item, Library, LibraryError, ITEM_COLUMNS};
 
 /// How long a trashed item can be restored, on every target (PHASE0 §6a).
 pub const TRASH_DAYS: i64 = 30;
-const TRASH_MS: i64 = TRASH_DAYS * 24 * 60 * 60 * 1000;
+pub(crate) const TRASH_MS: i64 = TRASH_DAYS * 24 * 60 * 60 * 1000;
 
 /// 2026-01-01T00:00:00Z. A clock before this has not been set.
 pub const CLOCK_FLOOR_MS: i64 = 1_767_225_600_000;

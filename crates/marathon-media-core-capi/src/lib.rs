@@ -82,6 +82,7 @@ pub struct MmcItem {
     pub album_len: u32,
     pub kind: u8,
     pub reserved: [u8; 3],
+    pub trash_expires_at_ms: i64,
 }
 
 #[repr(C)]
@@ -585,6 +586,7 @@ fn item(i: &Item, strings: &mut Vec<u8>) -> Result<MmcItem, Fail> {
             Kind::Video => 1,
         },
         reserved: [0; 3],
+        trash_expires_at_ms: i.trash_expires_at_ms().unwrap_or(0),
     })
 }
 
@@ -679,6 +681,25 @@ fn json_string(json: &mut String, s: &str) {
     json.push('"');
 }
 
+/// A `file://` URI for an absolute path: every byte but unreserved ones
+/// and `/` percent-encoded (RFC 3986), so spaces and `#` survive.
+fn file_uri(path: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut uri = String::from("file://");
+    for &b in path.as_bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
+            uri.push(char::from(b));
+        } else {
+            uri.extend([
+                '%',
+                char::from(HEX[usize::from(b >> 4)]),
+                char::from(HEX[usize::from(b & 0xf)]),
+            ]);
+        }
+    }
+    uri
+}
+
 /// The albums as JSON; free `out_json` with `mmc_free_bytes`.
 ///
 /// # Safety
@@ -704,6 +725,12 @@ pub unsafe extern "C" fn mmc_albums(
             json.push_str(&a.photo_count.to_string());
             json.push_str(",\"cover\":");
             json_string(&mut json, &a.cover_path);
+            json.push_str(",\"coverAssetId\":");
+            json.push_str(&a.cover_id.to_string());
+            if !a.cover_thumbnail_path.is_empty() {
+                json.push_str(",\"coverThumbnailUri\":");
+                json_string(&mut json, &file_uri(&a.cover_thumbnail_path));
+            }
             json.push_str(",\"lastModified\":");
             json.push_str(&a.last_modified.to_string());
             json.push('}');
