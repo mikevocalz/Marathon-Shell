@@ -110,8 +110,9 @@ build() {
 	fi
 	bash scripts/host-runner-notices.sh "$builddir/build" "$stage"
 
-	hermesc=$(find build/hermes -type f -name hermesc -perm -u+x | head -n 1)
-	[ -n "$hermesc" ] || { echo "hermesc was not built" >&2; return 1; }
+	# Hermes links its tools into the top-level runtime output directory.
+	hermesc="$builddir/build/bin/hermesc"
+	[ -x "$hermesc" ] || { echo "hermesc was not built at $hermesc" >&2; return 1; }
 	printf '%s\n' '{"expoModules":[],"fabricComponents":[],"nitroModules":[]}' > "$srcdir/builtins.json"
 	node packages/react-native-qnx-cli/src/bin.mjs runner pack \
 		--stage "$stage" --out "$srcdir/pack" \
