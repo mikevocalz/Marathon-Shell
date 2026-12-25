@@ -87,14 +87,18 @@ impl Core {
         }
         self.show(Some(true), 0).await;
         let found = blocking::unblock(|| library::walk(&roots())).await;
-        let todo = self
-            .library
-            .with(move |l| l.reconcile(found))
-            .await
-            .unwrap_or_else(|e| {
+        let todo = match self.library.with(move |l| l.reconcile(found)).await {
+            Ok(done) => {
+                for e in done.stale {
+                    log::warn("MediaLibrary", format_args!("thumbnail left behind: {e}"));
+                }
+                done.todo
+            }
+            Err(e) => {
                 log::warn("MediaLibrary", format_args!("cannot read the library: {e}"));
                 Vec::new()
-            });
+            }
+        };
         let total = todo.len();
         let e = self.emitter();
         for (done, file) in todo.into_iter().enumerate() {

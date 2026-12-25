@@ -59,6 +59,11 @@ const PHOTOS: &[&str] = &["jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "h
 /// as before.
 const NO_THUMBNAIL: &str = "-";
 
+/// Whether a stored `thumbnail_path` names a file.
+fn is_thumbnail(path: &str) -> bool {
+    !path.is_empty() && path != NO_THUMBNAIL
+}
+
 /// Whether `image`, as built here, can decode `path`'s format.
 fn decodable(path: &Path) -> bool {
     image::ImageFormat::from_path(path).is_ok_and(|f| f.reading_enabled())
@@ -140,6 +145,29 @@ fn thumb_path(source: &str, dir: &Path, size: u32, ext: &str) -> PathBuf {
     dir.join(format!("{hash:016x}_thumb_v3_{size}.{ext}"))
 }
 
+/// `path`'s width and height as shown, after its EXIF orientation: a
+/// portrait photo stored sideways reports portrait dimensions, matching
+/// its thumbnail.
+fn oriented_dimensions(path: &Path) -> Option<(u32, u32)> {
+    use image::metadata::Orientation::{Rotate270, Rotate270FlipH, Rotate90, Rotate90FlipH};
+    let mut decoder = ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .into_decoder()
+        .ok()?;
+    let (width, height) = decoder.dimensions();
+    let turned = matches!(
+        decoder.orientation(),
+        Ok(Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH)
+    );
+    Some(if turned {
+        (height, width)
+    } else {
+        (width, height)
+    })
+}
+
 /// A picture scaled to fit `size`, as PNG for PNGs and screenshots, else
 /// JPEG.
 pub fn thumbnail(source: &str, dir: &Path, size: u32) -> Option<String> {
@@ -210,6 +238,14 @@ pub fn video_thumbnail(source: &str, dir: &Path, size: u32) -> Option<String> {
     made().then(|| thumb.to_string_lossy().into_owned())
 }
 
+/// What `Library::reconcile()` found.
+pub struct Reconciled {
+    /// Files to add, or to give a thumbnail.
+    pub todo: Vec<Found>,
+    /// Thumbnails of vanished files that could not be removed.
+    pub stale: Vec<LibraryError>,
+}
+
 pub struct Library {
     db: Connection,
     pub thumbnails: PathBuf,
@@ -236,18 +272,27 @@ impl Library {
     }
 
     /// The files a scan found that the library does not have, and the
-    /// ones without a thumbnail; files gone since are dropped.
-    pub fn reconcile(&self, found: Vec<Found>) -> rusqlite::Result<Vec<Found>> {
-        let known: HashSet<String> = self
+    /// ones without a thumbnail. Files gone since are dropped with their
+    /// thumbnails; a thumbnail that cannot be removed is reported in
+    /// `Reconciled::stale` and its row is dropped all the same.
+    pub fn reconcile(&self, found: Vec<Found>) -> rusqlite::Result<Reconciled> {
+        let known: Vec<(String, Option<String>)> = self
             .db
-            .prepare("SELECT path FROM media")?
-            .query_map([], |r| r.get(0))?
+            .prepare("SELECT path, thumbnail_path FROM media")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
         let present: HashSet<&str> = found.iter().map(|f| f.path.as_str()).collect();
-        for gone in known.iter().filter(|p| !present.contains(p.as_str())) {
+        let mut stale = Vec::new();
+        for (gone, thumb) in known.iter().filter(|(p, _)| !present.contains(p.as_str())) {
+            if let Some(thumb) = thumb.as_deref().filter(|t| is_thumbnail(t)) {
+                if let Err(e) = remove(thumb.to_owned()) {
+                    stale.push(e);
+                }
+            }
             self.db
                 .execute("DELETE FROM media WHERE path = ?", [gone])?;
         }
+        let known: HashSet<&str> = known.iter().map(|(p, _)| p.as_str()).collect();
         // Rows marked NO_THUMBNAIL come back once a build can decode them.
         let unthumbed: HashSet<String> = self
             .db
@@ -266,10 +311,11 @@ impl Library {
                 Err(e) => Some(Err(e)),
             })
             .collect::<rusqlite::Result<_>>()?;
-        Ok(found
+        let todo = found
             .into_iter()
-            .filter(|f| !known.contains(&f.path) || unthumbed.contains(&f.path))
-            .collect())
+            .filter(|f| !known.contains(f.path.as_str()) || unthumbed.contains(&f.path))
+            .collect();
+        Ok(Reconciled { todo, stale })
     }
 
     /// Adds or completes a file's row; whether it is new.
@@ -278,7 +324,7 @@ impl Library {
         let thumb = if f.kind == "photo" && !decodable(Path::new(&f.path)) {
             NO_THUMBNAIL.to_owned()
         } else if f.kind == "photo" {
-            (width, height) = image::image_dimensions(&f.path).unwrap_or_default();
+            (width, height) = oriented_dimensions(Path::new(&f.path)).unwrap_or_default();
             thumbnail(&f.path, &self.thumbnails, self.size).unwrap_or_default()
         } else {
             video_thumbnail(&f.path, &self.thumbnails, self.size).unwrap_or_default()
@@ -370,7 +416,7 @@ impl Library {
             return Ok(false);
         };
         remove(path)?;
-        if let Some(thumb) = thumb.filter(|t| !t.is_empty() && t != NO_THUMBNAIL) {
+        if let Some(thumb) = thumb.filter(|t| is_thumbnail(t)) {
             remove(thumb)?;
         }
         Ok(self.db.execute("DELETE FROM media WHERE id = ?", [id])? > 0)
@@ -406,7 +452,8 @@ mod tests {
             Library::open(&dir.path().join("media.db"), dir.path().join("thumbs"), 256).unwrap();
         let new = lib
             .reconcile(walk(std::slice::from_ref(&pictures)))
-            .unwrap();
+            .unwrap()
+            .todo;
         assert_eq!(new.len(), 2);
         assert!(new.iter().all(|f| lib.add(f).unwrap()));
         let albums: Vec<String> = lib
@@ -431,12 +478,58 @@ mod tests {
         assert_eq!(
             lib.reconcile(walk(std::slice::from_ref(&pictures)))
                 .unwrap()
+                .todo
                 .len(),
             0
         );
         fs::remove_file(pictures.join("a.jpg")).unwrap();
-        lib.reconcile(walk(&[pictures])).unwrap();
+        let gone = lib.reconcile(walk(&[pictures])).unwrap();
+        assert!(gone.stale.is_empty());
         assert_eq!(lib.count("photo"), 1);
+        assert!(
+            !Path::new(thumb.trim_start_matches("file://")).exists(),
+            "the vanished photo's thumbnail was left behind"
+        );
+    }
+
+    /// A camera JPEG stored landscape with EXIF orientation 6 (turn 90°
+    /// clockwise) is a portrait photo, and is listed as one.
+    #[test]
+    fn a_sideways_jpeg_reports_its_shown_dimensions() {
+        let dir = tempfile::tempdir().unwrap();
+        let pictures = dir.path().join("Pictures");
+        fs::create_dir_all(&pictures).unwrap();
+        let mut jpeg = Vec::new();
+        DynamicImage::ImageRgb8(image::RgbImage::new(120, 80))
+            .write_to(&mut io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
+            .unwrap();
+        // APP1 "Exif": a big-endian TIFF header and one IFD entry,
+        // Orientation (0x0112) = 6, inserted after the SOI marker.
+        let exif: &[u8] = &[
+            0xff, 0xe1, 0x00, 0x22, b'E', b'x', b'i', b'f', 0, 0, b'M', b'M', 0, 0x2a, 0, 0, 0, 8,
+            0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0,
+        ];
+        jpeg.splice(2..2, exif.iter().copied());
+        fs::write(pictures.join("portrait.jpg"), &jpeg).unwrap();
+        let lib =
+            Library::open(&dir.path().join("media.db"), dir.path().join("thumbs"), 64).unwrap();
+        for f in lib
+            .reconcile(walk(std::slice::from_ref(&pictures)))
+            .unwrap()
+            .todo
+        {
+            lib.add(&f).unwrap();
+        }
+        let photo = &lib.items("photo", None).unwrap()[0];
+        assert_eq!(
+            (&photo["width"], &photo["height"]),
+            (&Value::from(80), &Value::from(120))
+        );
+        let thumb = String::try_from(photo["thumbnailPath"].try_clone().unwrap()).unwrap();
+        assert_eq!(
+            image::image_dimensions(thumb.trim_start_matches("file://")).unwrap(),
+            (43, 64)
+        );
     }
 
     /// A HEIC photo, which this build cannot decode, is indexed once with
@@ -456,12 +549,14 @@ mod tests {
             Library::open(&dir.path().join("media.db"), dir.path().join("thumbs"), 64).unwrap();
         let new = lib
             .reconcile(walk(std::slice::from_ref(&pictures)))
-            .unwrap();
+            .unwrap()
+            .todo;
         assert_eq!(new.len(), 1);
         assert!(lib.add(&new[0]).unwrap());
         assert!(
             lib.reconcile(walk(std::slice::from_ref(&pictures)))
                 .unwrap()
+                .todo
                 .is_empty(),
             "a HEIC file came back for another decode"
         );
@@ -482,13 +577,15 @@ mod tests {
             .unwrap();
         let again = lib
             .reconcile(walk(std::slice::from_ref(&pictures)))
-            .unwrap();
+            .unwrap()
+            .todo;
         assert_eq!(again.len(), 1);
         assert_eq!(again[0].path(), png.to_str().unwrap());
         assert!(!lib.add(&again[0]).unwrap());
         assert!(lib
             .reconcile(walk(std::slice::from_ref(&pictures)))
             .unwrap()
+            .todo
             .is_empty());
         let photos = lib.items("photo", Some("Camera Roll")).unwrap();
         let old = photos
@@ -519,6 +616,7 @@ mod tests {
         for f in lib
             .reconcile(walk(std::slice::from_ref(&pictures)))
             .unwrap()
+            .todo
         {
             lib.add(&f).unwrap();
         }
