@@ -11,7 +11,8 @@
 # NYC-Tron checkouts between runs. Needs Node 26 with corepack and git.
 set -euo pipefail
 
-out=$(realpath -m "${1:?usage: $0 <output dir>}")
+mkdir -p "${1:?usage: $0 <output dir>}"
+out=$(cd "$1" && pwd)
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work="${RN_WORK_DIR:-$HOME/.cache/marathon-build/react-native}"
 # shellcheck source=../apps/media-shared/tools/pins.env
