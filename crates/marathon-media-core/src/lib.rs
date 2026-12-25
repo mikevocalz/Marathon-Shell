@@ -123,6 +123,10 @@ pub struct Album {
     pub photo_count: i64,
     /// The path of one photo in it.
     pub cover_path: String,
+    /// The id of that photo.
+    pub cover_id: i64,
+    /// Its thumbnail's path; empty when it has none.
+    pub cover_thumbnail_path: String,
     /// The newest photo's timestamp, milliseconds since the epoch.
     pub last_modified: i64,
 }
@@ -152,6 +156,16 @@ pub(crate) const ITEM_COLUMNS: &str = "id, type, path,
      IFNULL(album, ''), favourite, trashed_at";
 
 impl Item {
+    /// When `purge_expired` deletes it: `TRASH_DAYS` after it was
+    /// trashed. `None` outside the trash, and for a trash time from before
+    /// `CLOCK_FLOOR_MS`, which the first purge after the clock is set
+    /// replaces with that purge's time.
+    pub fn trash_expires_at_ms(&self) -> Option<i64> {
+        self.trashed_at
+            .filter(|&t| t >= CLOCK_FLOOR_MS)
+            .map(|t| t.saturating_add(trash::TRASH_MS))
+    }
+
     /// An item from a row selected with `ITEM_COLUMNS`, from a query that
     /// keeps to the types this build knows.
     pub(crate) fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
@@ -358,15 +372,21 @@ impl Library {
     /// The albums of photos, the one with the newest photo first.
     pub fn albums(&self) -> Result<Vec<Album>, LibraryError> {
         let mut query = self.db.prepare(
-            "SELECT album, COUNT(*), MIN(path), MAX(timestamp) AS last FROM media
-             WHERE type = 'photo' AND trashed_at IS NULL GROUP BY album ORDER BY last DESC",
+            "SELECT a.album, a.n, a.cover, m.id,
+                    IIF(m.thumbnail_path = '-', '', IFNULL(m.thumbnail_path, '')), a.last
+             FROM (SELECT album, COUNT(*) AS n, MIN(path) AS cover, MAX(timestamp) AS last
+                   FROM media WHERE type = 'photo' AND trashed_at IS NULL GROUP BY album) AS a
+             JOIN media AS m ON m.path = a.cover
+             ORDER BY a.last DESC",
         )?;
         let rows = query.query_map([], |r| {
             Ok(Album {
                 id: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
                 photo_count: r.get(1)?,
                 cover_path: r.get(2)?,
-                last_modified: r.get(3)?,
+                cover_id: r.get(3)?,
+                cover_thumbnail_path: r.get(4)?,
+                last_modified: r.get(5)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

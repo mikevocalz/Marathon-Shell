@@ -17,7 +17,8 @@
 
 // The layouts src/lib.rs's structs_match_the_header pins on the Rust side.
 static_assert(sizeof(MmcError) == 16);
-static_assert(sizeof(MmcItem) == 64 && offsetof(MmcItem, kind) == 60);
+static_assert(sizeof(MmcItem) == 72 && offsetof(MmcItem, kind) == 60 &&
+              offsetof(MmcItem, trash_expires_at_ms) == 64);
 static_assert(sizeof(MmcQuery) == 48 && offsetof(MmcQuery, has_album) == 40);
 static_assert(sizeof(MmcPage) == 48 && offsetof(MmcPage, next) == 32);
 static_assert(sizeof(MmcConfig) == 64 && offsetof(MmcConfig, capacity_bytes) == 56);

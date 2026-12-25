@@ -85,6 +85,8 @@ typedef struct MmcItem {
     uint32_t album_len;
     uint8_t  kind; /* MmcKind */
     uint8_t  reserved[3];
+    int64_t  trash_expires_at_ms; /* when mmc_purge_expired deletes it; 0 outside the
+                                * trash or while its trash time predates a set clock */
 } MmcItem;
 
 typedef struct MmcCursor {
@@ -143,8 +145,10 @@ int32_t mmc_close(MmcLibrary lib);
  * cancelled task stays cancelled, so use a new one for the next scan. */
 MmcStatus mmc_scan(MmcLibrary lib, const MmcTask *task, uint32_t *out_added, MmcError *err);
 MmcStatus mmc_query(MmcLibrary lib, const MmcQuery *q, MmcPage *out, MmcError *err);
-/* [{"name": s, "count": n, "cover": s, "lastModified": n}], newest first;
- * name "" is items with no album. */
+/* [{"name": s, "count": n, "cover": s, "coverAssetId": n,
+ *   "coverThumbnailUri": s, "lastModified": n}], newest first; name "" is
+ * items with no album. "cover" is the cover photo's path; coverThumbnailUri
+ * is a file:// URI, absent until that photo has a thumbnail. */
 MmcStatus mmc_albums(MmcLibrary lib, MmcBytes *out_json, MmcError *err);
 
 /* Each takes ids, skips those it does not apply to, and reports how many

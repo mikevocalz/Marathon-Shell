@@ -17,10 +17,11 @@ fn structs_match_the_header() {
     assert_eq!((size_of::<MmcError>(), align_of::<MmcError>()), (16, 8));
     assert_eq!(size_of::<MmcBytes>(), 16);
     assert_eq!(size_of::<MmcStr>(), 16);
-    assert_eq!(size_of::<MmcItem>(), 64);
+    assert_eq!(size_of::<MmcItem>(), 72);
     assert_eq!(offset_of!(MmcItem, width), 24);
     assert_eq!(offset_of!(MmcItem, path_off), 36);
     assert_eq!(offset_of!(MmcItem, kind), 60);
+    assert_eq!(offset_of!(MmcItem, trash_expires_at_ms), 64);
     assert_eq!(size_of::<MmcCursor>(), 16);
     assert_eq!(size_of::<MmcQuery>(), 48);
     assert_eq!(offset_of!(MmcQuery, after), 16);
@@ -160,6 +161,7 @@ fn a_scan_pages_through_the_abi() {
             assert_eq!(at(i.album_off, i.album_len), b"Trip");
             assert!(at(i.path_off, i.path_len).ends_with(b".png"));
             assert_eq!((i.width, i.height, i.kind, i.flags), (4, 3, 0, 0));
+            assert_eq!(i.trash_expires_at_ms, 0);
             seen.push(i.id);
         }
         after = page.next;
@@ -186,6 +188,35 @@ fn a_scan_pages_through_the_abi() {
         )
     };
     assert_eq!((err.status, changed), (MMC_OK, 1));
+    let mut page = MmcPage {
+        items: null_mut(),
+        count: 0,
+        strings: MmcBytes {
+            ptr: null_mut(),
+            len: 0,
+        },
+        next: MmcCursor::default(),
+    };
+    let in_trash = MmcQuery {
+        trashed: 1,
+        ..query(10, MmcCursor::default())
+    };
+    // SAFETY: all pointers valid for the call.
+    assert_eq!(
+        unsafe { mmc_query(f.lib, &in_trash, &mut page, &mut err) },
+        MMC_OK
+    );
+    // SAFETY: mmc_query made it with this length.
+    let trashed = unsafe { std::slice::from_raw_parts(page.items, page.count) };
+    assert_eq!(
+        trashed
+            .iter()
+            .map(|i| (i.trashed_ms, i.trash_expires_at_ms))
+            .collect::<Vec<_>>(),
+        [(1_800_000_000_000, 1_800_000_000_000 + 30 * 86_400_000)]
+    );
+    // SAFETY: from mmc_query, freed once.
+    unsafe { mmc_free_page(page) };
     let mut json = MmcBytes {
         ptr: null_mut(),
         len: 0,
@@ -200,10 +231,24 @@ fn a_scan_pages_through_the_abi() {
         text.starts_with(r#"[{"name":"Trip","count":2,"cover":"#),
         "{text}"
     );
+    assert!(text.contains(r#","coverAssetId":"#), "{text}");
+    assert!(text.contains(r#","coverThumbnailUri":"file:///"#), "{text}");
     // SAFETY: from mmc_albums, freed once.
     unsafe { mmc_free_bytes(json) };
     assert_eq!(mmc_close(f.lib), 1);
     drop(f.dir);
+}
+
+#[test]
+fn file_uris_escape_what_a_uri_cannot_hold() {
+    assert_eq!(
+        crate::file_uri("/home/u/My Photos/#1 (edited).jpg"),
+        "file:///home/u/My%20Photos/%231%20%28edited%29.jpg"
+    );
+    assert_eq!(
+        crate::file_uri("/t/caf\u{e9}.jpg"),
+        "file:///t/caf%C3%A9.jpg"
+    );
 }
 
 #[test]

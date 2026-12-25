@@ -611,6 +611,16 @@ fn an_unset_clock_never_empties_the_trash() {
     let (lib, ids) = trip(dir.path());
     lib.trash(&[ids[0]], 5_000).unwrap();
     lib.trash(&[ids[1]], JUNE).unwrap();
+    let expiry = |id| {
+        lib.trashed()
+            .unwrap()
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .trash_expires_at_ms()
+    };
+    assert_eq!(expiry(ids[0]), None, "a 1970 trash time has no expiry yet");
+    assert_eq!(expiry(ids[1]), Some(JUNE + TRASH_DAYS * DAY_MS));
     assert_eq!(
         lib.purge_expired(40 * DAY_MS).unwrap().deleted,
         Vec::<i64>::new()
@@ -622,16 +632,56 @@ fn an_unset_clock_never_empties_the_trash() {
     let first = lib.trashed().unwrap();
     let boot = first.iter().find(|i| i.id == ids[0]).unwrap();
     assert_eq!(boot.trashed_at, Some(set));
+    assert_eq!(expiry(ids[0]), Some(set + TRASH_DAYS * DAY_MS));
+    assert_eq!(
+        lib.purge_expired(set + TRASH_DAYS * DAY_MS - 1)
+            .unwrap()
+            .deleted,
+        [ids[1]],
+        "the reported expiry is when the purge deletes it"
+    );
     // Back to before either was trashed: nothing is old enough.
     assert_eq!(
         lib.purge_expired(JUNE - DAY_MS).unwrap().deleted,
         Vec::<i64>::new()
     );
     let purged = lib.purge_expired(set + TRASH_DAYS * DAY_MS).unwrap();
-    let (mut deleted, mut both) = (purged.deleted, vec![ids[0], ids[1]]);
-    deleted.sort_unstable();
-    both.sort_unstable();
-    assert_eq!(deleted, both);
+    assert_eq!(purged.deleted, [ids[0]]);
+}
+
+/// An album names its cover photo's id and thumbnail, both of the photo
+/// at `cover_path`; a trashed cover gives way to the next photo.
+#[test]
+fn an_album_names_its_cover_and_its_thumbnail() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, ids) = trip(dir.path());
+    let cover = |lib: &Library| lib.albums().unwrap().remove(0);
+    let first = cover(&lib);
+    let item = |id| {
+        lib.items(Kind::Photo, None)
+            .unwrap()
+            .into_iter()
+            .find(|i| i.id == id)
+            .unwrap()
+    };
+    let a = item(ids[0]);
+    assert_eq!(
+        (
+            first.cover_id,
+            &first.cover_path,
+            &first.cover_thumbnail_path
+        ),
+        (a.id, &a.path, &a.thumbnail_path)
+    );
+    assert!(Path::new(&first.cover_thumbnail_path).is_file());
+
+    lib.trash(&[ids[0]], JUNE).unwrap();
+    let b = item(ids[1]);
+    let next = cover(&lib);
+    assert_eq!(
+        (next.cover_id, next.cover_thumbnail_path, next.photo_count),
+        (b.id, b.thumbnail_path, 2)
+    );
 }
 
 /// Deleting from the trash removes only trashed items.
