@@ -95,6 +95,7 @@ export function createCameraSessionStore(deps: CameraSessionDeps) {
         return;
       }
       const factory = camera.object;
+      let next: CameraSession | undefined;
       try {
         if (factory.cameraPermissionStatus !== 'authorized' && !(await factory.requestCameraPermission())) {
           if (current(g)) set({state: {status: 'unavailable', code: 'permission/denied'}});
@@ -107,7 +108,7 @@ export function createCameraSessionStore(deps: CameraSessionDeps) {
           set({state: {status: 'unavailable', code: 'device/none'}});
           return;
         }
-        const next = factory.createCameraSession(false);
+        next = factory.createCameraSession(false);
         const output = factory.createPhotoOutput({});
         await next.configure([{input: device, outputs: [{output, mirrorMode: 'auto'}], constraints: []}]);
         await next.start();
@@ -120,6 +121,8 @@ export function createCameraSessionStore(deps: CameraSessionDeps) {
         const blocked = get().r1 && R1_BLOCKING[get().r1!.state];
         set({state: blocked ? {status: 'unavailable', code: blocked} : {status: 'ready', generation: g}});
       } catch (error) {
+        // A session that configured but failed to start still holds the device.
+        await next?.stop().catch(() => undefined);
         if (current(g)) set({state: {status: 'failed', code: cameraCode(error, 'session/start-failed')}});
       }
     },
@@ -133,7 +136,8 @@ export function createCameraSessionStore(deps: CameraSessionDeps) {
     },
 
     setFacing: async facing => {
-      if (facing === get().facing) return;
+      // Not during a shot: reopening would drop the photo being taken.
+      if (facing === get().facing || isBusy(get().state)) return;
       set({facing});
       // A side switch is a new session; an open one is reopened on the new side.
       if (get().state.status !== 'closed') await get().open();
@@ -157,13 +161,19 @@ export function createCameraSessionStore(deps: CameraSessionDeps) {
         if (!current(g)) return; // the file is written; the library shows it
         // capturePhotoToFile resolves after the file is written, so the save
         // is part of the native call and the session is ready again here.
-        set({state: {status: 'ready', generation: g}, lastCapture: {filePath: file.filePath, atMs: deps.now()}});
+        // An R1 block that arrived mid-shot applies now.
+        const after = get().r1 && R1_BLOCKING[get().r1!.state];
+        set({
+          state: after ? {status: 'unavailable', code: after} : {status: 'ready', generation: g},
+          lastCapture: {filePath: file.filePath, atMs: deps.now()},
+        });
       } catch (error) {
         if (current(g)) set({state: {status: 'failed', code: cameraCode(error, 'capture/failed')}});
       }
     },
 
     interrupt: async reason => {
+      if (get().state.status === 'closed') return;
       const g = ++generation;
       set({state: {status: 'interrupted', generation: g, reason}});
       await stopSession();

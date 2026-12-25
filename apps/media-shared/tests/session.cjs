@@ -164,9 +164,11 @@ async function main() {
     const busy = make({camera: fakeCamera({startError: 'device/busy: held by pid 812'})});
     await busy.getState().open();
     assert.deepEqual(busy.getState().state, {status: 'failed', code: 'device/busy'});
-    const odd = make({camera: fakeCamera({startError: 'boom'})});
+    const oddCamera = fakeCamera({startError: 'boom'});
+    const odd = make({camera: oddCamera});
     await odd.getState().open();
     assert.deepEqual(odd.getState().state, {status: 'failed', code: 'session/start-failed'});
+    assert.equal(oddCamera.log.at(-1), 'stop', 'a session that failed to start is stopped');
   }
 
   // Two opens in a row: only the newest generation lands.
@@ -211,10 +213,20 @@ async function main() {
     await shot;
     assert.equal(store.getState().state.status, 'ready');
 
+    // Too hot during a shot: the block applies once the photo is saved.
+    const hot = store.getState().takePhoto();
+    r1.emit({state: 'too-hot'});
+    assert.equal(store.getState().state.status, 'capturing');
+    camera.captures[1].resolve({filePath: '/r1/2.jpg'});
+    await hot;
+    assert.deepEqual(store.getState().state, {status: 'unavailable', code: 'r1/too-hot'});
+    r1.emit({state: 'ready'});
+    assert.equal(store.getState().state.status, 'ready');
+
     r1.emit({state: 'quarantined'});
     assert.deepEqual(store.getState().state, {status: 'unavailable', code: 'r1/quarantined'});
     await store.getState().takePhoto();
-    assert.equal(camera.captures.length, 1, 'no capture while quarantined');
+    assert.equal(camera.captures.length, 2, 'no capture while quarantined');
     r1.emit({state: 'too-cold'});
     assert.deepEqual(store.getState().state, {status: 'unavailable', code: 'r1/quarantined'}, 'stays until the condition clears');
 
