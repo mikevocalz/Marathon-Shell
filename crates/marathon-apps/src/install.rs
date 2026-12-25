@@ -96,11 +96,29 @@ fn read_json(path: &Path) -> Option<Value> {
         .filter(Value::is_object)
 }
 
+/// The file the app starts from: its QML `entryPoint`, or the Hermes bundle
+/// of its `reactNative` entry. Empty for a manifest with neither, or both.
+fn entry_file(manifest: &Value) -> &str {
+    let qml = text(manifest, "entryPoint");
+    let bundle = manifest
+        .pointer("/reactNative/bundle")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let component = manifest
+        .pointer("/reactNative/component")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match (manifest.get("reactNative").is_some(), qml.is_empty()) {
+        (false, false) => qml,
+        (true, true) if !component.is_empty() => bundle,
+        _ => "",
+    }
+}
+
 /// The manifest's id and entry point stay inside the app's own directory.
 fn check_manifest(manifest: &Value) -> Result<String, Refusal> {
     let id = text(manifest, "id");
-    if id.is_empty() || text(manifest, "name").is_empty() || text(manifest, "entryPoint").is_empty()
-    {
+    if id.is_empty() || text(manifest, "name").is_empty() || entry_file(manifest).is_empty() {
         return Err("Invalid or missing manifest.json".to_owned().into());
     }
     crate::manifest::check_third_party_background(manifest)
@@ -112,7 +130,7 @@ fn check_manifest(manifest: &Value) -> Result<String, Refusal> {
         );
         return Err("Invalid app ID".to_owned().into());
     }
-    let entry = text(manifest, "entryPoint");
+    let entry = entry_file(manifest);
     if entry.contains("..") || entry.starts_with(['/', '\\']) {
         audit(
             libc::LOG_ALERT,
@@ -268,13 +286,19 @@ fn place(
     if check_manifest(&manifest)? != id {
         return Err("App ID changed while staging".to_owned().into());
     }
-    let entry = stage
-        .path()
-        .join("files")
-        .join(text(&manifest, "entryPoint"));
+    let entry = stage.path().join("files").join(entry_file(&manifest));
     if !fs::symlink_metadata(&entry).is_ok_and(|metadata| metadata.is_file()) {
         return Err(
             "Staged entryPoint must name an existing regular file; installed version retained"
+                .to_owned()
+                .into(),
+        );
+    }
+    if manifest.get("reactNative").is_some()
+        && crate::react_native::file_bytecode_version(&entry).is_err()
+    {
+        return Err(
+            "Staged reactNative bundle is not Hermes bytecode; installed version retained"
                 .to_owned()
                 .into(),
         );
@@ -555,5 +579,23 @@ mod tests {
         );
         manifest["backgroundTasks"] = json!(true);
         assert!(check_manifest(&manifest).is_err());
+    }
+
+    #[test]
+    fn the_entry_is_qml_or_a_react_native_bundle_inside_the_app() {
+        let rn = json!({"id": "com.example.photos", "name": "Photos",
+            "reactNative": {"bundle": "MarathonPhotos.hbc", "component": "MarathonPhotos"}});
+        assert_eq!(entry_file(&rn), "MarathonPhotos.hbc");
+        assert!(check_manifest(&rn).is_ok());
+        let mut escaping = rn.clone();
+        escaping["reactNative"]["bundle"] = json!("../MarathonPhotos.hbc");
+        assert!(check_manifest(&escaping).is_err());
+        let mut both = rn.clone();
+        both["entryPoint"] = json!("Photos.qml");
+        assert_eq!(entry_file(&both), "");
+        assert!(check_manifest(&both).is_err());
+        let mut nameless = rn;
+        nameless["reactNative"] = json!({"bundle": "MarathonPhotos.hbc"});
+        assert!(check_manifest(&nameless).is_err());
     }
 }

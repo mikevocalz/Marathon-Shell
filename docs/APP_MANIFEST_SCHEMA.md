@@ -82,16 +82,18 @@ crate; the rules are in `crates/marathon-apps/src/manifest.rs`.
 
 ## Fields
 
-Required: `manifestVersion`, `id`, `name`, `version`, `entryPoint`, `icon`,
-`author`, `testedOn`, `dataLifecycle`.
+Required: `manifestVersion`, `id`, `name`, `version`, `icon`, `author`,
+`testedOn`, `dataLifecycle`, and one entry: `entryPoint` for a QML app or
+`reactNative` for a React Native app.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `manifestVersion` | `1` | The manifest format. |
+| `manifestVersion` | `1` \| `2` | The manifest format: `2` with a `reactNative` entry, `1` otherwise. |
 | `id` | string | The app id: the install directory, the Wayland `app_id`, the permission store key and the `org.marathonos.<id>` D-Bus name. Lowercase letters, digits, `_` and `-` in dot-separated parts, each starting with a letter. Third-party apps use reverse-DNS; single words are Marathon's. |
 | `name` | string | Display name in the app grid and search. |
 | `version` | string | Semantic version, `MAJOR.MINOR.PATCH`. |
 | `entryPoint` | string | The main `.qml` file, relative to the manifest. |
+| `reactNative` | object | `{ bundle, component }` for an app the React Native QNX host runs (below). |
 | `icon` | string | An `.svg` or `.png`, relative to the manifest. |
 | `author` | string | Developer or organisation. |
 | `description` | string | One or two sentences. |
@@ -210,12 +212,71 @@ shell launches the app with the route in `MARATHON_APP_ROUTE`, or, if it is
 running, emits `NavigationRouter.deepLinkRequested(appId, route, params)`.
 `apps/settings/SettingsApp.qml` handles both.
 
+## React Native apps
+
+An app built with React Native QNX names its Hermes bundle instead of a QML
+file:
+
+```json
+{
+  "manifestVersion": 2,
+  "id": "photos-rn",
+  "name": "Photos",
+  "reactNative": { "bundle": "MarathonPhotos.hbc", "component": "MarathonPhotos" },
+  ...
+}
+```
+
+- `bundle` is Hermes bytecode (`.hbc`) inside the app, built by the app's
+  `bundle.cjs`. `component` is the name the bundle passes to
+  `AppRegistry.registerComponent`.
+- The manifest cannot name an executable. The shell starts the one host the
+  OS installs, `/usr/libexec/react-native-qnx/rnqnx-host`, with the
+  `rnqnx-runtime.json` that describes it beside it. `MARATHON_RN_HOST` points
+  a development shell at another build.
+- The host runs in the same bubblewrap sandbox and Wayland security-context
+  socket as a QML app's runner, with the manifest's permissions. It never
+  adopts a warm spare: spares are QML runners.
+- The host gets `--app-id`, `--app-name`, `--component-name`,
+  `--runner-details` and `--bundle` as separate arguments. Its application id
+  is `org.marathonos.<id>` for a single-word id and the id itself otherwise,
+  with each hyphen written as an underscore, so a React Native app's id has no
+  underscore of its own.
+- A route from search or a deep link goes in `MARATHON_APP_ROUTE` and
+  `MARATHON_APP_ROUTE_PARAMS`; the host takes no `--route` argument.
+- `entryPoint`, `toolkit`, `requiresQtModules`, `chromiumFlags` and
+  `backgroundTasks` belong to the QML runner and are refused beside
+  `reactNative`.
+
+Before it starts the host, the shell checks that the bundle is a regular file
+inside the app with no symlink on its path, that its header is Hermes
+bytecode, and that the bytecode version matches the host's
+`hermesBytecodeVersion`. A failed check fails the launch with one of these
+codes, which the launch-failure message and the log carry:
+
+| Code | Meaning |
+|---|---|
+| `rn-host-missing` | No host at the host path |
+| `rn-host-undescribed` | No `rnqnx-runtime.json` (schema `rnqnx-runtime/v1`) beside the host |
+| `rn-bundle-outside-app` | The bundle is missing, a symlink, or outside the app |
+| `rn-bundle-not-hermes` | The bundle has no Hermes header |
+| `rn-bytecode-mismatch` | The bundle and the host have different bytecode versions |
+| `rn-invalid-identity` | The id, name or component cannot be the host's identity |
+
+`marathon-dev lint` on a source tree warns when the bundle is missing, since
+`bundle.cjs` builds it; on a package it is an error. `testedOn` is read from
+QML tests only, so the lint does not check it for a React Native app and says
+so. In this repository, `add_react_native_app` in `apps/CMakeLists.txt`
+installs an app only when `MARATHON_RN_BUNDLE_DIR` holds its prebuilt bundle.
+
 ## What else checks the manifest
 
-- The scanner (`marathon_apps::apps`) skips a manifest without `id`, `name`
-  or `entryPoint`.
-- The packager and installer require `id`, `name`, `version`, `entryPoint`
-  and `icon`, and that the entry point exists.
+- The scanner (`marathon_apps::apps`) skips a manifest without `id` or
+  `name`, or without exactly one of `entryPoint` and a complete
+  `reactNative`.
+- The packager and installer require `id`, `name`, `version` and `icon`, and
+  that the entry point or the Hermes bundle exists. The installer also checks
+  the bundle's Hermes header.
 
 Neither runs the full contract; `marathon-dev lint` does.
 

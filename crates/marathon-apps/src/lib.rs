@@ -10,5 +10,6 @@ pub mod paths;
 pub use marathon_permissions as permissions;
 #[cfg(test)]
 mod lifecycle_tests;
+pub mod react_native;
 pub mod signature;
 mod transaction;

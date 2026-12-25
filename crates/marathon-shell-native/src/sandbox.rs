@@ -328,23 +328,48 @@ impl RunnerCommand {
 }
 
 pub(crate) fn command(runner: &Runner, runner_path: &str, policy: &LaunchPolicy) -> RunnerCommand {
-    let app = app(runner);
-    let tail = match &app {
-        Some(app) => vec!["--app-id".to_owned(), app.id.clone()],
+    let tail = match app(runner) {
+        Some(app) => vec!["--app-id".to_owned(), app.id],
         None => vec!["--pool".to_owned()],
     };
+    confined(runner, runner_path, tail, policy)
+}
+
+/// The React Native QNX host for an app with a `reactNative` entry, in the
+/// same sandbox a QML app's runner gets. `launch` comes from
+/// `marathon_apps::react_native::plan`, which fixed the host and checked the
+/// bundle; its arguments stay a vector.
+pub(crate) fn react_native_command(
+    runner: &Runner,
+    launch: &marathon_apps::react_native::Launch,
+    policy: &LaunchPolicy,
+) -> RunnerCommand {
+    confined(
+        runner,
+        &launch.program.to_string_lossy(),
+        launch.arguments.clone(),
+        policy,
+    )
+}
+
+fn confined(
+    runner: &Runner,
+    program: &str,
+    tail: Vec<String>,
+    policy: &LaunchPolicy,
+) -> RunnerCommand {
     match policy {
         LaunchPolicy::Bubblewrap(bwrap) => RunnerCommand {
             program: bwrap.clone(),
             arguments: [
-                sandbox(runner, app.as_ref()),
-                vec![runner_path.to_owned()],
+                sandbox(runner, app(runner).as_ref()),
+                vec![program.to_owned()],
                 tail,
             ]
             .concat(),
         },
         LaunchPolicy::DisabledByOverride => RunnerCommand {
-            program: runner_path.to_owned(),
+            program: program.to_owned(),
             arguments: tail,
         },
     }
@@ -602,6 +627,13 @@ mod tests {
             ["--app-id", "org.marathonos.sandbox-test"]
         );
         assert_eq!(sandbox_marker(&runner, &policy).as_deref(), Some("0"));
+        let host = marathon_apps::react_native::Launch {
+            program: PathBuf::from("/test/rnqnx-host"),
+            arguments: vec!["--component-name".into(), "MarathonPhotos".into()],
+        };
+        let direct = react_native_command(&runner, &host, &policy);
+        assert_eq!(direct.program, "/test/rnqnx-host");
+        assert_eq!(direct.arguments, ["--component-name", "MarathonPhotos"]);
         Ok(())
     }
 
@@ -656,6 +688,21 @@ mod tests {
             wayland_socket: directory.join("wayland").to_string_lossy().into_owned(),
             ..Runner::default()
         };
+        let host = marathon_apps::react_native::Launch {
+            program: PathBuf::from("/usr/libexec/react-native-qnx/rnqnx-host"),
+            arguments: vec![
+                "--bundle".into(),
+                "/apps/photos-rn/MarathonPhotos.hbc".into(),
+            ],
+        };
+        let confined = react_native_command(&runner, &host, &policy);
+        assert_eq!(Some(confined.program.as_str()), bin.join("bwrap").to_str());
+        assert!(confined.arguments.ends_with(&[
+            "/usr/libexec/react-native-qnx/rnqnx-host".into(),
+            "--bundle".into(),
+            "/apps/photos-rn/MarathonPhotos.hbc".into()
+        ]));
+        assert!(confined.arguments.iter().any(|arg| arg == "--unshare-net"));
         let command = command(&runner, "/test/runner", &policy);
         assert_eq!(Some(command.program.as_str()), bin.join("bwrap").to_str());
         assert!(command.arguments.ends_with(&[
