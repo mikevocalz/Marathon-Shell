@@ -20,11 +20,11 @@ use crate::{is_thumbnail, remove, Found, Kind, Library, LibraryError};
 pub const STORAGE_FULL: &str = "r1/storage-full";
 
 /// Headroom a store keeps free so one more frame always fits: R1's
-/// largest q85 frame is 121 KB (PHASE0.md §6a). A store is full when,
+/// largest q85 frame measured 121 KB. A store is full when,
 /// with the trash emptied, less than this is free.
 pub const RESERVE: u64 = 128 * 1024;
 
-/// R1's mean q85 frame (PHASE0.md §6a): the size a store estimates by
+/// R1's mean q85 frame, 69 KB as measured: the size a store estimates by
 /// before it holds anything to average.
 pub const TYPICAL_PHOTO: u64 = 69_000;
 
