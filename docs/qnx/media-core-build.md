@@ -181,3 +181,24 @@ SDP variant) and a writable temp directory.
 4. Compare `shasum -a 256` of the outputs with the tables above. The hashes
    hold for the same compiler, SDP, lockfile and absolute paths; rustc embeds
    paths.
+
+## Record store (2026-12-25)
+
+The probe now also keeps its JPEG in the R1 record store
+(`crates/marathon-media-core/src/record.rs`): it formats a 400-sector
+`FileDevice`, imports the photo through `Library::import`, drops the store,
+mounts the file again and reads the bytes back. The macOS run prints
+`MCG_QNX_PROBE_OK sqlite=3.54.0 added=2 rows_after_reopen=2 pages=2
+album=Probe preview=64x48 record_store=1 photos_left=19`.
+
+`scripts/qnx/build-media-core.sh sdp` with the record store in the tree:
+both steps compiled and the probe linked (same toolchain and SDP as above).
+`tools/qnx-probe/Cargo.lock` gained the `libc` dependency media-core
+already declared; `--locked` refused the old lockfile before this change.
+
+| File | SHA-256 |
+| --- | --- |
+| media-core rlib, `release-unwind` | `d87bc48a5e6f918ada910236061a337c2e1007d35d77b90b73e04a045061f5e5` |
+| probe, SDP SQLite | `a4d1268f4bd4c2d44b89fb3cd585008cd1ec3f74dba3e9f736311694813a1c9a` |
+
+Nothing ran on QNX.
