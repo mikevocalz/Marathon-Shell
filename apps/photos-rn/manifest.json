@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 2,
+  "id": "photos-rn",
+  "name": "Photos",
+  "version": "1.0.0",
+  "reactNative": { "bundle": "MarathonPhotos.hbc", "component": "MarathonPhotos" },
+  "icon": "assets/icon.svg",
+  "author": "Marathon OS",
+  "description": "Browse, edit and organise the photos and videos on the device.",
+  "permissions": ["storage"],
+  "permissionReasons": {
+    "storage": "Shows, edits and deletes the photos and videos in Pictures, Videos and DCIM"
+  },
+  "minShellVersion": "1.0.0",
+  "protected": true,
+  "categories": ["Entertainment"],
+  "searchKeywords": ["photos", "gallery", "images", "pictures", "albums"],
+  "testedOn": { "widths": [480], "inputModes": ["touch"] },
+  "dataLifecycle": { "appData": "remove", "cache": "remove", "userFiles": "preserve" }
+}

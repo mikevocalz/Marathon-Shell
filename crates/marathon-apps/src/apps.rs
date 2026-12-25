@@ -30,6 +30,9 @@ pub struct App {
     pub background_capabilities: Vec<String>,
     pub requires_qt_modules: Vec<String>,
     pub toolkit: String,
+    /// The React Native entry, for an app the React Native QNX host runs
+    /// instead of a QML entry point.
+    pub react_native: Option<crate::react_native::Entry>,
     /// For a copy Reef installs of an OS app: the oldest `IMAGE_VERSION`
     /// whose libraries it runs with (the image it was built against).
     pub min_image: String,
@@ -45,18 +48,30 @@ pub struct App {
 }
 
 impl App {
-    /// The manifest in `dir`, if it names what an app needs.
+    /// The manifest in `dir`, if it names what an app needs: an id, a name
+    /// and exactly one entry, QML or React Native.
     pub fn read(dir: &Path) -> Option<Self> {
         let bytes = fs::read(dir.join("manifest.json")).ok()?;
         let mut app: Self = serde_json::from_slice(&bytes).ok()?;
-        if app.id.is_empty() || app.name.is_empty() || app.entry_point.is_empty() {
+        if app.id.is_empty() || app.name.is_empty() {
             return None;
+        }
+        match &app.react_native {
+            None if app.entry_point.is_empty() => return None,
+            None => {
+                if app.toolkit.is_empty() {
+                    "keel".clone_into(&mut app.toolkit);
+                }
+            }
+            Some(entry) => {
+                let complete = !entry.bundle.is_empty() && !entry.component.is_empty();
+                if !complete || !app.entry_point.is_empty() || !app.toolkit.is_empty() {
+                    return None;
+                }
+            }
         }
         if app.version.is_empty() {
             "1.0.0".clone_into(&mut app.version);
-        }
-        if app.toolkit.is_empty() {
-            "keel".clone_into(&mut app.toolkit);
         }
         if !app.icon.is_empty() && !app.icon.starts_with("qrc:") && !app.icon.starts_with("file://")
         {
@@ -69,6 +84,11 @@ impl App {
         }
         dir.clone_into(&mut app.path);
         Some(app)
+    }
+
+    /// Whether the React Native QNX host runs this app.
+    pub const fn is_react_native(&self) -> bool {
+        self.react_native.is_some()
     }
 
     pub fn deep_links_json(&self) -> String {
@@ -279,5 +299,42 @@ mod tests {
         assert!(!supersedes(&copy, &os, None));
         assert_eq!(choose(os.clone(), Some(copy.clone()), Some("26110401")), os);
         assert_eq!(choose(os, Some(copy.clone()), Some("26110601")), copy);
+    }
+
+    fn read_manifest(manifest: &serde_json::Value) -> Option<App> {
+        let dir = tempfile::tempdir().unwrap_or_else(|_| std::process::abort());
+        fs::write(dir.path().join("manifest.json"), manifest.to_string()).ok()?;
+        App::read(dir.path())
+    }
+
+    #[test]
+    fn reads_one_entry_qml_or_react_native() {
+        use serde_json::json;
+        let qml =
+            read_manifest(&json!({"id": "notes", "name": "Notes", "entryPoint": "Notes.qml"}));
+        assert!(qml
+            .as_ref()
+            .is_some_and(|a| a.toolkit == "keel" && !a.is_react_native()));
+        let rn = json!({"id": "photos-rn", "name": "Photos",
+            "reactNative": {"bundle": "MarathonPhotos.hbc", "component": "MarathonPhotos"}});
+        let app = read_manifest(&rn);
+        assert!(app
+            .as_ref()
+            .is_some_and(|a| a.is_react_native() && a.toolkit.is_empty()));
+        assert_eq!(
+            app.and_then(|a| a.react_native).map(|e| e.component),
+            Some("MarathonPhotos".to_owned())
+        );
+        // Neither entry, both, a QML toolkit on a React Native app, or half an entry.
+        for manifest in [
+            json!({"id": "x", "name": "X"}),
+            json!({"id": "x", "name": "X", "entryPoint": "X.qml",
+                "reactNative": {"bundle": "X.hbc", "component": "X"}}),
+            json!({"id": "x", "name": "X", "toolkit": "keel",
+                "reactNative": {"bundle": "X.hbc", "component": "X"}}),
+            json!({"id": "x", "name": "X", "reactNative": {"bundle": "X.hbc"}}),
+        ] {
+            assert_eq!(read_manifest(&manifest), None, "{manifest}");
+        }
     }
 }
