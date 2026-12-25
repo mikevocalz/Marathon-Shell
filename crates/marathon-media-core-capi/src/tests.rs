@@ -314,3 +314,35 @@ fn a_cancelled_scan_stops_and_a_later_scan_finishes() {
     unsafe { mmc_free_error(&mut err) };
     assert_eq!(mmc_close(f.lib), 1);
 }
+
+#[test]
+fn close_stops_a_scan_running_on_another_thread() {
+    let f = open(0);
+    for n in 0..60 {
+        image::RgbImage::new(64, 64)
+            .save(f.dir.path().join(format!("Pictures/Trip/n{n}.png")))
+            .unwrap();
+    }
+    let task = mmc_task_create() as usize;
+    let lib = f.lib;
+    let scan = std::thread::spawn(move || {
+        let (mut err, mut added) = (zeroed(), 0);
+        let status = unsafe { mmc_scan(lib, task as *const MmcTask, &mut added, &mut err) };
+        unsafe { mmc_free_error(&mut err) };
+        (status, added)
+    });
+    // Wait until the scan has added something, then close under it.
+    while unsafe { mmc_task_progress(task as *const MmcTask) } == 0.0 {
+        std::thread::yield_now();
+    }
+    assert_eq!(mmc_close(lib), 1);
+    let (status, added) = scan.join().unwrap();
+    assert_eq!(status, MMC_CLOSED, "added {added}");
+    let mut err = zeroed();
+    assert_eq!(
+        unsafe { mmc_purge_expired(lib, 0, null_mut(), &mut err) },
+        MMC_CLOSED
+    );
+    unsafe { mmc_free_error(&mut err) };
+    unsafe { mmc_task_free(task as *mut MmcTask) };
+}

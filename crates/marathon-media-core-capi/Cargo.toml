@@ -9,6 +9,9 @@ publish.workspace = true
 # Build the static library with --profile release-unwind: the guards at
 # the boundary catch panics, which panic = "abort" would turn into aborts
 # (src/lib.rs refuses to build that way).
+# A staticlib carries its own copy of std: link at most one Rust
+# staticlib into an app (out/03-rust.md R3). No `cargo build --release
+# --workspace` runs in CI or packaging; one would hit the compile_error.
 [lib]
 crate-type = ["staticlib", "rlib"]
 

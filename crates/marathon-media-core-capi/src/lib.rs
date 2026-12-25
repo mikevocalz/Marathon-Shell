@@ -141,7 +141,17 @@ impl From<LibraryError> for Fail {
             {
                 MMC_BUSY
             }
+            LibraryError::Db(rusqlite::Error::SqliteFailure(f, _))
+                if f.code == ErrorCode::DiskFull =>
+            {
+                MMC_FULL
+            }
             LibraryError::Db(_) => MMC_DB,
+            LibraryError::Io { source, .. } | LibraryError::Create { source, .. }
+                if source.kind() == std::io::ErrorKind::StorageFull =>
+            {
+                MMC_FULL
+            }
             LibraryError::Schema { .. } => MMC_UNSUPPORTED,
             LibraryError::IdRange(_) => MMC_INVALID,
             _ => MMC_IO,
@@ -158,8 +168,32 @@ fn invalid(what: impl Into<String>) -> Fail {
 static NEXT_LIBRARY: AtomicI64 = AtomicI64::new(1);
 
 struct Handle {
-    library: Mutex<Library>,
+    /// `None` once closed: a call that was waiting for the lock then
+    /// finds it closed instead of using a library its caller let go of.
+    library: Mutex<Option<Library>>,
+    /// Set by `mmc_close` before it waits for the lock: a scan, which
+    /// would otherwise take the lock straight back, stops at its next item.
+    closing: AtomicBool,
     roots: Vec<PathBuf>,
+}
+
+impl Handle {
+    /// Runs `f` on the library under its lock. A poisoned lock means a
+    /// call panicked inside it; that library counts as closed.
+    fn locked<T>(
+        &self,
+        lib: MmcLibrary,
+        f: impl FnOnce(&Library) -> Result<T, Fail>,
+    ) -> Result<T, Fail> {
+        let Ok(guard) = self.library.lock() else {
+            return Err(closed(lib));
+        };
+        f(guard.as_ref().ok_or_else(|| closed(lib))?)
+    }
+}
+
+fn closed(lib: MmcLibrary) -> Fail {
+    Fail(MMC_CLOSED, format!("library {lib} is not open"))
 }
 
 fn registry() -> MutexGuard<'static, HashMap<MmcLibrary, Arc<Handle>>> {
@@ -173,10 +207,7 @@ fn registry() -> MutexGuard<'static, HashMap<MmcLibrary, Arc<Handle>>> {
 }
 
 fn handle(lib: MmcLibrary) -> Result<Arc<Handle>, Fail> {
-    registry()
-        .get(&lib)
-        .cloned()
-        .ok_or_else(|| Fail(MMC_CLOSED, format!("library {lib} is not open")))
+    registry().get(&lib).cloned().ok_or_else(|| closed(lib))
 }
 
 /// Runs `f`, catching a panic, and leaves the outcome in `err`. A panic
@@ -188,7 +219,9 @@ fn run(
 ) -> i32 {
     let outcome = catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
         if let Some(lib) = closes {
-            registry().remove(&lib);
+            // Dropped after the registry lock is released.
+            let removed = registry().remove(&lib);
+            drop(removed);
         }
         Err(Fail(
             MMC_PANIC,
@@ -221,11 +254,7 @@ fn with(
 ) -> i32 {
     run(err, Some(lib), || {
         let handle = handle(lib)?;
-        let library = handle
-            .library
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        f(&handle, &library)
+        handle.locked(lib, |library| f(&handle, library))
     })
 }
 
@@ -326,7 +355,8 @@ pub unsafe extern "C" fn mmc_open(cfg: *const MmcConfig, err: *mut MmcError) -> 
         registry().insert(
             lib,
             Arc::new(Handle {
-                library: Mutex::new(library),
+                library: Mutex::new(Some(library)),
+                closing: AtomicBool::new(false),
                 roots,
             }),
         );
@@ -336,11 +366,26 @@ pub unsafe extern "C" fn mmc_open(cfg: *const MmcConfig, err: *mut MmcError) -> 
     opened
 }
 
-/// Closes `lib`: 1 the first time, 0 if it is not open. A call already
-/// running on it finishes first.
+/// Closes `lib`: 1 the first time, 0 if it is not open. Waits for the
+/// step running on it to finish (one item of a scan), then closes the
+/// database; a scan in progress stops with `MMC_CLOSED` at its next item.
 #[no_mangle]
 pub extern "C" fn mmc_close(lib: MmcLibrary) -> i32 {
-    catch_unwind(|| i32::from(registry().remove(&lib).is_some())).unwrap_or(0)
+    catch_unwind(|| {
+        let removed = registry().remove(&lib);
+        let Some(handle) = removed else {
+            return 0;
+        };
+        handle.closing.store(true, Ordering::Relaxed);
+        let library = handle
+            .library
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        drop(library);
+        1
+    })
+    .unwrap_or(0)
 }
 
 /// # Safety
@@ -356,20 +401,30 @@ pub unsafe extern "C" fn mmc_scan(
     // SAFETY: forwarded from the caller.
     let task = unsafe { task.as_ref() };
     let mut added = 0_u32;
-    let status = with(err, lib, |handle, library| {
-        let done = library.reconcile(walk(&handle.roots))?;
-        let total = done.todo.len();
-        for (i, found) in done.todo.iter().enumerate() {
+    // The library is locked per step, not for the whole scan, so queries
+    // and edits from other threads interleave with it.
+    let status = run(err, Some(lib), || {
+        let handle = handle(lib)?;
+        let cancelled = || task.is_some_and(|t| t.cancelled.load(Ordering::Relaxed));
+        let found = walk(&handle.roots);
+        if cancelled() {
+            return Err(Fail(MMC_CANCELLED, "scan cancelled".into()));
+        }
+        let todo = handle.locked(lib, |library| Ok(library.reconcile(found)?.todo))?;
+        for (i, found) in todo.iter().enumerate() {
+            if handle.closing.load(Ordering::Relaxed) {
+                return Err(closed(lib));
+            }
+            if cancelled() {
+                return Err(Fail(MMC_CANCELLED, "scan cancelled".into()));
+            }
+            if handle.locked(lib, |library| Ok(library.add(found)?))? {
+                added = added.saturating_add(1);
+            }
             if let Some(task) = task {
                 #[allow(clippy::cast_precision_loss, reason = "a progress fraction")]
-                let fraction = i as f32 / total as f32;
+                let fraction = (i + 1) as f32 / todo.len() as f32;
                 task.progress.store(fraction.to_bits(), Ordering::Relaxed);
-                if task.cancelled.load(Ordering::Relaxed) {
-                    return Err(Fail(MMC_CANCELLED, "scan cancelled".into()));
-                }
-            }
-            if library.add(found)? {
-                added = added.saturating_add(1);
             }
         }
         if let Some(task) = task {

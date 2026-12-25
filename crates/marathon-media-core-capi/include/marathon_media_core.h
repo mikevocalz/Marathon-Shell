@@ -5,6 +5,11 @@
  * each freed once by its paired mmc_free_*. Every call blocks: call from
  * one worker thread per library, never the JS or Qt GUI thread.
  *
+ * Outputs: zero-initialise every MmcPage and MmcBytes before the call
+ * and free it after, success or not; a failed call leaves it as it was.
+ * Empty results have count/len 0 with a non-NULL pointer: test the
+ * count, not the pointer. Reusing a filled output without freeing leaks.
+ *
  * Errors: every MmcError* may be NULL. If not, it must be zeroed or last
  * passed to mmc_free_error; the call frees any message it holds and
  * leaves the outcome there. A panic inside the library is caught at the
@@ -26,11 +31,11 @@ typedef int64_t MmcLibrary; /* 0 = invalid; ids are never reused */
 
 typedef enum MmcStatus {
   MMC_OK = 0,
-  MMC_NOT_FOUND = 1,
+  MMC_NOT_FOUND = 1,   /* reserved: no call returns it yet */
   MMC_INVALID = 2,     /* a NULL, non-UTF-8 or out-of-range argument */
   MMC_IO = 3,
   MMC_DB = 4,
-  MMC_FULL = 5,
+  MMC_FULL = 5,        /* the disk is full */
   MMC_UNSUPPORTED = 6, /* not in this build, or a newer database */
   MMC_CANCELLED = 7,
   MMC_CLOSED = 8,      /* the library handle is closed or was never open */
@@ -109,10 +114,15 @@ typedef struct MmcConfig {
 typedef struct MmcTask MmcTask; /* cancellation and progress for a long call */
 
 MmcLibrary mmc_open(const MmcConfig* cfg, MmcError* err);
-int32_t mmc_close(MmcLibrary lib); /* 1 once, 0 if invalid or already closed */
+/* 1 once, 0 if invalid or already closed. Waits for the step running on
+ * lib (one item of a scan), then closes the database; a scan in progress
+ * stops at its next item with MMC_CLOSED. */
+int32_t mmc_close(MmcLibrary lib);
 
 /* Indexes what is new under the roots and drops rows of files that went.
- * task may be NULL. Cancelled: what was added so far stays. */
+ * Locks the library one item at a time, so other calls on it run between
+ * items. task may be NULL. Cancelled: what was added so far stays; a
+ * cancelled task stays cancelled, so use a new one for the next scan. */
 MmcStatus mmc_scan(MmcLibrary lib, const MmcTask* task, uint32_t* out_added, MmcError* err);
 MmcStatus mmc_query(MmcLibrary lib, const MmcQuery* q, MmcPage* out, MmcError* err);
 /* [{"name": s, "count": n, "cover": s, "lastModified": n}], newest first;
