@@ -54,8 +54,9 @@ const PHOTOS: &[&str] = &["jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "h
 
 /// The `thumbnail_path` of a photo this build cannot decode, such as HEIC
 /// and HEIF (`image` has no decoder for them). It is not an empty path, so
-/// `reconcile()` does not hand the file back on every scan; clients see
-/// an empty thumbnail path, as before.
+/// `reconcile()` does not hand the file back on every scan, until a build
+/// that can decode the format runs; clients see an empty thumbnail path,
+/// as before.
 const NO_THUMBNAIL: &str = "-";
 
 /// Whether `image`, as built here, can decode `path`'s format.
@@ -247,10 +248,23 @@ impl Library {
             self.db
                 .execute("DELETE FROM media WHERE path = ?", [gone])?;
         }
+        // Rows marked NO_THUMBNAIL come back once a build can decode them.
         let unthumbed: HashSet<String> = self
             .db
-            .prepare("SELECT path FROM media WHERE IFNULL(thumbnail_path, '') = ''")?
-            .query_map([], |r| r.get(0))?
+            .prepare(
+                "SELECT path, IFNULL(thumbnail_path, '') FROM media
+                 WHERE IFNULL(thumbnail_path, '') IN ('', ?)",
+            )?
+            .query_map([NO_THUMBNAIL], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
+            .filter_map(|row| match row {
+                Ok((path, thumb)) if thumb.is_empty() || decodable(Path::new(&path)) => {
+                    Some(Ok(path))
+                }
+                Ok(_) => None,
+                Err(e) => Some(Err(e)),
+            })
             .collect::<rusqlite::Result<_>>()?;
         Ok(found
             .into_iter()
@@ -275,8 +289,8 @@ impl Library {
         )? > 0;
         if !added && !thumb.is_empty() {
             self.db.execute(
-                "UPDATE media SET thumbnail_path = ? WHERE path = ?",
-                params![thumb, f.path],
+                "UPDATE media SET thumbnail_path = ?, width = ?, height = ? WHERE path = ?",
+                params![thumb, width, height, f.path],
             )?;
         }
         Ok(added)
@@ -455,9 +469,40 @@ mod tests {
         assert_eq!(photos.len(), 1);
         assert_eq!(photos[0]["thumbnailPath"], Value::from(""));
         assert_eq!(photos[0]["width"], Value::from(0));
-        let id = i32::try_from(photos[0]["id"].try_clone().unwrap()).unwrap();
+        // A row marked by a build that could not decode its format (here a
+        // PNG) comes back for a thumbnail once the format decodes.
+        let png = pictures.join("old.png");
+        image::RgbImage::new(8, 8).save(&png).unwrap();
+        lib.db
+            .execute(
+                "INSERT INTO media (path, type, album, timestamp, thumbnail_path)
+                 VALUES (?, 'photo', 'Camera Roll', 0, ?)",
+                params![png.to_str().unwrap(), NO_THUMBNAIL],
+            )
+            .unwrap();
+        let again = lib
+            .reconcile(walk(std::slice::from_ref(&pictures)))
+            .unwrap();
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].path(), png.to_str().unwrap());
+        assert!(!lib.add(&again[0]).unwrap());
+        assert!(lib
+            .reconcile(walk(std::slice::from_ref(&pictures)))
+            .unwrap()
+            .is_empty());
+        let photos = lib.items("photo", Some("Camera Roll")).unwrap();
+        let old = photos
+            .iter()
+            .find(|p| p["path"] == Value::from(format!("file://{}", png.display())))
+            .unwrap();
+        assert_eq!(old["width"], Value::from(8));
+        let heic = photos
+            .iter()
+            .find(|p| p["thumbnailPath"] == Value::from(""))
+            .unwrap();
+        let id = i32::try_from(heic["id"].try_clone().unwrap()).unwrap();
         assert!(lib.delete(id).unwrap());
-        assert_eq!(lib.count("photo"), 0);
+        assert_eq!(lib.count("photo"), 1);
     }
 
     /// A photo whose file cannot be removed keeps its row, so the library
