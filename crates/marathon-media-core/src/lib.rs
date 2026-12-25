@@ -19,7 +19,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 pub use scan::{album, walk, Found, Kind};
 pub use thumbs::{decodable, oriented_dimensions, thumb_path, thumbnail};
-pub use trash::{Purged, TRASH_DAYS};
+pub use trash::{Purged, CLOCK_FLOOR_MS, TRASH_DAYS};
 
 /// Why a library call failed.
 #[derive(Debug, thiserror::Error)]

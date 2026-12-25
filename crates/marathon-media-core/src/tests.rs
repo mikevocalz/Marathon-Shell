@@ -510,6 +510,8 @@ fn trip(dir: &Path) -> (Library, Vec<i64>) {
 }
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+/// A trusted time: 2026-06-01.
+const JUNE: i64 = CLOCK_FLOOR_MS + 151 * DAY_MS;
 
 /// Trashed items leave every listing and count but `trashed()`, come back
 /// on restore with their favourite kept, and survive reopening.
@@ -517,8 +519,12 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 fn trash_hides_and_restore_brings_back() {
     let dir = tempfile::tempdir().unwrap();
     let (lib, ids) = trip(dir.path());
-    assert!(lib.set_favourite(ids[0], true).unwrap());
-    assert!(!lib.set_favourite(9_999, true).unwrap());
+    assert_eq!(lib.set_favourite(&[ids[0], 9_999], true).unwrap(), 1);
+    assert_eq!(
+        lib.set_favourite(&[ids[0]], true).unwrap(),
+        0,
+        "already one"
+    );
     assert_eq!(lib.trash(&[ids[0], ids[1]], 5 * DAY_MS).unwrap(), 2);
     assert_eq!(
         lib.trash(&[ids[0]], 6 * DAY_MS).unwrap(),
@@ -564,7 +570,7 @@ fn the_trash_empties_after_thirty_days() {
     let items = lib.items(Kind::Photo, None).unwrap();
     let path = |id| items.iter().find(|i| i.id == id).unwrap().clone();
     let (old, new) = (path(ids[0]), path(ids[1]));
-    let now = 100 * DAY_MS;
+    let now = JUNE;
     lib.trash(&[ids[0]], now - TRASH_DAYS * DAY_MS).unwrap();
     lib.trash(&[ids[1]], now - TRASH_DAYS * DAY_MS + 1).unwrap();
 
@@ -593,4 +599,48 @@ fn trash_skips_unknown_ids() {
     assert_eq!(lib.trash(&[ids[0], 12_345], DAY_MS).unwrap(), 1);
     assert_eq!(lib.restore(&[12_345]).unwrap(), 0);
     assert_eq!(lib.trashed().unwrap().len(), 1);
+}
+
+/// Items trashed while the clock read 1970 are not purged the moment the
+/// network sets it: they get a fresh 30 days from then. A purge with an
+/// unset clock deletes nothing, and a clock set back never purges early.
+#[test]
+fn an_unset_clock_never_empties_the_trash() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, ids) = trip(dir.path());
+    lib.trash(&[ids[0]], 5_000).unwrap();
+    lib.trash(&[ids[1]], JUNE).unwrap();
+    assert_eq!(
+        lib.purge_expired(40 * DAY_MS).unwrap().deleted,
+        Vec::<i64>::new()
+    );
+    assert_eq!(lib.trashed().unwrap().len(), 2);
+
+    let set = JUNE + DAY_MS;
+    assert_eq!(lib.purge_expired(set).unwrap().deleted, Vec::<i64>::new());
+    let first = lib.trashed().unwrap();
+    let boot = first.iter().find(|i| i.id == ids[0]).unwrap();
+    assert_eq!(boot.trashed_at, Some(set));
+    // Back to before either was trashed: nothing is old enough.
+    assert_eq!(
+        lib.purge_expired(JUNE - DAY_MS).unwrap().deleted,
+        Vec::<i64>::new()
+    );
+    let purged = lib.purge_expired(set + TRASH_DAYS * DAY_MS).unwrap();
+    let (mut deleted, mut both) = (purged.deleted, vec![ids[0], ids[1]]);
+    deleted.sort_unstable();
+    both.sort_unstable();
+    assert_eq!(deleted, both);
+}
+
+/// Deleting from the trash removes only trashed items.
+#[test]
+fn delete_trashed_leaves_the_library_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, ids) = trip(dir.path());
+    lib.trash(&[ids[0]], JUNE).unwrap();
+    let purged = lib.delete_trashed(&[ids[0], ids[1], 12_345]).unwrap();
+    assert_eq!(purged.deleted, [ids[0]]);
+    assert_eq!(lib.count(Kind::Photo).unwrap(), 2);
+    assert_eq!(lib.trashed().unwrap().len(), 0);
 }

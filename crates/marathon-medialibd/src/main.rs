@@ -93,12 +93,7 @@ impl Core {
         let now = v2::now_ms();
         match self.library.with(move |l| l.purge_expired(now)).await {
             Ok(purged) => {
-                for (id, e) in purged.failed {
-                    log::warn(
-                        "MediaLibrary",
-                        format_args!("cannot empty {id} from the trash: {e}"),
-                    );
-                }
+                v2::report(self, purged).await;
             }
             Err(e) => log::warn("MediaLibrary", format_args!("cannot empty the trash: {e}")),
         }

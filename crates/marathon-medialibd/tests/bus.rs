@@ -225,10 +225,12 @@ fn favourites_and_the_trash_over_the_bus() {
             .unwrap();
         assert_eq!(i32::try_from(days).unwrap(), 30);
 
-        call2::<()>(&app, "SetFavourite", &(a, true)).await.unwrap();
-        assert!(call2::<()>(&app, "SetFavourite", &(99_999, true))
-            .await
-            .is_err());
+        assert_eq!(
+            call2::<i32>(&app, "SetFavourite", &(vec![a, 99_999], true))
+                .await
+                .unwrap(),
+            1
+        );
         let favs = rows(call2(&app, "GetFavourites", &()).await.unwrap());
         assert_eq!(int(&favs[0], "id"), i64::from(a));
 
@@ -251,5 +253,15 @@ fn favourites_and_the_trash_over_the_bus() {
         );
         assert_eq!(call::<i32>(&app, "PhotoCount", &()).await.unwrap(), 2);
         assert_eq!(rows(call2(&app, "GetTrashed", &()).await.unwrap()), []);
+        assert!(!rows(call(&app, "GetAllPhotos", &()).await.unwrap())
+            .iter()
+            .any(|r| r.contains_key("trashedAt")));
+
+        assert_eq!(call2::<i32>(&app, "Trash", &(vec![b],)).await.unwrap(), 1);
+        assert_eq!(call2::<i32>(&app, "EmptyTrash", &()).await.unwrap(), 1);
+        assert_eq!(call::<i32>(&app, "PhotoCount", &()).await.unwrap(), 1);
+        assert!(!trip.join("b.png").exists() || !trip.join("a.png").exists());
+        let too_many = vec![a; 10_001];
+        assert!(call2::<i32>(&app, "Trash", &(too_many,)).await.is_err());
     });
 }
