@@ -1,6 +1,7 @@
 //! QNX 8 probe for marathon-media-core: indexes two pictures into a file
-//! database, lists them, reopens the database and pages through the rows
-//! one at a time. Prints `MCG_QNX_PROBE_OK ...` and exits 0, or prints
+//! database, lists them, reopens the database, pages through the rows one
+//! at a time and renders one photo through the editor (photo-engine).
+//! Prints `MCG_QNX_PROBE_OK ...` and exits 0, or prints
 //! `MCG_QNX_PROBE_FAIL <step>: <error>` and exits 1.
 
 use std::fs;
@@ -9,11 +10,13 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use image::{ImageFormat, RgbImage};
-use marathon_media_core::{walk, Item, Kind, Library, Query};
+use marathon_media_core::{walk, Edit, Item, Kind, Library, Query};
 
 const THUMB_SIZE: u32 = 64;
 /// The probe writes one PNG and one JPEG.
 const PICTURES: usize = 2;
+/// The editor preview's longer side; the 160x120 picture scales to 64x48.
+const PREVIEW_SIDE: u32 = 64;
 
 fn fail(step: &str, e: impl std::fmt::Display) -> String {
     format!("{step}: {e}")
@@ -102,6 +105,26 @@ fn page_through(library: &Library) -> Result<(Vec<Item>, usize), String> {
     Ok((items, pages))
 }
 
+/// One editor preview of `item` with the empty edit: decode, geometry,
+/// scale to `PREVIEW_SIDE`, then photo-engine's `processPreview`.
+fn check_preview(library: &Library, item: &Item) -> Result<String, String> {
+    let preview = library
+        .render_preview(item.id, &Edit::default(), PREVIEW_SIDE)
+        .map_err(|e| fail("render_preview", e))?;
+    let (w, h) = preview.dimensions();
+    let want = (PREVIEW_SIDE, PREVIEW_SIDE * 3 / 4);
+    if (w, h) != want {
+        return Err(format!(
+            "render_preview: expected {}x{}, got {w}x{h}",
+            want.0, want.1
+        ));
+    }
+    if preview.pixels().all(|p| p.0 == [0, 0, 0, 0]) {
+        return Err("render_preview: every pixel is empty".to_owned());
+    }
+    Ok(format!("{w}x{h}"))
+}
+
 fn run(dir: &Path) -> Result<String, String> {
     let root = dir.join("Pictures");
     write_pictures(&root.join("Probe"))?;
@@ -145,8 +168,9 @@ fn run(dir: &Path) -> Result<String, String> {
             todo.len()
         ));
     }
+    let preview = check_preview(&library, &items[0])?;
     Ok(format!(
-        "sqlite={} added={added} rows_after_reopen={} pages={pages} album={}",
+        "sqlite={} added={added} rows_after_reopen={} pages={pages} album={} preview={preview}",
         rusqlite::version(),
         items.len(),
         items[0].album
