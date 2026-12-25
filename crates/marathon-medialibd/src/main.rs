@@ -168,10 +168,11 @@ impl MediaLibrary {
             .with(move |l| l.items(kind, album.as_deref()))
             .await
             .map_err(failed)?;
-        Ok(items
+        items
             .iter()
-            .map(|i| Value::from(library::item_row(i, with_album)))
-            .collect())
+            .map(|i| library::item_row(i, with_album).map(Value::from))
+            .collect::<Result<_, _>>()
+            .map_err(failed)
     }
 
     async fn count(&self, kind: Kind) -> fdo::Result<i32> {

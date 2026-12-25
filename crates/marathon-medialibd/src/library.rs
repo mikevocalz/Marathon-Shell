@@ -20,8 +20,8 @@ fn url(path: &str) -> String {
     }
 }
 
-/// D-Bus numbers are `i`: values past `i32` (never seen in practice)
-/// saturate rather than wrap.
+/// D-Bus sizes and counts are `i`: values past `i32` (never seen in
+/// practice) saturate rather than wrap.
 fn int(n: impl TryInto<i32>) -> i32 {
     n.try_into().unwrap_or(i32::MAX)
 }
@@ -29,7 +29,14 @@ fn int(n: impl TryInto<i32>) -> i32 {
 /// An album as `Albums` reports it.
 pub fn album_row(a: &Album) -> Row {
     Row::from([
-        ("name", Value::from(a.name().to_owned())),
+        (
+            "name",
+            Value::from(if a.id.is_empty() {
+                "All Photos".to_owned()
+            } else {
+                a.id.clone()
+            }),
+        ),
         ("id", Value::from(a.id.clone())),
         ("photoCount", Value::from(int(a.photo_count))),
         ("coverPath", Value::from(a.cover_path.clone())),
@@ -40,9 +47,14 @@ pub fn album_row(a: &Album) -> Row {
 /// An item as `GetPhotos`, `GetAllPhotos` and `GetVideos` report it.
 /// Photos carry their size, and their album when the call was not for one
 /// album.
-pub fn item_row(item: &Item, with_album: bool) -> Row {
+/// An id past `i32` is an error, as it was before the core: two rows must
+/// never share an id.
+pub fn item_row(item: &Item, with_album: bool) -> Result<Row, LibraryError> {
+    let Ok(id) = i32::try_from(item.id) else {
+        return Err(LibraryError::IdRange(item.id));
+    };
     let mut row = Row::from([
-        ("id", Value::from(int(item.id))),
+        ("id", Value::from(id)),
         ("path", Value::from(url(&item.path))),
         ("thumbnailPath", Value::from(url(&item.thumbnail_path))),
         ("timestamp", Value::from(item.timestamp)),
@@ -54,7 +66,7 @@ pub fn item_row(item: &Item, with_album: bool) -> Row {
             row.insert("album", Value::from(item.album.clone()));
         }
     }
-    row
+    Ok(row)
 }
 
 /// A video's frame a second in (its first, if shorter), scaled to fit
@@ -117,7 +129,7 @@ mod tests {
         }
         let items = lib.items(Kind::Photo, None).unwrap();
         let jpeg = items.iter().find(|i| i.album == "Trip").unwrap();
-        let row = item_row(jpeg, true);
+        let row = item_row(jpeg, true).unwrap();
         let mut keys: Vec<_> = row.keys().copied().collect();
         keys.sort_unstable();
         assert_eq!(
@@ -142,10 +154,13 @@ mod tests {
             .starts_with("file:///"));
         assert!(matches!(row["id"], Value::I32(_)));
         assert!(matches!(row["timestamp"], Value::I64(_)));
-        assert!(!item_row(jpeg, false).contains_key("album"));
+        assert!(!item_row(jpeg, false).unwrap().contains_key("album"));
 
         let heic = items.iter().find(|i| i.album == "Camera Roll").unwrap();
-        assert_eq!(item_row(heic, true)["thumbnailPath"], Value::from(""));
+        assert_eq!(
+            item_row(heic, true).unwrap()["thumbnailPath"],
+            Value::from("")
+        );
 
         let albums = lib.albums().unwrap();
         let trip = album_row(albums.iter().find(|a| a.id == "Trip").unwrap());
