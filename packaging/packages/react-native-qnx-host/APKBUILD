@@ -86,7 +86,8 @@ build() {
 		-DRNQNX_NITRO_CORE_ROOT="$srcdir/nitro-core-isolated" \
 		-DRNQNX_BUILD_MARATHON_HOST=ON \
 		-DRNQNX_MARATHON_HOST_NITRO=ON \
-		-DRNQNX_ENABLE_INPUT_LIFECYCLE=ON
+		-DRNQNX_ENABLE_INPUT_LIFECYCLE=ON \
+		-DRNQNX_ENABLE_APP_STATE=ON
 	cmake --build build --target rnqnx_marathon_host hermesc
 
 	local stage="$srcdir/stage" hermesc
