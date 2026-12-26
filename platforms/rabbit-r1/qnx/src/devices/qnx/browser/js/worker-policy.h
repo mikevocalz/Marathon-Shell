@@ -11,8 +11,8 @@
 #endif
 
 // The trusted image build supplies the ID. Never accept it from page input.
-_Static_assert(R1_WORKER_POLICY_ID >= 0x80000000u &&
-               R1_WORKER_POLICY_ID <= UINT32_MAX, "immutable policy ID required");
+_Static_assert(R1_WORKER_POLICY_ID >= 0x80000000u && R1_WORKER_POLICY_ID <= UINT32_MAX,
+               "immutable policy ID required");
 
 static inline bool r1_enter_worker_policy(void) {
     uint32_t active = 0;
