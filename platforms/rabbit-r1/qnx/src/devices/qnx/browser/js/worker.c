@@ -9,6 +9,11 @@
 #include <time.h>
 #include <unistd.h>
 #include "worker-identity.h"
+#ifdef R1_WORKER_POLICY_ID
+#include "worker-policy.h"
+#elif defined(__QNXNTO__) && !defined(R1_ALLOW_UNCONFINED_JS_DEV)
+#error "A production QNX worker requires a reviewed security policy"
+#endif
 #include "page.inc"
 
 enum { record_limit = 4 * 1024 * 1024, heap_limit = 32 * 1024 * 1024 };
@@ -120,6 +125,12 @@ int main(int argc, char **argv) {
         fputs("marathon-js: refusing to start with an unsafe process identity\n", stderr);
         return 10;
     }
+#ifdef R1_WORKER_POLICY_ID
+    if (!r1_enter_worker_policy()) {
+        fputs("marathon-js: policy verification or type transition failed\n", stderr);
+        return 11;
+    }
+#endif
     const JSMallocFunctions allocator = {zero,allocate,release,resize,allocated};
     JSRuntime *rt = JS_NewRuntime2(&allocator, NULL);
     if (!rt) return 1;
