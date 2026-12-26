@@ -110,6 +110,7 @@ Item {
             width: parent.width
             text: card.label
             color: Silica.Theme.primaryColor
+            font.family: MTypography.fontFamily
             font.pixelSize: card.labelSize
             truncationMode: Silica.TruncationMode.Fade
         }
@@ -118,6 +119,7 @@ Item {
             width: parent.width
             text: card.status
             color: disc.lit ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
+            font.family: MTypography.fontFamily
             font.pixelSize: card.statusSize
             truncationMode: Silica.TruncationMode.Fade
 

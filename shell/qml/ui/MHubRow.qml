@@ -60,6 +60,7 @@ FocusScope {
     // Screen readers and keyboards: Return opens it, Delete dismisses it as a swipe would.
     activeFocusOnTab: true
     Accessible.role: Accessible.ListItem
+    Accessible.selected: selected
     Accessible.name: [name, snippet, time].filter(t => t !== "").join(", ")
     Accessible.onPressAction: activated()
     Keys.onReturnPressed: activated()
@@ -133,7 +134,25 @@ FocusScope {
             anchors.fill: parent
             anchors.leftMargin: Silica.Theme.paddingSmall
             anchors.rightMargin: Silica.Theme.paddingSmall
-            down: row.down || row.selected
+            down: row.down
+        }
+
+        Rectangle {
+            objectName: "hubFocus"
+            anchors.fill: parent
+            anchors.leftMargin: Silica.Theme.paddingSmall
+            anchors.rightMargin: Silica.Theme.paddingSmall
+            radius: Silica.Theme.paddingMedium
+            color: Silica.Theme.rgba(Silica.Theme.highlightColor, 0.09)
+            border.color: Silica.Theme.highlightColor
+            opacity: row.selected ? 1 : 0
+            Behavior on opacity {
+                enabled: !MMotion.reduceMotion
+                NumberAnimation {
+                    duration: MMotion.ms(140)
+                    easing.type: Easing.OutCubic
+                }
+            }
         }
 
         // From the text to the margin, so the icons stay one column.
@@ -174,7 +193,7 @@ FocusScope {
                 anchors.centerIn: parent
                 text: row.avatarText
                 color: Silica.Theme.highlightColor
-                font.family: Silica.Theme.fontFamily
+                font.family: MTypography.fontFamily
                 font.pixelSize: Silica.Theme.fontSizeSmall
                 visible: row.avatarText.length > 0 && !picture.visible
             }
@@ -230,6 +249,7 @@ FocusScope {
                     anchors.rightMargin: Silica.Theme.paddingMedium
                     text: row.name
                     color: row.down ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
+                    font.family: MTypography.fontFamily
                     font.pixelSize: Silica.Theme.fontSizeSmall
                     font.weight: row.unread ? Font.DemiBold : Font.Normal
                     truncationMode: Silica.TruncationMode.Fade
@@ -240,6 +260,7 @@ FocusScope {
                     anchors.verticalCenter: nameText.verticalCenter
                     text: row.time
                     color: row.down ? Silica.Theme.secondaryHighlightColor : Silica.Theme.secondaryColor
+                    font.family: MTypography.monoFamily
                     font.pixelSize: Silica.Theme.fontSizeExtraSmall
                     font.features: ({
                             "tnum": 1
@@ -252,6 +273,7 @@ FocusScope {
                 width: parent.width
                 text: row.snippet
                 color: row.down ? Silica.Theme.highlightColor : (row.unread ? Silica.Theme.primaryColor : Silica.Theme.secondaryColor)
+                font.family: MTypography.fontFamily
                 font.pixelSize: Silica.Theme.fontSizeExtraSmall
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
@@ -309,6 +331,7 @@ FocusScope {
                 width: parent.width
                 text: row.account
                 color: row.down ? Silica.Theme.secondaryHighlightColor : Silica.Theme.secondaryColor
+                font.family: MTypography.fontFamily
                 font.pixelSize: Silica.Theme.fontSizeTiny
                 truncationMode: Silica.TruncationMode.Fade
                 visible: text.length > 0

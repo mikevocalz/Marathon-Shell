@@ -4193,14 +4193,16 @@ Item {
     }
 
     WheelNavigation {
+        // A hardware keyboard can edit an inline reply with the virtual keyboard closed.
+        readonly property bool hubWheelActive: pageView.currentIndex === 0 && !Qt.inputMethod.visible && !(shell.Window.activeFocusItem instanceof TextInput) && !(shell.Window.activeFocusItem instanceof TextEdit)
         readonly property bool homeActive: shell.state === "home" && SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !shell.showPinScreen && !UIStore.appWindowOpen
         readonly property bool overlayActive: shell.promptActive || UIStore.searchOpen || UIStore.quickSettingsOpen || UIStore.clipboardManagerOpen || virtualKeyboard.active || confirmDialog.shown || powerMenu.showing || shareSheet.shown || appChooser.shown || filePicker.shown || keelDialogs.count > 0 || peekFlow.peekProgress > 0
 
-        enabled: pageView.compactLauncher && homeActive && !overlayActive && pageView.homeReady && pageView.currentIndex >= 2 && pageView.trackpadNavigates && !pageView.isGestureActive
+        enabled: pageView.compactLauncher && homeActive && !overlayActive && pageView.homeReady && (pageView.currentIndex >= 2 || hubWheelActive) && pageView.trackpadNavigates && !pageView.isGestureActive
         onStepped: direction => pageView.wheelStep(direction)
         onActivated: pageView.trackpadActivate()
         onEnabledChanged: if (!enabled && pageView && pageView.compactLauncher)
-            pageView.selected = -1
+            pageView.clearWheelSelection()
     }
 
     // Settings > Trackpad: "gesture" (scroll and caret) or "mouse" (pointer).

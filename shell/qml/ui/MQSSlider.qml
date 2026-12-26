@@ -131,7 +131,7 @@ Item {
     FontMetrics {
         id: valueMetrics
 
-        font.family: Silica.Theme.fontFamily
+        font.family: MTypography.monoFamily
         font.pixelSize: root.valueSize
         font.features: ({
                 "tnum": 1

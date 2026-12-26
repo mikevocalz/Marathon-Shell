@@ -50,9 +50,22 @@ Item {
         return loader ? loader.item as MarathonAppGrid : null;
     }
 
+    function clearWheelSelection() {
+        selected = -1;
+        const hub = _hub();
+        if (hub)
+            hub.selected = -1;
+    }
+
     // The R1 wheel is a single axis. Cross rows and pages in reading
     // order, without sending the first reverse step into the switcher.
     function wheelStep(direction) {
+        if (pageView.currentIndex === 0) {
+            trackpadStep(0, direction);
+            return;
+        }
+        if (pageView.currentIndex === 1)
+            return;
         const perPage = pageView.itemsPerPage;
         const next = LauncherGrid.wheelIndex(pageView.currentPage, selected, perPage, sharedAppModel.count, direction);
         if (next < 0)
@@ -181,8 +194,10 @@ Item {
     function trackpadActivate() {
         if (pageView.currentIndex === 0) {
             const hub = _hub();
-            if (hub)
+            if (hub) {
+                selectionTimeout.restart();
                 hub.trackpadActivate();
+            }
             return;
         }
         if (pageView.currentIndex === 1) {
