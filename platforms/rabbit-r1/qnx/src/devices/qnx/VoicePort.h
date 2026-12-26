@@ -1,4 +1,10 @@
 #pragma once
+#if defined(__QNXNTO__) && !defined(R1_TEST_VOICE)
+#include "voice-config.h"
+#endif
+#if defined(__QNXNTO__) || defined(R1_TEST_VOICE)
+#include "VoiceAudio.h"
+#endif
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
@@ -7,7 +13,7 @@
 #include <unistd.h>
 
 // Dedicated, board-provisioned TS 27.007 voice channel. The board must
-// supply duplex audio and registration. Never scan raw modem interfaces.
+// supply registration and a duplex route or paired PCM devices. Never scan raw modem interfaces.
 class VoicePort {
   public:
     enum State {
@@ -26,12 +32,18 @@ class VoicePort {
     State state = Offline;
     VoicePort() = default;
 #ifdef R1_TEST_VOICE
-    explicit VoicePort(int testFd)
-        : fd(testFd) {}
+    explicit VoicePort(int testFd, int handset, int radio)
+        : fd(testFd)
+        , testHandset(handset)
+        , testRadio(radio) {}
+    bool streaming() const {
+        return audio.active();
+    }
 #endif
     VoicePort(const VoicePort &)            = delete;
     VoicePort &operator=(const VoicePort &) = delete;
     ~VoicePort() {
+        silence();
         if (fd >= 0)
             ::close(fd);
     }
@@ -40,6 +52,7 @@ class VoicePort {
         if (state != Ready || n.size() < start + 5 || n.size() > start + 15 ||
             n.find_first_not_of("0123456789", start) != std::string::npos)
             return false;
+        consent  = OutgoingCall;
         outgoing = "ATD" + n + ";";
         state    = Dialing;
         due      = 0;
@@ -47,11 +60,13 @@ class VoicePort {
     }
     void answer() {
         if (state == Incoming) {
-            queued = "ATA";
-            state  = Dialing;
+            consent = AnsweredCall;
+            queued  = "ATA";
+            state   = Dialing;
         }
     }
     void end() {
+        silence();
         if (!outgoing.empty()) {
             outgoing.clear();
             state = Ready;
@@ -63,16 +78,59 @@ class VoicePort {
         }
     }
     void poll(long long now) {
+        control(now);
+#ifdef R1_VOICE_PCM
+        audio.refresh();
+        if (state != Active) {
+            audio.stop();
+        } else if (consent == NoConsent || (started && !audio.active())) {
+            drop(now);
+        } else if (!started) {
+#ifdef R1_TEST_VOICE
+            started = audio.start(::dup(testHandset), ::dup(testRadio));
+#else
+            int radio = openVoiceDevice(R1_VOICE_RADIO);
+            started   = radio >= 0 && audio.start(openVoiceDevice(R1_VOICE_HANDSET), radio);
+#endif
+            if (!started)
+                drop(now);
+        }
+        if (state != Active)
+            started = false;
+#endif
+    }
+
+  private:
+    enum Permission {
+        NoConsent,
+        OutgoingCall,
+        AnsweredCall
+    } consent = NoConsent;
+#ifdef R1_VOICE_PCM
+    VoiceAudio audio;
+    bool       started = false;
+#endif
+    void silence() {
+        consent = NoConsent;
+#ifdef R1_VOICE_PCM
+        audio.stop();
+        started = false;
+#endif
+    }
+    void control(long long now) {
         if (fd < 0) {
             if (now < due)
                 return;
-#ifdef R1_TEST_VOICE
-            return;
-#else
-            fd = ::open("/dev/marathon-voice", O_RDWR | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
-            struct stat info{};
-            if (fd < 0 || ::fstat(fd, &info) || !S_ISCHR(info.st_mode))
+#if defined(__QNXNTO__) && !defined(R1_TEST_VOICE)
+#ifdef R1_VOICE_PCM
+            if (!voiceDeviceReady(R1_VOICE_RADIO) || !voiceDeviceReady(R1_VOICE_HANDSET))
                 return drop(now);
+#endif
+            fd = openVoiceDevice(R1_VOICE_AT);
+            if (fd < 0)
+                return drop(now);
+#else
+            return;
 #endif
         }
         char       buf[512];
@@ -112,13 +170,16 @@ class VoicePort {
             drop(now);
     }
 
-  private:
-    int         fd       = -1;
+    int fd = -1;
+#ifdef R1_TEST_VOICE
+    int testHandset, testRadio;
+#endif
     long long   deadline = 0, due = 0;
     bool        result   = false;
     State       observed = Ready;
     std::string pending, queued, outgoing, input;
     void        finish(State next, long long when) {
+        silence();
         outgoing.clear();
         pending.clear();
         queued.clear();
@@ -134,6 +195,8 @@ class VoicePort {
     }
     void receive(const std::string &s, long long now) {
         if (s == "RING") {
+            if (!outgoing.empty())
+                silence();
             outgoing.clear();
             if (queued.find("ATD") == 0)
                 queued = "AT+CLCC";
@@ -150,6 +213,8 @@ class VoicePort {
         if (pending.empty())
             return;
         if (s == "ERROR" || s.find("+CME ERROR:") == 0) {
+            if (state == Active || state == Held || state == Ending)
+                return drop(now);
             const bool cancel = queued == "AT+CHUP";
             finish(Failed, now + 2000);
             if (cancel)
@@ -164,7 +229,8 @@ class VoicePort {
         if (pending == "AT+CLCC" && s.find("+CLCC:") == 0) {
             const State values[] = {Active, Held, Dialing, Ringing, Incoming, Incoming};
             if (std::sscanf(s.c_str(), "+CLCC: %3d,%3d,%3d,%3d,%3d", &a, &b, &c, &m, &x) != 5 ||
-                m || c < 0 || c > 5)
+                m || x || a <= 0 || b < 0 || b > 1 || c < 0 || c > 5 || observed != Ready ||
+                (c == 0 && consent != (b == 0 ? OutgoingCall : AnsweredCall)))
                 observed = NoService;
             else if (observed == Ready)
                 observed = values[c];
@@ -178,6 +244,10 @@ class VoicePort {
             }
             queued = pending == "AT+CPIN?" ? "AT+CREG?" : "AT+CLCC";
         } else if (pending == "AT+CLCC") {
+            if (observed == NoService)
+                return drop(now);
+            if (observed == Incoming || (observed == Ready && outgoing.empty()))
+                silence();
             if (!outgoing.empty() && observed == Ready)
                 queued = outgoing;
             outgoing.clear();

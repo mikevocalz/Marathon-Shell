@@ -1,0 +1,7 @@
+#pragma once
+#define R1_VOICE_AT "@R1_VOICE_AT@"
+#cmakedefine R1_VOICE_PCM
+#ifdef R1_VOICE_PCM
+#define R1_VOICE_HANDSET "@R1_VOICE_HANDSET@"
+#define R1_VOICE_RADIO "@R1_VOICE_RADIO@"
+#endif
