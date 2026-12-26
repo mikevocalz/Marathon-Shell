@@ -53,7 +53,13 @@ TestCase {
     }
 
     function test_columns(data) {
-        compare(OverviewGrid.columns(data.width, data.scale), data.expected);
+        compare(OverviewGrid.columns(data.width, data.scale, true), data.expected);
+    }
+
+    function test_phoneKeepsTwoColumns() {
+        compare(OverviewGrid.columns(720, 0.8, false), 2);
+        compare(OverviewGrid.columns(1440, 1, false), 2);
+        compare(OverviewGrid.columns(1440, 1, true), 4);
     }
 
     function test_pages_and_partFilledLastPage() {

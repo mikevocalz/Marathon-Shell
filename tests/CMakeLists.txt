@@ -25,6 +25,8 @@ list(TRANSFORM _app_manifests REPLACE "/manifest.json$" "")
 add_test(NAME Lint_AppManifests COMMAND ${MARATHON_DEV_BIN} lint --system-app ${_app_manifests})
 add_test(NAME Lint_DevInit COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lint/check-dev-init.sh ${MARATHON_DEV_BIN})
 
+add_test(NAME Script_DeviceLookup COMMAND bash ${CMAKE_SOURCE_DIR}/tests/packaging/test-device-lookup.sh ${CMAKE_SOURCE_DIR}/scripts/marathon.d/common.sh)
+
 # The modem's suspend hook (marathon-base-config) against stub mmcli/systemctl
 add_test(NAME Script_ModemSleep COMMAND sh ${CMAKE_SOURCE_DIR}/tests/packaging/test-modem-sleep.sh ${CMAKE_SOURCE_DIR}/packaging/packages/marathon-base-config/marathon-modem-sleep)
 
