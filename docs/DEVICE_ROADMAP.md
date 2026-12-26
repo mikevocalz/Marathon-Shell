@@ -66,6 +66,7 @@ firmware or a supported vendor interface. None has a Marathon installation image
 | Meta Muse Charm | Confirm that a third-party host can pair through an authorized interface. |
 | Waveshare ESP32-S3-Touch-AMOLED-1.75C | Hold to talk, release to stop, then check the microphone indicator. |
 | M5Stack CoreS3 with the [Nova](https://github.com/SammyJ3000/nova) concept | Dismiss a kitchen timer once, even after a reconnect. |
+| [Espressif ESP-Mosaico](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp-mosaico/index.html) (ESP32-S31) | Show a host timer on the square display. Pause it by touch, reconnect and verify the state matches the host without replaying the tap. |
 | ESP32-S3 AI camera | Identify the board and sensor. Require permission and a visible capture indicator for each requested snapshot. |
 | Waveshare 3.4-inch round DSI display with Raspberry Pi | The Pi runs the client. Verify panel output, touch mapping and circular safe areas. |
 
