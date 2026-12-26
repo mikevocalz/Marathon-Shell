@@ -3091,11 +3091,13 @@ Window {
                     throw Error("gallery fixture");
                 // Use stored pixels for both entries. A newer screenshot must
                 // never replace the last camera capture in the thumbnail.
-                root.photos = [images[0], {
+                root.photos = [images[0],
+                    {
                         album: "Camera",
                         id: shotId,
                         path: "image://roll/" + shotId
-                    }];
+                    }
+                ];
                 root.open("Camera");
                 root.reviewShot();
                 if (root.page !== "Gallery" || root.preview !== shotId)
