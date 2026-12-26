@@ -2691,8 +2691,7 @@ Window {
         readonly property var apps: ["Clock", "Settings", "Calculator", "Gallery", "Camera"]
         readonly property var views: [clockViewLoader, settingsView, calculatorView, galleryView, cameraView]
         function atHome() {
-            return !root.page && !root.locked && !root.alertShown
-                && views.every(view => !view.item);
+            return !root.page && !root.locked && !root.alertShown && views.every(view => !view.item);
         }
         onTriggered: {
             // Compare the same point in a complete five-app round. Loader
