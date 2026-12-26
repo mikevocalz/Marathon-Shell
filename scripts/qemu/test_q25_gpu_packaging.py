@@ -35,6 +35,20 @@ class Packaging(unittest.TestCase):
                     content = (package / name).read_bytes()
                 self.assertEqual(hashlib.sha512(content).hexdigest(), sums[name], name)
 
+    def test_shared_kernel_config_checksums(self):
+        packages = ROOT / 'packaging/packages'
+        q25 = packages / 'linux-zinwa-q25/config-zinwa-q25.aarch64'
+        mp01 = packages / 'linux-minimal-mp01/config-minimal-mp01.fragment'
+        for kernel, inputs in [('linux-zinwa-q25', [q25]),
+                               ('linux-minimal-mp01', [q25, mp01]),
+                               ('linux-mt6789', [q25, mp01])]:
+            apk = (packages / kernel / 'APKBUILD').read_text()
+            sums = dict(line.split(None, 1)[::-1] for line in
+                        re.search(r'\nsha512sums="([^"]+)"', apk).group(1).strip().splitlines())
+            for path in inputs:
+                with self.subTest(kernel=kernel, config=path.name):
+                    self.assertEqual(hashlib.sha512(path.read_bytes()).hexdigest(), sums[path.name])
+
     def test_one_guarded_provider_with_cleanup_and_optional_dependency(self):
         unit = (GPU / 'q25-gpu-prepare.service').read_text()
         self.assertIn('Before=greetd.service', unit)
