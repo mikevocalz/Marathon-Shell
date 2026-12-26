@@ -2,6 +2,10 @@
 
 ## Overview
 
+This guide describes the Linux and Wayland shell. The [board and runtime roadmap](DEVICE_ROADMAP.md#board-support-and-application-runtime)
+explains how the proposed QNX backend would share device records while keeping
+drivers and image assembly in Marathon.
+
 Marathon Shell is a Wayland compositor and mobile application shell implemented in C++ and QML using the Qt6 framework. The architecture is organized into four major subsystems:
 
 1. **Compositor Layer** - Wayland protocol implementation and window management
