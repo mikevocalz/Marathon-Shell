@@ -65,7 +65,10 @@ Item {
             font.pixelSize: clockSize
             font.family: MTypography.displayFamily
             font.weight: Font.Black
-            font.variableAxes: ({ "wdth": root.compactLayout ? 85 : 100, "wght": 900 })
+            font.variableAxes: ({
+                    "wdth": root.compactLayout ? 85 : 100,
+                    "wght": 900
+                })
             // Display sizes set tighter; figures of one width, so the clock never shifts.
             font.letterSpacing: -0.02 * clockSize
             font.features: ({

@@ -321,7 +321,10 @@ Item {
                 styleColor: tone.halo
                 font.family: selection.shown ? MTypography.displayFamily : MTypography.fontFamily
                 font.weight: selection.shown ? Font.ExtraBold : Font.Medium
-                font.variableAxes: selection.shown ? ({ "wdth": appGrid.compactLauncher ? 80 : 95, "wght": 800 }) : ({})
+                font.variableAxes: selection.shown ? ({
+                        "wdth": appGrid.compactLauncher ? 80 : 95,
+                        "wght": 800
+                    }) : ({})
                 font.pixelSize: Silica.Theme.fontSizeTiny
                 // Names longer than the column wrap to a second line at word
                 // boundaries; one long word elides rather than splitting.

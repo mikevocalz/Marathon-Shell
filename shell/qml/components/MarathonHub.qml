@@ -418,7 +418,10 @@ Rectangle {
                 font.family: MTypography.displayFamily
                 font.pixelSize: MTypography.sizeHubHeading
                 font.weight: Font.ExtraBold
-                font.variableAxes: ({ "wdth": width < 400 ? 80 : 100, "wght": 800 })
+                font.variableAxes: ({
+                        "wdth": width < 400 ? 80 : 100,
+                        "wght": 800
+                    })
                 wrapMode: Text.WordWrap
             }
 

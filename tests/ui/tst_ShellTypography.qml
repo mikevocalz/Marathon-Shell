@@ -11,7 +11,10 @@ TestCase {
         font.family: MTypography.displayFamily
         font.pixelSize: MTypography.sizeCompactClock
         font.weight: Font.Black
-        font.variableAxes: ({ "wdth": 85, "wght": 900 })
+        font.variableAxes: ({
+                "wdth": 85,
+                "wght": 900
+            })
     }
 
     Text {
@@ -28,19 +31,19 @@ TestCase {
     }
 
     function test_bundledFaces() {
-        tryCompare(MTypography, "fontsReady", true)
-        compare(MTypography.archivo.name, "Archivo")
-        compare(MTypography.grotesk.name, "Space Grotesk")
-        compare(MTypography.monoRegular.name, "Space Mono")
-        compare(MTypography.monoBold.name, "Space Mono")
-        compare(MTypography.fontFamily, MTypography.grotesk.name)
-        compare(MTypography.monoFamily, MTypography.monoRegular.name)
-        compare(clock.fontInfo.family, "Archivo")
-        compare(label.fontInfo.family, "Space Grotesk")
-        compare(status.fontInfo.family, "Space Mono")
-        status.font.weight = Font.Bold
-        compare(status.fontInfo.family, "Space Mono")
-        compare(status.fontInfo.weight, Font.Bold)
-        verify(clock.implicitWidth < 240 * MTypography.unit)
+        tryCompare(MTypography, "fontsReady", true);
+        compare(MTypography.archivo.name, "Archivo");
+        compare(MTypography.grotesk.name, "Space Grotesk");
+        compare(MTypography.monoRegular.name, "Space Mono");
+        compare(MTypography.monoBold.name, "Space Mono");
+        compare(MTypography.fontFamily, MTypography.grotesk.name);
+        compare(MTypography.monoFamily, MTypography.monoRegular.name);
+        compare(clock.fontInfo.family, "Archivo");
+        compare(label.fontInfo.family, "Space Grotesk");
+        compare(status.fontInfo.family, "Space Mono");
+        status.font.weight = Font.Bold;
+        compare(status.fontInfo.family, "Space Mono");
+        compare(status.fontInfo.weight, Font.Bold);
+        verify(clock.implicitWidth < 240 * MTypography.unit);
     }
 }

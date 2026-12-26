@@ -28,8 +28,7 @@ QtObject {
     readonly property string displayFamily: "Archivo"
     readonly property string fontFamily: "Space Grotesk"
     readonly property string monoFamily: "Space Mono"
-    readonly property bool fontsReady: archivo.status === FontLoader.Ready && grotesk.status === FontLoader.Ready
-                                      && monoRegular.status === FontLoader.Ready && monoBold.status === FontLoader.Ready
+    readonly property bool fontsReady: archivo.status === FontLoader.Ready && grotesk.status === FontLoader.Ready && monoRegular.status === FontLoader.Ready && monoBold.status === FontLoader.Ready
     readonly property int sizeHubHeading: Math.round(30 * unit)
     readonly property int sizeCompactClock: Math.round(64 * unit)
 
