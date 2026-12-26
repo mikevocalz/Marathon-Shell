@@ -12,8 +12,26 @@ QtObject {
     readonly property string iconFontThin: _phosphorThin.name
     readonly property string iconFontBold: _phosphorBold.name
 
-    // Default family for callers that don't care about weight.
-    readonly property string fontFamily: Silica.Theme.fontFamily
+    // Load the bundled faces even on images without a fontconfig cache.
+    readonly property FontLoader archivo: FontLoader {
+        source: Qt.resolvedUrl("fonts/Archivo-Variable.ttf")
+    }
+    readonly property FontLoader grotesk: FontLoader {
+        source: Qt.resolvedUrl("fonts/SpaceGrotesk-Variable.ttf")
+    }
+    readonly property FontLoader monoRegular: FontLoader {
+        source: Qt.resolvedUrl("fonts/SpaceMono-Regular.ttf")
+    }
+    readonly property FontLoader monoBold: FontLoader {
+        source: Qt.resolvedUrl("fonts/SpaceMono-Bold.ttf")
+    }
+    readonly property string displayFamily: "Archivo"
+    readonly property string fontFamily: "Space Grotesk"
+    readonly property string monoFamily: "Space Mono"
+    readonly property bool fontsReady: archivo.status === FontLoader.Ready && grotesk.status === FontLoader.Ready
+                                      && monoRegular.status === FontLoader.Ready && monoBold.status === FontLoader.Ready
+    readonly property int sizeHubHeading: Math.round(30 * unit)
+    readonly property int sizeCompactClock: Math.round(64 * unit)
 
     // ── Type scale — design-system roles ──────────────────────
     // Body is Silica's body size; the other roles keep their ratio to it,
@@ -28,21 +46,7 @@ QtObject {
     readonly property int sizeEyebrow: Math.round(11 * unit)
 
     // ── Weights ──────────────────────────────────────────────
-    // The face is Theme.fontFamily (Source Sans 3); the notes below on
-    // variable Sora are from its earlier design.
-    // Defaults per role:
-    //   Display/TitleL/Title1   200
-    //   Title2                  300
-    //   Title3                  500
-    //   Headline                600
-    //   Body/Callout/Footnote   400
-    //   Subhead/Caption/Mono    500
-    //   Eyebrow                 700 + uppercase
-    // CSS-standard axis numbers (variable Sora ships 100–800).
-    // Sora[wght] only renders interpolated weights when the family is
-    // loaded as a variable font; if the system falls back to a static
-    // face the weight axis snaps to the nearest available cut.
-    readonly property int weightThin: 100         // Lock clock variant
+    readonly property int weightThin: 100
     readonly property int weightNormal: 400       // Body, Callout, Footnote
     readonly property int weightMedium: 500       // Title 3, Subhead, Caption, Mono
     readonly property int weightDemiBold: 600     // Headline

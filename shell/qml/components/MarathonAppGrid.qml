@@ -199,6 +199,7 @@ Item {
 
         // The trackpad's selection: the cell lit behind its icon and name.
         Rectangle {
+            id: selection
             objectName: "selection"
             readonly property bool shown: appGrid.selectedIndex === iconCell.index && iconCell.appData !== null && !appGrid.editing
 
@@ -318,7 +319,9 @@ Item {
                 color: tone.glyph
                 style: Text.Outline
                 styleColor: tone.halo
-                font.family: Silica.Theme.fontFamily
+                font.family: selection.shown ? MTypography.displayFamily : MTypography.fontFamily
+                font.weight: selection.shown ? Font.ExtraBold : Font.Medium
+                font.variableAxes: selection.shown ? ({ "wdth": appGrid.compactLauncher ? 80 : 95, "wght": 800 }) : ({})
                 font.pixelSize: Silica.Theme.fontSizeTiny
                 // Names longer than the column wrap to a second line at word
                 // boundaries; one long word elides rather than splitting.
@@ -531,9 +534,9 @@ Item {
 
                         text: badgeOverlay.modelData.count > 9 ? "9+" : badgeOverlay.modelData.count.toString()
                         color: MColors.textOnAccent
-                        font.family: MTypography.fontFamily
+                        font.family: MTypography.monoFamily
                         font.pixelSize: MTypography.sizeEyebrow
-                        font.weight: MTypography.weightDemiBold
+                        font.weight: Font.Bold
                         font.features: ({
                                 "tnum": 1
                             })

@@ -240,7 +240,7 @@ Item {
             visible: SystemStatusStore.batteryLevel >= 0
             text: visible ? SystemStatusStore.batteryLevel + "%" : ""
             color: leftTone.glyph
-            font.family: Silica.Theme.fontFamily
+            font.family: MTypography.monoFamily
             font.pixelSize: Silica.Theme.fontSizeExtraSmall
             font.features: ({
                     "tnum": 1
@@ -352,7 +352,7 @@ Item {
             opacity: SessionStore.isOnLockScreen ? 0 : 1
             text: SystemStatusStore.timeString
             color: centerTone.glyph
-            font.family: Silica.Theme.fontFamily
+            font.family: MTypography.monoFamily
             font.pixelSize: Silica.Theme.fontSizeSmall
             font.features: ({
                     "tnum": 1
@@ -437,7 +437,7 @@ Item {
     TextMetrics {
         id: dataTypeMetrics
 
-        font.family: Silica.Theme.fontFamily
+        font.family: MTypography.fontFamily
         font.pixelSize: Silica.Theme.fontSizeTiny
         text: SystemStatusStore.dataType
     }

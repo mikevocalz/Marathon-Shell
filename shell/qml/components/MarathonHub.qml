@@ -260,6 +260,7 @@ Rectangle {
 
         Silica.Label {
             id: railLabel
+            font.family: MTypography.fontFamily
 
             x: Silica.Theme.horizontalPageMargin
             anchors.verticalCenter: parent.verticalCenter
@@ -269,6 +270,7 @@ Rectangle {
         }
         Silica.Label {
             id: railCount
+            font.family: MTypography.monoFamily
 
             anchors.right: parent.right
             anchors.rightMargin: Silica.Theme.horizontalPageMargin
@@ -413,7 +415,11 @@ Rectangle {
                 //: Qt date format pattern: keep the letters d, M, y; reorder or add separators only. Weekday, day and month for the date heading, e.g. Monday, 26 October
                 text: Qt.formatDate(SystemStatusStore.dateString ? new Date() : new Date(), qsTr("dddd, d MMMM"))
                 color: Silica.Theme.secondaryHighlightColor
-                font.pixelSize: Silica.Theme.fontSizeSmall
+                font.family: MTypography.displayFamily
+                font.pixelSize: MTypography.sizeHubHeading
+                font.weight: Font.ExtraBold
+                font.variableAxes: ({ "wdth": width < 400 ? 80 : 100, "wght": 800 })
+                wrapMode: Text.WordWrap
             }
 
             HubWeather {
@@ -444,6 +450,7 @@ Rectangle {
                     }
                     Silica.Label {
                         id: entryTime
+                        font.family: MTypography.fontFamily
 
                         x: Silica.Theme.paddingMedium
                         width: Silica.Theme.itemSizeLarge
@@ -454,6 +461,7 @@ Rectangle {
                     }
                     Silica.Label {
                         id: entryTitle
+                        font.family: MTypography.fontFamily
 
                         anchors.left: entryTime.right
                         anchors.right: parent.right

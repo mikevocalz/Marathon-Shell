@@ -278,7 +278,18 @@ set(JSON_FILES
     qml/keyboard/Layouts/languages/ja_JP.json
 )
 
+# Bundle the shell faces and their licenses for offline use.
+set(SHELL_TYPE_RESOURCES
+    qml/theme/fonts/Archivo-Variable.ttf
+    qml/theme/fonts/SpaceGrotesk-Variable.ttf
+    qml/theme/fonts/SpaceMono-Regular.ttf
+    qml/theme/fonts/SpaceMono-Bold.ttf
+    qml/theme/fonts/archivo-OFL.txt
+    qml/theme/fonts/spacegrotesk-OFL.txt
+    qml/theme/fonts/spacemono-OFL.txt
+)
 set(UI_RESOURCES
+    ${SHELL_TYPE_RESOURCES}
     qml/theme/fonts/Sora.ttf
     qml/theme/fonts/Sora-Thin.ttf
     qml/theme/fonts/Sora-ExtraLight.ttf
@@ -629,6 +640,7 @@ endif()
 
 # Sora and JetBrains Mono for fontconfig users (greetd, terminals, apps
 # outside the shell's qrc). The static cuts register as distinct styles.
+install(FILES ${SHELL_TYPE_RESOURCES} DESTINATION share/fonts/marathon)
 install(FILES
     qml/theme/fonts/Sora.ttf
     qml/theme/fonts/Sora-Thin.ttf

@@ -55,7 +55,7 @@ Item {
         Silica.Label {
             id: clock
 
-            readonly property int clockSize: Math.round(Silica.Theme.fontSizeHuge * (root.tallLayout ? (root.mediaActive ? 2.6 : 3.2) : (root.mediaActive ? 1.6 : 1.9)))
+            readonly property int clockSize: root.compactLayout && !root.mediaActive ? MTypography.sizeCompactClock : Math.round(Silica.Theme.fontSizeHuge * (root.tallLayout ? (root.mediaActive ? 2.6 : 3.2) : (root.mediaActive ? 1.6 : 1.9)))
 
             objectName: "lockClock"
             text: SystemStatusStore.timeString
@@ -63,7 +63,9 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             fontSizeMode: Text.HorizontalFit
             font.pixelSize: clockSize
-            font.weight: Font.ExtraLight
+            font.family: MTypography.displayFamily
+            font.weight: Font.Black
+            font.variableAxes: ({ "wdth": root.compactLayout ? 85 : 100, "wght": 900 })
             // Display sizes set tighter; figures of one width, so the clock never shifts.
             font.letterSpacing: -0.02 * clockSize
             font.features: ({
@@ -87,6 +89,7 @@ Item {
                 //: Weekday and date on one line on the lock screen, e.g. Monday, 26 October
                 text: root.mediaActive ? qsTr("%1, %2").arg(Qt.formatDate(root.today, "dddd")).arg(date) : Qt.formatDate(root.today, "dddd")
                 anchors.verticalCenter: parent.verticalCenter
+                font.family: MTypography.fontFamily
                 font.pixelSize: root.dateSize
                 color: dateTone.glyph
                 style: Text.Outline
@@ -113,6 +116,7 @@ Item {
                 Silica.Label {
                     anchors.verticalCenter: parent.verticalCenter
                     text: weather.current ? Weather.temperature(weather.current.temperature, SettingsManagerCpp.fahrenheit) : ""
+                    font.family: MTypography.fontFamily
                     font.pixelSize: root.dateSize
                     color: dateTone.glyph
                     style: Text.Outline
@@ -125,6 +129,7 @@ Item {
             visible: !root.mediaActive
             text: Qt.formatDate(root.today, qsTr("d MMMM"))
             anchors.horizontalCenter: parent.horizontalCenter
+            font.family: MTypography.fontFamily
             font.pixelSize: root.dateSize
             color: dateTone.glyph
             style: Text.Outline
