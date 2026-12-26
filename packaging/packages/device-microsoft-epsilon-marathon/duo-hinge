@@ -1,0 +1,115 @@
+#!/usr/bin/python3 -I
+"""The Surface Duo's hinge, from its sensor processor.
+
+  duo-hinge [ANGLE_FILE]        run as the service
+  duo-hinge --wait SECONDS TYPE return once the processor has that sensor
+
+The angle is in degrees: 0 closed, 180 flat, 360 folded back. The service
+keeps the last one in ANGLE_FILE, for the session's hinge.py, and has no file
+while the sensor is silent. It also makes the lid switch the Duo lacks:
+closed, the two screens face each other, and the shell turns them off and
+locks as for a flip cover.
+"""
+import fcntl
+import os
+import socket
+import struct
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("DUO_PYTHON", "/usr/lib/marathon/duo"))
+import duo_ssc
+
+ANGLE = Path("/run/marathon-hinge/angle")
+# hinge.py leaves two panes below 20 degrees; open again only well above.
+CLOSED, OPEN = 20.0, 30.0
+
+UI_SET_EVBIT, UI_SET_SWBIT = 0x40045564, 0x4004556D
+UI_DEV_SETUP, UI_DEV_CREATE = 0x405C5503, 0x5501
+EV_SYN, EV_SW, SW_LID, BUS_VIRTUAL = 0, 5, 0, 6
+
+
+class Lid:
+    """A virtual input device with SW_LID."""
+
+    def __init__(self):
+        self.closed = False
+        self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+        fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_SW)
+        fcntl.ioctl(self.fd, UI_SET_SWBIT, SW_LID)
+        fcntl.ioctl(self.fd, UI_DEV_SETUP, struct.pack("<4H80sI", BUS_VIRTUAL, 0x045E, 1, 1, b"Surface Duo hinge", 0))
+        fcntl.ioctl(self.fd, UI_DEV_CREATE)
+
+    def set(self, closed):
+        if closed == self.closed:
+            return
+        self.closed = closed
+        event = struct.Struct("@llHHi")
+        os.write(self.fd, event.pack(0, 0, EV_SW, SW_LID, closed) + event.pack(0, 0, EV_SYN, 0, 0))
+        print("closed" if closed else "open", flush=True)
+
+
+def closed(angle, was):
+    """Whether the phone is shut at ANGLE, having been so or not."""
+    return angle < (OPEN if was else CLOSED)
+
+
+def keep(path, angle):
+    """ANGLE in PATH, replaced whole: the reader polls it."""
+    new = path.with_name(path.name + ".new")
+    new.write_text(f"{angle:.1f}\n")
+    os.replace(new, path)
+
+
+def follow(path, lid, samples):
+    for sample in samples:
+        # A value outside the hinge's travel is a fault, not a posture.
+        if not sample or not 0 <= sample[0] <= 361:
+            continue
+        keep(path, sample[0])
+        lid.set(closed(sample[0], lid.closed))
+
+
+def ready():
+    address = os.environ.get("NOTIFY_SOCKET", "")
+    if address:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.sendto(b"READY=1", address.replace("@", "\0", 1) if address[0] == "@" else address)
+
+
+def serve(path):
+    lid = Lid()
+    ready()
+    said = None
+    while True:
+        try:
+            follow(path, lid, duo_ssc.SSC().on_change("hinge_angle"))
+        except (duo_ssc.Gone, OSError) as error:
+            if str(error) != said:
+                print(f"hinge: {error}", file=sys.stderr, flush=True)
+                said = str(error)
+        # Without a hinge the phone is one screen, and open.
+        path.unlink(missing_ok=True)
+        lid.set(False)
+        time.sleep(3)
+
+
+def wait(seconds, data_type):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            if duo_ssc.SSC().find(data_type):
+                return 0
+        except (duo_ssc.Gone, OSError):
+            pass
+        time.sleep(1)
+    print(f"no {data_type} sensor in {seconds:.0f} s", file=sys.stderr)
+    # Whoever waits starts anyway: a phone without its sensors still runs.
+    return 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--wait"]:
+        sys.exit(wait(float(sys.argv[2]), sys.argv[3]))
+    serve(Path(sys.argv[1]) if len(sys.argv) > 1 else ANGLE)

@@ -399,6 +399,8 @@ const DIM_KNEE: f64 = 0.2;
 /// the frame down to `dim` of its light.
 struct Panel {
     dir: PathBuf,
+    /// Other screens' backlights, which do as this one.
+    followers: Vec<PathBuf>,
     max: i32,
     floor: f64,
     dim: f64,
@@ -499,27 +501,24 @@ impl Display {
         }
         // A shell that went away while the screen was off left them out.
         self.as_mut().keyboard_used();
-        if let Some((dir, max, level)) = find_backlight(Path::new(&backlight_dir.to_string())) {
+        if let Some(Backlight {
+            dir,
+            max,
+            level,
+            followers,
+        }) = find_backlight(
+            Path::new(&backlight_dir.to_string()),
+            crate::device::VALUES.backlight().as_deref(),
+        ) {
             let (tx, rx) = async_channel::bounded(64);
-            io::spawn(backlight(dir.clone(), rx));
-            let warm = crate::device::VALUES.frontlight_warm().and_then(|dir| {
-                let warm_max = read(dir.join("max_brightness")).filter(|m: &i32| *m > 0)?;
-                let lit = read(dir.join("brightness")).unwrap_or(0);
-                let (tx, rx) = async_channel::bounded(16);
-                io::spawn(warm_light(dir, rx));
-                Some((
-                    WarmLight {
-                        max: warm_max,
-                        actor: tx,
-                    },
-                    lit,
-                ))
-            });
+            io::spawn(backlight(dir.clone(), followers.clone(), rx));
+            let warm = find_warm_light();
             let warm_lit = warm
                 .as_ref()
                 .map_or(0.0, |(w, lit)| f64::from(*lit) / f64::from(w.max));
             let panel = Panel {
                 dir,
+                followers,
                 max,
                 floor,
                 dim: dim.clamp(0.05, 1.0),
@@ -1039,6 +1038,7 @@ impl Display {
             if let Err(e) = fs::write(panel.dir.join("bl_power"), "4\n") {
                 log::warn("display", format_args!("bl_power: {e}"));
             }
+            follow(&panel.followers, "bl_power", "4");
             panel.send(Command::Sleep);
         }
         set!(self, screen_on, screen_on_changed, on);
@@ -1219,21 +1219,66 @@ fn light_keyboards(leds: &Path, on: bool) {
 }
 
 /// The panel's backlight, its `max_brightness` and its level now.
-fn find_backlight(root: &Path) -> Option<(PathBuf, i32, Option<i32>)> {
+struct Backlight {
+    dir: PathBuf,
+    max: i32,
+    level: Option<i32>,
+    followers: Vec<PathBuf>,
+}
+
+/// The screen's backlight under `root`: `primary` when it is there, and then
+/// the others follow it, as each lights a screen of its own.
+fn find_backlight(root: &Path, primary: Option<&str>) -> Option<Backlight> {
     let mut names: Vec<_> = fs::read_dir(root)
         .ok()?
         .flatten()
         .map(|e| e.file_name())
         .collect();
     names.sort();
-    let name = ["apple-panel-bl", "intel_backlight"]
-        .iter()
-        .find_map(|p| names.iter().find(|n| *n == *p))
+    let wanted = primary.and_then(|p| names.iter().find(|n| *n == p));
+    let name = wanted
+        .or_else(|| {
+            ["apple-panel-bl", "intel_backlight"]
+                .iter()
+                .find_map(|p| names.iter().find(|n| *n == *p))
+        })
         .or_else(|| names.first())?;
     let dir = root.join(name);
     let max = read(dir.join("max_brightness")).filter(|m| *m > 0)?;
     let level = read(dir.join("brightness"));
-    Some((dir, max, level))
+    let followers = if wanted.is_some() {
+        names
+            .iter()
+            .filter(|n| *n != name)
+            .map(|n| root.join(n))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Some(Backlight {
+        dir,
+        max,
+        level,
+        followers,
+    })
+}
+
+/// The front light's warm LEDs, when the profile names them, and their level.
+fn find_warm_light() -> Option<(WarmLight, i32)> {
+    let dir = crate::device::VALUES.frontlight_warm()?;
+    let max = read(dir.join("max_brightness")).filter(|m: &i32| *m > 0)?;
+    let lit = read(dir.join("brightness")).unwrap_or(0);
+    let (actor, rx) = async_channel::bounded(16);
+    io::spawn(warm_light(dir, rx));
+    Some((WarmLight { max, actor }, lit))
+}
+
+/// Writes `value` to `file` of each of `dirs`. A screen that is off refuses it
+/// and takes the level when it comes on, so an error says nothing.
+fn follow(dirs: &[PathBuf], file: &str, value: &str) {
+    for dir in dirs {
+        fs::write(dir.join(file), format!("{value}\n")).ok();
+    }
 }
 
 #[derive(Clone)]
@@ -1434,8 +1479,12 @@ enum Command {
     Blank(bool, i32),
 }
 
-async fn backlight(dir: PathBuf, commands: Receiver<Command>) {
-    let mut led = Led { dir, written: None };
+async fn backlight(dir: PathBuf, followers: Vec<PathBuf>, commands: Receiver<Command>) {
+    let mut led = Led {
+        dir,
+        followers,
+        written: None,
+    };
     let mut ramp: VecDeque<i32> = VecDeque::new();
     let mut relight = Relight::default();
     loop {
@@ -1558,6 +1607,7 @@ fn collapse(first: Command, commands: &Receiver<Command>) -> Vec<Command> {
 
 struct Led {
     dir: PathBuf,
+    followers: Vec<PathBuf>,
     written: Option<i32>,
 }
 
@@ -1575,6 +1625,7 @@ impl Led {
         if let Err(e) = fs::write(self.dir.join(file), format!("{value}\n")) {
             log::warn("display", format_args!("{file}: {e}"));
         }
+        follow(&self.followers, file, value);
     }
 
     async fn level(&mut self, level: i32) {
@@ -1586,6 +1637,7 @@ impl Led {
             Err(e) if e.kind() == ErrorKind::PermissionDenied => self.set_by_logind(level).await,
             other => other.map_err(zbus::Error::from),
         };
+        follow(&self.followers, "brightness", &level.to_string());
         match written {
             Ok(()) => self.written = Some(level),
             Err(e) => log::warn("display", format_args!("brightness: {e}")),
@@ -2101,11 +2153,13 @@ async fn measure(path: PathBuf) -> Option<i32> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{
-        boot_duty, collapse, front_light, kelvin, needs_power_down, start_brightness, warmth,
-        Command, Curve, Panel, Relight,
+        boot_duty, collapse, find_backlight, front_light, kelvin, needs_power_down, read,
+        start_brightness, warmth, Command, Curve, Led, Panel, Relight,
     };
+    use std::fs;
 
     #[test]
     fn a_blank_after_a_wake_is_not_lit_again() {
@@ -2119,6 +2173,35 @@ mod tests {
         relight.wake(40);
         assert_eq!(relight.tick(true), None);
         assert!(!relight.armed());
+    }
+
+    #[test]
+    fn other_screens_backlights_follow_the_named_one() {
+        let root = std::env::temp_dir().join(format!("marathon-backlight-{}", std::process::id()));
+        for (name, level) in [("left", "7"), ("right", "300")] {
+            fs::create_dir_all(root.join(name)).unwrap();
+            fs::write(root.join(name).join("max_brightness"), "1023").unwrap();
+            fs::write(root.join(name).join("brightness"), level).unwrap();
+        }
+        let one = find_backlight(&root, None).unwrap();
+        assert_eq!((one.dir, one.followers.len()), (root.join("left"), 0));
+        let gone = find_backlight(&root, Some("middle")).unwrap();
+        assert_eq!((gone.dir, gone.followers.len()), (root.join("left"), 0));
+        let two = find_backlight(&root, Some("right")).unwrap();
+        assert_eq!((&two.dir, two.level), (&root.join("right"), Some(300)));
+        assert_eq!(two.followers, [root.join("left")]);
+        let mut led = Led {
+            dir: two.dir,
+            followers: two.followers,
+            written: None,
+        };
+        futures_lite::future::block_on(led.level(500));
+        led.write("bl_power", "4");
+        let at = |path: &str| read::<i32>(root.join(path));
+        assert_eq!(at("right/brightness"), Some(500));
+        assert_eq!(at("left/brightness"), Some(500));
+        assert_eq!(at("left/bl_power"), Some(4));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -2219,6 +2302,7 @@ mod tests {
         let (tx, _rx) = async_channel::bounded(1);
         let panel = Panel {
             dir: std::path::PathBuf::new(),
+            followers: Vec::new(),
             max: 255,
             floor: 0.0,
             dim: 1.0,

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Start the Surface Duo's processors, which gave up at boot, before their
+# firmware was there (duo-firmware).
+#
+#   duo-remoteproc NAME...      adsp, cdsp, slpi, modem
+#
+# Crash recovery is off: a Wi-Fi firmware in a crash loop, and stopping the
+# modem in that state, have locked the phone up (SurfaceDuoLinux). One that
+# crashes stays down until a restart.
+set -u
+failed=0
+for want in "$@"; do
+	found=
+	for r in /sys/class/remoteproc/remoteproc*; do
+		[ "$(cat "$r/name" 2> /dev/null)" = "$want" ] || continue
+		found=1
+		echo disabled > "$r/recovery"
+		[ "$(cat "$r/state")" != offline ] || echo start > "$r/state"
+		state=$(cat "$r/state")
+		echo "$want: $state"
+		case $state in running | attached) ;; *) failed=1 ;; esac
+		# The next one's requests otherwise meet this one's start.
+		sleep 1
+	done
+	[ -n "$found" ] || { echo "$want: not on this kernel" >&2; failed=1; }
+done
+exit $failed

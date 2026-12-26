@@ -1,0 +1,40 @@
+# hexagonrpcd, the file server the sensor DSP reads its configuration
+# through, with SurfaceDuoLinux's fix for the Duo's DSP: it asks for an
+# interface hexagonrpcd does not have, which made the daemon exit
+# (https://github.com/linux-msm/hexagonrpc/issues/23). Alpine's package has
+# neither the fix nor 0.5.0; drop this one when it has both. The service is
+# device-microsoft-epsilon-marathon's.
+pkgname=hexagonrpcd-surface-duo
+pkgver=0.5.0
+pkgrel=0
+pkgdesc="Qualcomm HexagonFS daemon, for the Surface Duo's sensor DSP"
+url="https://github.com/linux-msm/hexagonrpc"
+arch="aarch64"
+license="GPL-3.0-or-later"
+provides="hexagonrpcd=$pkgver-r$pkgrel"
+conflicts="hexagonrpcd"
+makedepends="linux-headers meson"
+source="hexagonrpc-$pkgver.tar.gz::https://github.com/linux-msm/hexagonrpc/archive/refs/tags/v$pkgver.tar.gz
+	0001-keep-serving.patch
+"
+builddir="$srcdir/hexagonrpc-$pkgver"
+
+build() {
+	abuild-meson -Db_lto=true . output
+	meson compile -C output
+}
+
+check() {
+	meson test -C output
+}
+
+package() {
+	DESTDIR="$pkgdir" meson install --no-rebuild -C output
+	# The device package has the service, with this phone's own files.
+	rm -r "$pkgdir"/usr/lib/systemd "$pkgdir"/usr/share/man
+}
+
+sha512sums="
+919146c9018e4b0cc271237c7200af0b7abcd4500227e0140e1e44fd2b412d29c1519ffe29ed06a5119b3a0218a3ef016af21a5be3c5898b0f0d35b44ac78b1b  hexagonrpc-0.5.0.tar.gz
+7cbfa7aa68beb92bd7ec2cbe00664716fe23520042791f45c4eb5f88f3ed077ca7c4652ccd69b361bb84fa1ccaf435ae0b646629359574bc9e91857e5d21427a  0001-keep-serving.patch
+"

@@ -6,8 +6,9 @@
 #include "marathon-shell-native/src/apps.cxxqt.h"
 #include "src/wayland/committimingv1.h"
 #include "src/wayland/fifov1.h"
-#include "src/wayland/framewatchdog.h"
+#include "src/wayland/flipwatchdog.h"
 #include "src/wayland/linuxdmabufv1.h"
+#include "src/wayland/companionscreen.h"
 #include "src/wayland/wldrm.h"
 #include "src/wayland/nativeclientscale.h"
 #include "src/wayland/popupplacement.h"
@@ -568,41 +569,8 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
         qInfo() << "[WaylandCompositor] Front-buffer discard ENABLED (eager client "
                    "buffer release)";
 
-    // eglfs_kms waits in the swap for the last page flip with no timeout.
-    // While it is stuck, re-commit the CRTC each second: the kernel takes it
-    // only if the flip completed and lost its event, and the new event, keyed
-    // to eglfs_kms's screen, ends the wait. At 5 s stop the shell, releasing
-    // DRM master, and greetd starts a fresh one.
-    if (QGuiApplication::platformName() == QLatin1String("eglfs") && initAtomicDisplay()) {
-        const int      fd       = m_driFd;
-        const uint32_t crtc     = m_crtcId;
-        const uint32_t active   = m_crtcActivePropId;
-        void *const    screen   = m_window->screen()->handle();
-        auto          *watchdog = new FrameWatchdog(
-            1000, 5000,
-            [=] {
-                drmModeAtomicReq *req = drmModeAtomicAlloc();
-                drmModeAtomicAddProperty(req, crtc, active, 1);
-                const int ret =
-                    drmModeAtomicCommit(fd, req,
-                                        DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_ATOMIC_ALLOW_MODESET |
-                                            DRM_MODE_PAGE_FLIP_EVENT,
-                                        screen);
-                drmModeAtomicFree(req);
-                qCritical() << "[WaylandCompositor] frame stuck on a page flip; CRTC re-commit:"
-                            << (ret ? strerror(-ret) : "queued");
-            },
-            [] {
-                qCritical() << "[WaylandCompositor] page flip stuck 5 s; stopping the shell";
-                ::kill(::getpid(), SIGTERM);
-            },
-            this);
-        connect(m_window, &QQuickWindow::afterRendering, watchdog, &FrameWatchdog::arm,
-                Qt::DirectConnection);
-        connect(m_window, &QQuickWindow::afterFrameEnd, watchdog, &FrameWatchdog::disarm,
-                Qt::DirectConnection);
-        watchdog->start();
-    }
+    if (QGuiApplication::platformName() == QLatin1String("eglfs") && initAtomicDisplay())
+        watchFlips(m_window, m_driFd, m_crtcId, m_crtcActivePropId, this);
 
     if (envBool("MARATHON_FRAME_TIMING", false)) {
         marathon::diag::installFrameTimingTracker(m_window, QStringLiteral("compositor"));
@@ -744,9 +712,7 @@ void WaylandCompositor::launchProcess(const QString &command, const QVariantMap 
             QStringList newParts;
             // Flatpak takes WAYLAND_DISPLAY from the environment below and
             // connects the app through a security-context socket of its own.
-            newParts << "flatpak"
-                     << "run"
-                     << "--socket=wayland";
+            newParts << "flatpak" << "run" << "--socket=wayland";
             // A per-user app run without --user also opens the system
             // installation, which costs a system-helper call and gpg runs
             // on every launch (about 90 ms on the HackberryPi).
@@ -1252,6 +1218,9 @@ void WaylandCompositor::sendPacedFrameCallbacks() {
             m_output->surfaceEnter(surface);
             m_enteredSurfaces.insert(surface);
         }
+        // The second panel's frames pace what is on it (CompanionScreen).
+        if (m_companion && m_companion->shows(surface))
+            continue;
         if (m_hiddenThrottle && !surfaceShown(surface))
             continue;
         surface->sendFrameCallbacks();
@@ -1292,6 +1261,8 @@ void WaylandCompositor::handleSurfaceCreated(QWaylandSurface *surface) {
         // momentum ticks) without holding the loop awake once motion stops.
         connect(surface, &QWaylandSurface::redraw, this, [this, surface]() {
             if (m_hiddenThrottle && !surfaceShown(surface))
+                return;
+            if (m_companion && m_companion->shows(surface))
                 return;
             m_activeFrameCredits.storeRelaxed(4);
             if (m_window)
@@ -2187,9 +2158,9 @@ void WaylandCompositor::calculateAndSetPhysicalSize() {
 
     m_output->setPhysicalSize(physicalSizeMm);
 
-    qInfo() << "[WaylandCompositor] Output metrics:"
-            << "window=" << windowSize << "scale=" << m_output->scaleFactor()
-            << "physical(mm)=" << physicalSizeMm << "screenDpr=" << dpr;
+    qInfo() << "[WaylandCompositor] Output metrics:" << "window=" << windowSize
+            << "scale=" << m_output->scaleFactor() << "physical(mm)=" << physicalSizeMm
+            << "screenDpr=" << dpr;
 }
 
 void WaylandCompositor::setCompositorRealtimePriority() {
@@ -2275,6 +2246,8 @@ void WaylandCompositor::handleProcessError(QProcess::ProcessError error) {
 void WaylandCompositor::setCompositorActive(bool active, bool keepPicture) {
     if (!m_window)
         return;
+    if (m_companion)
+        m_companion->setDisplayOff(!active);
     const quint64 seq = ++m_activeSeq;
     if (!active && m_keepingPicture) {
         m_keepingPicture = false;
@@ -2355,6 +2328,35 @@ void WaylandCompositor::setCompositorActive(bool active, bool keepPicture) {
         qDebug() << "[WaylandCompositor] Resuming compositor window";
         m_window->setVisible(true);
     }
+}
+
+void WaylandCompositor::addCompanionWindow(QQuickWindow *window) {
+    if (!window || m_companion)
+        return;
+    m_companion = new CompanionScreen(this, window, this);
+    m_companion->setRotation((m_baseRotation + m_userRotation) % 360);
+    window->installEventFilter(this);
+}
+
+QQuickWindow *WaylandCompositor::companionWindow() const {
+    return m_companion ? m_companion->window() : nullptr;
+}
+
+void WaylandCompositor::setCompanionActive(bool active) {
+    if (!m_companion)
+        return;
+    m_companion->setActive(active);
+    activateFocusedScreen();
+}
+
+// A hardware keyboard types into the window Qt has active: the second
+// panel's while the app last touched is there, else the shell's.
+void WaylandCompositor::activateFocusedScreen() {
+    QWaylandSurface *focus     = defaultSeat() ? defaultSeat()->keyboardFocus() : nullptr;
+    const bool       companion = focus && m_companion->shows(focus);
+    QQuickWindow    *window    = companion ? m_companion->window() : m_window;
+    if (window && window->isVisible() && !window->isActive())
+        window->requestActivate();
 }
 
 void WaylandCompositor::suspendCompositor() {
@@ -2877,6 +2879,8 @@ int WaylandCompositor::panelRotation(QScreen *screen) {
 void WaylandCompositor::applySceneRotation() {
     const int rotation = (m_baseRotation + m_userRotation) % 360;
     turnScene(m_window, rotation);
+    if (m_companion)
+        m_companion->setRotation(rotation);
 
     // wl_output turns counter-clockwise, Qt Quick clockwise.
     QWaylandOutput::Transform transform = m_userTransform;
@@ -3298,7 +3302,7 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
             return true;
         }
     }
-    if (watched == m_window) {
+    if (watched == m_window || (m_companion && watched == m_companion->window())) {
         const auto type = event->type();
 
         m_popups.erase(std::remove_if(m_popups.begin(), m_popups.end(),
@@ -3331,7 +3335,7 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
                 QWaylandSurface  *popupSurface = it->surface.data();
                 QWaylandView     *view = popupSurface ? popupSurface->primaryView() : nullptr;
                 auto *item = view ? qobject_cast<QQuickItem *>(view->renderObject()) : nullptr;
-                if (!item || !popupSurface->hasContent())
+                if (!item || item->window() != watched || !popupSurface->hasContent())
                     continue;
                 const QPointF local = item->mapFromScene(scenePosition);
                 if (!QRectF(QPointF(), item->size()).contains(local)) {
@@ -3363,6 +3367,9 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
             m_xdgActivation->noteUserInput();
             m_lastUserInput.start();
         }
+        if (m_companion && (type == QEvent::TouchBegin || type == QEvent::MouseButtonPress))
+            QMetaObject::invokeMethod(this, &WaylandCompositor::activateFocusedScreen,
+                                      Qt::QueuedConnection);
         if (type == QEvent::KeyPress)
             emit keyPressed();
         if ((type == QEvent::KeyPress || type == QEvent::KeyRelease) && !m_remapping &&

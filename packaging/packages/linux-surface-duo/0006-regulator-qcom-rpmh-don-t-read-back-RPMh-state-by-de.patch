@@ -1,0 +1,53 @@
+From 7909f5ca68f3f8b3a5380d0c84922417fb624af6 Mon Sep 17 00:00:00 2001
+From: atzero <atzandrew@gmail.com>
+Date: Thu, 10 Dec 2026 16:11:03 -0800
+Subject: [PATCH 6/8] regulator: qcom-rpmh: don't read back RPMh state by
+ default
+
+On the Surface Duo (SM8150) v7.3.8 hangs at boot: the new RPMh voltage
+read-back times out (-110) after 10 s and the RSC stops answering. v6.19
+never read back. Skip the reads unless qcom_rpmh_regulator.readback=1.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/regulator/qcom-rpmh-regulator.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/regulator/qcom-rpmh-regulator.c b/drivers/regulator/qcom-rpmh-regulator.c
+index 7db573024..05741c830 100644
+--- a/drivers/regulator/qcom-rpmh-regulator.c
++++ b/drivers/regulator/qcom-rpmh-regulator.c
+@@ -21,6 +21,11 @@
+ 
+ #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+ 
++/* SM8150 (Surface Duo): RPMh reads time out and then stall the RSC, hanging boot */
++static bool readback;
++module_param(readback, bool, 0444);
++MODULE_PARM_DESC(readback, "Read back regulator state from RPMh (default off)");
++
+ /**
+  * enum rpmh_regulator_type - supported RPMh accelerator types
+  * @VRM:	RPMh VRM accelerator which supports voting on enable, voltage,
+@@ -276,7 +281,7 @@ static int rpmh_regulator_vrm_get_voltage_sel(struct regulator_dev *rdev)
+ 	struct rpmh_vreg *vreg = rdev_get_drvdata(rdev);
+ 	int ret, uV = 0;
+ 
+-	if (vreg->voltage_selector < 0) {
++	if (readback && vreg->voltage_selector < 0) {
+ 		ret = _rpmh_regulator_vrm_get_voltage(rdev, &uV);
+ 		if (!ret && uV != 0)
+ 			vreg->voltage_selector = regulator_map_voltage_linear_range(rdev,
+@@ -1958,6 +1963,9 @@ static int rpmh_regulator_probe(struct platform_device *pdev)
+ 		if (ret < 0)
+ 			return ret;
+ 
++		if (!readback)
++			continue;
++
+ 		ret = rpmh_regulator_determine_initial_mode(vreg);
+ 		if (ret < 0)
+ 			dev_err(dev, "failed to read initial mode for %s\n",
+-- 
+2.56.1
+

@@ -1,0 +1,5 @@
+# The display controller, whichever card number it gets.
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", DRIVERS=="msm_dpu|msm_mdss|msm-mdss", SYMLINK+="dri/duo-display"
+# Each screen's touch, by the kernel driver's names for them.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Surface Duo Touchscreen Left", SYMLINK+="input/duo-touch-left"
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Surface Duo Touchscreen Right", SYMLINK+="input/duo-touch-right"

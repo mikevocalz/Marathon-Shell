@@ -1,0 +1,958 @@
+From 450cbb4c62b087e7eb080fa4359a977e5a0424ba Mon Sep 17 00:00:00 2001
+From: atzero <atzandrew@gmail.com>
+Date: Fri, 11 Dec 2026 15:51:56 -0800
+Subject: [PATCH 15/17] media: i2c: add Sony IMX351 driver
+
+The camera of the Microsoft Surface Duo: 16 megapixels, four CSI-2 lanes.
+
+Sony does not publish the register settings, so they are loaded as a
+firmware file made from the phone's own vendor image. Size, crop and timing
+of each mode are worked out from its registers. That gives pixel rates of
+839.68 MHz for the full resolution modes and 727.04 MHz for the binned one,
+with which every mode measures 30.00 fps, and 1920x1080 also 120.01.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../bindings/media/i2c/sony,imx351.yaml       |  96 +++
+ drivers/media/i2c/Kconfig                     |  15 +
+ drivers/media/i2c/Makefile                    |   1 +
+ drivers/media/i2c/imx351.c                    | 786 ++++++++++++++++++
+ 4 files changed, 898 insertions(+)
+ create mode 100644 Documentation/devicetree/bindings/media/i2c/sony,imx351.yaml
+ create mode 100644 drivers/media/i2c/imx351.c
+
+diff --git a/Documentation/devicetree/bindings/media/i2c/sony,imx351.yaml b/Documentation/devicetree/bindings/media/i2c/sony,imx351.yaml
+new file mode 100644
+index 000000000..5e57fefcf
+--- /dev/null
++++ b/Documentation/devicetree/bindings/media/i2c/sony,imx351.yaml
+@@ -0,0 +1,96 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/media/i2c/sony,imx351.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Sony IMX351 image sensor
++
++description:
++  16 megapixel image sensor with a four lane MIPI CSI-2 output.
++
++allOf:
++  - $ref: /schemas/media/video-interface-devices.yaml#
++
++properties:
++  compatible:
++    const: sony,imx351
++
++  reg:
++    maxItems: 1
++
++  clocks:
++    description: Master clock, 19.2 MHz
++    maxItems: 1
++
++  power-domains:
++    maxItems: 1
++
++  reset-gpios:
++    maxItems: 1
++
++  vio-supply:
++    description: Interface supply, 1.8 V
++
++  vana-supply:
++    description: Analog supply, 2.8 V
++
++  port:
++    $ref: /schemas/graph.yaml#/$defs/port-base
++    unevaluatedProperties: false
++
++    properties:
++      endpoint:
++        $ref: /schemas/media/video-interfaces.yaml#
++        unevaluatedProperties: false
++
++        properties:
++          data-lanes:
++            minItems: 4
++            maxItems: 4
++
++          link-frequencies:
++            items:
++              - const: 828000000
++
++        required:
++          - data-lanes
++          - link-frequencies
++
++required:
++  - compatible
++  - reg
++  - clocks
++  - reset-gpios
++  - vio-supply
++  - vana-supply
++  - port
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++
++    i2c {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        camera@1a {
++            compatible = "sony,imx351";
++            reg = <0x1a>;
++            clocks = <&xclk>;
++            reset-gpios = <&tlmm 30 GPIO_ACTIVE_LOW>;
++            vio-supply = <&vreg_l1c_1p8>;
++            vana-supply = <&cam_module_pwr>;
++
++            port {
++                endpoint {
++                    data-lanes = <1 2 3 4>;
++                    link-frequencies = /bits/ 64 <828000000>;
++                    remote-endpoint = <&csiphy1_ep>;
++                };
++            };
++        };
++    };
++...
+diff --git a/drivers/media/i2c/Kconfig b/drivers/media/i2c/Kconfig
+index 5c52007f9..c331c1f14 100644
+--- a/drivers/media/i2c/Kconfig
++++ b/drivers/media/i2c/Kconfig
+@@ -257,6 +257,21 @@ config VIDEO_IMX335
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called imx335.
+ 
++config VIDEO_IMX351
++	tristate "Sony IMX351 sensor support"
++	depends on OF
++	select V4L2_CCI_I2C
++	select FW_LOADER
++	help
++	  This is a Video4Linux2 sensor driver for the Sony
++	  IMX351 camera, as used in the Microsoft Surface Duo.
++
++	  The driver needs the register tables of the sensor as a
++	  firmware file, sony/imx351.bin.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called imx351.
++
+ config VIDEO_IMX355
+ 	tristate "Sony IMX355 sensor support"
+ 	select V4L2_CCI_I2C
+diff --git a/drivers/media/i2c/Makefile b/drivers/media/i2c/Makefile
+index d04bd5724..8ec1e71c9 100644
+--- a/drivers/media/i2c/Makefile
++++ b/drivers/media/i2c/Makefile
+@@ -58,6 +58,7 @@ obj-$(CONFIG_VIDEO_IMX296) += imx296.o
+ obj-$(CONFIG_VIDEO_IMX319) += imx319.o
+ obj-$(CONFIG_VIDEO_IMX334) += imx334.o
+ obj-$(CONFIG_VIDEO_IMX335) += imx335.o
++obj-$(CONFIG_VIDEO_IMX351) += imx351.o
+ obj-$(CONFIG_VIDEO_IMX355) += imx355.o
+ obj-$(CONFIG_VIDEO_IMX412) += imx412.o
+ obj-$(CONFIG_VIDEO_IMX415) += imx415.o
+diff --git a/drivers/media/i2c/imx351.c b/drivers/media/i2c/imx351.c
+new file mode 100644
+index 000000000..e0c02f44a
+--- /dev/null
++++ b/drivers/media/i2c/imx351.c
+@@ -0,0 +1,786 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Sony IMX351 image sensor driver
++ *
++ * 16 megapixel sensor (4656 x 3496), four CSI-2 lanes, RAW10.
++ *
++ * Sony does not publish the register settings, so they are not in here. They
++ * are loaded as firmware: one table of common settings followed by one complete
++ * table per readout mode. Everything the driver has to tell userspace about a
++ * mode (size, crop, line and frame length, pixel rate) is worked out from the
++ * registers of that mode.
++ */
++
++#include <linux/clk.h>
++#include <linux/delay.h>
++#include <linux/firmware.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/math64.h>
++#include <linux/module.h>
++#include <linux/pm_runtime.h>
++#include <linux/regulator/consumer.h>
++#include <linux/unaligned.h>
++
++#include <media/v4l2-cci.h>
++#include <media/v4l2-ctrls.h>
++#include <media/v4l2-device.h>
++#include <media/v4l2-fwnode.h>
++
++#define IMX351_FIRMWARE			"sony/imx351.bin"
++#define IMX351_FW_MAGIC			"IMX351R1"
++#define IMX351_FW_MAGIC_LEN		8
++#define IMX351_FW_REG_LEN		3	/* be16 address, u8 value */
++
++#define IMX351_REG_MODEL_ID		CCI_REG16(0x0016)
++#define IMX351_MODEL_ID			0x0351
++#define IMX351_REG_MODE_SELECT		CCI_REG8(0x0100)
++#define IMX351_REG_TEMP_SENS_CTL	CCI_REG8(0x0138)
++#define IMX351_REG_EXPOSURE		CCI_REG16(0x0202)
++#define IMX351_REG_ANALOG_GAIN		CCI_REG16(0x0204)
++#define IMX351_REG_DIGITAL_GAIN		CCI_REG16(0x020e)
++#define IMX351_REG_VT_PIX_DIV		0x0301
++#define IMX351_REG_VT_SYS_DIV		0x0303
++#define IMX351_REG_VT_PRE_DIV		0x0305
++#define IMX351_REG_VT_MPY		0x0306
++#define IMX351_REG_OP_PRE_DIV		0x030d
++#define IMX351_REG_OP_MPY		0x030e
++#define IMX351_REG_FRAME_LENGTH		0x0340
++#define IMX351_REG_LINE_LENGTH		0x0342
++#define IMX351_REG_X_START		0x0344
++#define IMX351_REG_Y_START		0x0346
++#define IMX351_REG_X_END		0x0348
++#define IMX351_REG_Y_END		0x034a
++#define IMX351_REG_X_OUT		0x034c
++#define IMX351_REG_Y_OUT		0x034e
++#define IMX351_REG_CROP_X		0x0408
++#define IMX351_REG_CROP_Y		0x040a
++#define IMX351_REG_BINNING_EN		0x0900
++#define IMX351_REG_BINNING		0x0901
++
++#define IMX351_WIDTH			4656
++#define IMX351_HEIGHT			3496
++#define IMX351_XCLK			19200000
++#define IMX351_LANES			4
++#define IMX351_VT_PIPES			4
++#define IMX351_LINK_FREQ		828000000ULL
++#define IMX351_DEFAULT_FPS		30
++
++#define IMX351_VBLANK_MIN		20
++#define IMX351_FRAME_LENGTH_MAX		0xffff
++#define IMX351_EXPOSURE_MARGIN		20
++#define IMX351_EXPOSURE_MIN		1
++/* gain = 1024 / (1024 - code) */
++#define IMX351_ANALOG_GAIN_MAX		978
++#define IMX351_DIGITAL_GAIN_MIN		0x0100
++#define IMX351_DIGITAL_GAIN_MAX		0x0fff
++
++#define IMX351_MAX_MODES		8
++#define IMX351_MAX_REGS			512
++
++struct imx351_table {
++	const struct cci_reg_sequence *regs;
++	unsigned int num;
++};
++
++struct imx351_mode {
++	struct imx351_table table;
++	struct v4l2_rect crop;		/* in pixels of the array */
++	u32 width;
++	u32 height;
++	u32 crop_x;			/* register values: after binning */
++	u32 crop_y;
++	u32 line_length;
++	u32 frame_length;
++	u64 pixel_rate;
++};
++
++struct imx351 {
++	struct device *dev;
++	struct regmap *regmap;
++	struct v4l2_subdev sd;
++	struct media_pad pad;
++
++	struct clk *xclk;
++	struct gpio_desc *reset;
++	struct regulator_bulk_data supplies[2];
++
++	struct v4l2_ctrl_handler ctrls;
++	struct v4l2_ctrl *pixel_rate;
++	struct v4l2_ctrl *vblank;
++	struct v4l2_ctrl *hblank;
++	struct v4l2_ctrl *exposure;
++
++	struct imx351_table common;
++	struct imx351_mode modes[IMX351_MAX_MODES];
++	unsigned int num_modes;
++};
++
++static const s64 imx351_link_freqs[] = { IMX351_LINK_FREQ };
++
++static inline struct imx351 *to_imx351(struct v4l2_subdev *sd)
++{
++	return container_of(sd, struct imx351, sd);
++}
++
++/* Register tables */
++
++static int imx351_get8(const struct imx351_table *t, u16 addr)
++{
++	unsigned int i;
++
++	for (i = 0; i < t->num; i++)
++		if (CCI_REG_ADDR(t->regs[i].reg) == addr)
++			return t->regs[i].val;
++	return -ENOENT;
++}
++
++static int imx351_get16(const struct imx351_table *t, u16 addr)
++{
++	int hi = imx351_get8(t, addr), lo = imx351_get8(t, addr + 1);
++
++	return hi < 0 || lo < 0 ? -ENOENT : hi << 8 | lo;
++}
++
++static int imx351_describe_mode(struct imx351_mode *m)
++{
++	const struct imx351_table *t = &m->table;
++	int x0 = imx351_get16(t, IMX351_REG_X_START);
++	int x1 = imx351_get16(t, IMX351_REG_X_END);
++	int y0 = imx351_get16(t, IMX351_REG_Y_START);
++	int y1 = imx351_get16(t, IMX351_REG_Y_END);
++	int w = imx351_get16(t, IMX351_REG_X_OUT);
++	int h = imx351_get16(t, IMX351_REG_Y_OUT);
++	int llp = imx351_get16(t, IMX351_REG_LINE_LENGTH);
++	int fll = imx351_get16(t, IMX351_REG_FRAME_LENGTH);
++	int pix_div = imx351_get8(t, IMX351_REG_VT_PIX_DIV);
++	int sys_div = imx351_get8(t, IMX351_REG_VT_SYS_DIV);
++	int pre_div = imx351_get8(t, IMX351_REG_VT_PRE_DIV);
++	int mpy = imx351_get16(t, IMX351_REG_VT_MPY);
++	int op_div = imx351_get8(t, IMX351_REG_OP_PRE_DIV);
++	int op_mpy = imx351_get16(t, IMX351_REG_OP_MPY);
++	int bin_x = 1, bin_y = 1;
++
++	if (x0 < 0 || y0 < 0 || x1 <= x0 || y1 <= y0 ||
++	    x1 >= IMX351_WIDTH || y1 >= IMX351_HEIGHT ||
++	    w <= 0 || h <= 0 || llp <= w || fll <= h ||
++	    pix_div <= 0 || sys_div <= 0 || pre_div <= 0 || mpy <= 0 ||
++	    op_div <= 0 || op_mpy <= 0)
++		return -EINVAL;
++
++	/* The link has to run at the rate promised in the device tree */
++	if (div_u64((u64)IMX351_XCLK * op_mpy, op_div) != 2 * IMX351_LINK_FREQ)
++		return -EINVAL;
++
++	if (imx351_get8(t, IMX351_REG_BINNING_EN) == 1) {
++		int bin = imx351_get8(t, IMX351_REG_BINNING);
++
++		if (bin <= 0)
++			return -EINVAL;
++		bin_x = bin >> 4;
++		bin_y = bin & 0xf;
++		if (!bin_x || !bin_y)
++			return -EINVAL;
++	}
++
++	if (w > (x1 - x0 + 1) / bin_x || h > (y1 - y0 + 1) / bin_y)
++		return -EINVAL;
++
++	/*
++	 * Always take the middle of what is read out. The tables do the same,
++	 * except for the square one, which starts at the corner of the array
++	 * and so outside the image circle of the lens.
++	 */
++	m->crop_x = ((x1 - x0 + 1) / bin_x - w) / 2;
++	m->crop_y = ((y1 - y0 + 1) / bin_y - h) / 2;
++	m->width = w;
++	m->height = h;
++	m->crop.left = x0 + m->crop_x * bin_x;
++	m->crop.top = y0 + m->crop_y * bin_y;
++	m->crop.width = w * bin_x;
++	m->crop.height = h * bin_y;
++	m->line_length = llp;
++	m->pixel_rate = div_u64((u64)IMX351_XCLK * mpy * IMX351_VT_PIPES,
++				pre_div * pix_div * sys_div);
++	/* Start out at 30 fps, also in modes whose table is for a faster rate */
++	m->frame_length = clamp_t(u64, div_u64(m->pixel_rate,
++					       llp * IMX351_DEFAULT_FPS),
++				  fll, IMX351_FRAME_LENGTH_MAX);
++	return 0;
++}
++
++/*
++ * Magic, then for each table a be16 count and that many registers. The first
++ * table holds the common settings, the others one mode each.
++ */
++static int imx351_parse_firmware(struct imx351 *s, const struct firmware *fw)
++{
++	const u8 *p = fw->data, *end = fw->data + fw->size;
++	unsigned int num_tables = 0;
++
++	if (fw->size < IMX351_FW_MAGIC_LEN ||
++	    memcmp(p, IMX351_FW_MAGIC, IMX351_FW_MAGIC_LEN))
++		return -EINVAL;
++	p += IMX351_FW_MAGIC_LEN;
++
++	while (p < end) {
++		struct cci_reg_sequence *regs;
++		struct imx351_table t;
++		unsigned int i, num;
++		int ret;
++
++		if (end - p < 2)
++			return -EINVAL;
++		num = get_unaligned_be16(p);
++		p += 2;
++		if (!num || num > IMX351_MAX_REGS ||
++		    end - p < num * IMX351_FW_REG_LEN ||
++		    s->num_modes == IMX351_MAX_MODES)
++			return -EINVAL;
++
++		regs = devm_kcalloc(s->dev, num, sizeof(*regs), GFP_KERNEL);
++		if (!regs)
++			return -ENOMEM;
++		for (i = 0; i < num; i++, p += IMX351_FW_REG_LEN) {
++			regs[i].reg = CCI_REG8(get_unaligned_be16(p));
++			regs[i].val = p[2];
++		}
++		t.regs = regs;
++		t.num = num;
++
++		if (!num_tables++) {
++			s->common = t;
++			continue;
++		}
++
++		s->modes[s->num_modes].table = t;
++		ret = imx351_describe_mode(&s->modes[s->num_modes]);
++		if (ret)
++			return ret;
++		s->num_modes++;
++	}
++
++	return s->num_modes ? 0 : -EINVAL;
++}
++
++static int imx351_load_tables(struct imx351 *s)
++{
++	const struct firmware *fw;
++	int ret;
++
++	ret = request_firmware(&fw, IMX351_FIRMWARE, s->dev);
++	if (ret)
++		return dev_err_probe(s->dev, ret, "no register tables (%s)\n",
++				     IMX351_FIRMWARE);
++
++	ret = imx351_parse_firmware(s, fw);
++	release_firmware(fw);
++	if (ret)
++		return dev_err_probe(s->dev, ret, "bad register tables\n");
++	return 0;
++}
++
++static const struct imx351_mode *
++imx351_active_mode(struct imx351 *s, const struct v4l2_mbus_framefmt *fmt)
++{
++	unsigned int i;
++
++	for (i = 0; i < s->num_modes; i++)
++		if (s->modes[i].width == fmt->width &&
++		    s->modes[i].height == fmt->height)
++			return &s->modes[i];
++	return &s->modes[0];
++}
++
++/* Power */
++
++static int imx351_power_on(struct device *dev)
++{
++	struct imx351 *s = to_imx351(dev_get_drvdata(dev));
++	int ret;
++
++	gpiod_set_value_cansleep(s->reset, 1);
++	ret = regulator_bulk_enable(ARRAY_SIZE(s->supplies), s->supplies);
++	if (ret)
++		return ret;
++	usleep_range(1000, 2000);
++
++	ret = clk_prepare_enable(s->xclk);
++	if (ret) {
++		regulator_bulk_disable(ARRAY_SIZE(s->supplies), s->supplies);
++		return ret;
++	}
++	usleep_range(1000, 2000);
++
++	gpiod_set_value_cansleep(s->reset, 0);
++	usleep_range(10000, 11000);
++	return 0;
++}
++
++static int imx351_power_off(struct device *dev)
++{
++	struct imx351 *s = to_imx351(dev_get_drvdata(dev));
++
++	gpiod_set_value_cansleep(s->reset, 1);
++	clk_disable_unprepare(s->xclk);
++	regulator_bulk_disable(ARRAY_SIZE(s->supplies), s->supplies);
++	return 0;
++}
++
++/* Controls */
++
++static int imx351_set_ctrl(struct v4l2_ctrl *ctrl)
++{
++	struct imx351 *s = container_of(ctrl->handler, struct imx351, ctrls);
++	struct v4l2_subdev_state *state;
++	const struct imx351_mode *mode;
++	int ret = 0;
++
++	state = v4l2_subdev_get_locked_active_state(&s->sd);
++	mode = imx351_active_mode(s, v4l2_subdev_state_get_format(state, 0));
++
++	if (ctrl->id == V4L2_CID_VBLANK) {
++		int max = mode->height + ctrl->val - IMX351_EXPOSURE_MARGIN;
++
++		ret = __v4l2_ctrl_modify_range(s->exposure, IMX351_EXPOSURE_MIN,
++					       max, 1, max);
++		if (ret)
++			return ret;
++	}
++
++	/* Written when streaming starts */
++	if (!pm_runtime_get_if_in_use(s->dev))
++		return 0;
++
++	switch (ctrl->id) {
++	case V4L2_CID_EXPOSURE:
++		cci_write(s->regmap, IMX351_REG_EXPOSURE, ctrl->val, &ret);
++		break;
++	case V4L2_CID_ANALOGUE_GAIN:
++		cci_write(s->regmap, IMX351_REG_ANALOG_GAIN, ctrl->val, &ret);
++		break;
++	case V4L2_CID_DIGITAL_GAIN:
++		cci_write(s->regmap, IMX351_REG_DIGITAL_GAIN, ctrl->val, &ret);
++		break;
++	case V4L2_CID_VBLANK:
++		cci_write(s->regmap, CCI_REG16(IMX351_REG_FRAME_LENGTH),
++			  mode->height + ctrl->val, &ret);
++		break;
++	}
++
++	pm_runtime_put(s->dev);
++	return ret;
++}
++
++static const struct v4l2_ctrl_ops imx351_ctrl_ops = {
++	.s_ctrl = imx351_set_ctrl,
++};
++
++static void imx351_update_ctrls(struct imx351 *s, const struct imx351_mode *m)
++{
++	u32 hblank = m->line_length - m->width;
++	u32 vblank = m->frame_length - m->height;
++
++	__v4l2_ctrl_modify_range(s->pixel_rate, m->pixel_rate, m->pixel_rate, 1,
++				 m->pixel_rate);
++	__v4l2_ctrl_modify_range(s->hblank, hblank, hblank, 1, hblank);
++	__v4l2_ctrl_modify_range(s->vblank, IMX351_VBLANK_MIN,
++				 IMX351_FRAME_LENGTH_MAX - m->height, 1, vblank);
++	__v4l2_ctrl_s_ctrl(s->vblank, vblank);
++	/* Not left to the vblank handler: its value may be the same as before */
++	__v4l2_ctrl_modify_range(s->exposure, IMX351_EXPOSURE_MIN,
++				 m->frame_length - IMX351_EXPOSURE_MARGIN, 1,
++				 m->frame_length - IMX351_EXPOSURE_MARGIN);
++}
++
++static int imx351_init_ctrls(struct imx351 *s)
++{
++	const struct imx351_mode *m = &s->modes[0];
++	struct v4l2_fwnode_device_properties props;
++	u32 hblank = m->line_length - m->width;
++	u32 exposure = m->frame_length - IMX351_EXPOSURE_MARGIN;
++	struct v4l2_ctrl *link_freq;
++	int ret;
++
++	ret = v4l2_fwnode_device_parse(s->dev, &props);
++	if (ret)
++		return ret;
++
++	v4l2_ctrl_handler_init(&s->ctrls, 10);
++
++	link_freq = v4l2_ctrl_new_int_menu(&s->ctrls, NULL, V4L2_CID_LINK_FREQ,
++					   0, 0, imx351_link_freqs);
++	if (link_freq)
++		link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++	s->pixel_rate = v4l2_ctrl_new_std(&s->ctrls, NULL, V4L2_CID_PIXEL_RATE,
++					  m->pixel_rate, m->pixel_rate, 1,
++					  m->pixel_rate);
++	s->hblank = v4l2_ctrl_new_std(&s->ctrls, NULL, V4L2_CID_HBLANK,
++				      hblank, hblank, 1, hblank);
++	if (s->hblank)
++		s->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++	s->exposure = v4l2_ctrl_new_std(&s->ctrls, &imx351_ctrl_ops,
++					V4L2_CID_EXPOSURE, IMX351_EXPOSURE_MIN,
++					exposure, 1, exposure);
++	s->vblank = v4l2_ctrl_new_std(&s->ctrls, &imx351_ctrl_ops,
++				      V4L2_CID_VBLANK, IMX351_VBLANK_MIN,
++				      IMX351_FRAME_LENGTH_MAX - m->height, 1,
++				      m->frame_length - m->height);
++	v4l2_ctrl_new_std(&s->ctrls, &imx351_ctrl_ops, V4L2_CID_ANALOGUE_GAIN,
++			  0, IMX351_ANALOG_GAIN_MAX, 1, 0);
++	v4l2_ctrl_new_std(&s->ctrls, &imx351_ctrl_ops, V4L2_CID_DIGITAL_GAIN,
++			  IMX351_DIGITAL_GAIN_MIN, IMX351_DIGITAL_GAIN_MAX, 1,
++			  IMX351_DIGITAL_GAIN_MIN);
++	v4l2_ctrl_new_fwnode_properties(&s->ctrls, &imx351_ctrl_ops, &props);
++
++	if (s->ctrls.error) {
++		ret = s->ctrls.error;
++		v4l2_ctrl_handler_free(&s->ctrls);
++		return ret;
++	}
++	s->sd.ctrl_handler = &s->ctrls;
++	return 0;
++}
++
++/* Streaming */
++
++static int imx351_enable_streams(struct v4l2_subdev *sd,
++				 struct v4l2_subdev_state *state, u32 pad,
++				 u64 streams_mask)
++{
++	struct imx351 *s = to_imx351(sd);
++	const struct imx351_mode *m;
++	int ret;
++
++	m = imx351_active_mode(s, v4l2_subdev_state_get_format(state, 0));
++
++	ret = pm_runtime_resume_and_get(s->dev);
++	if (ret)
++		return ret;
++
++	cci_multi_reg_write(s->regmap, s->common.regs, s->common.num, &ret);
++	cci_multi_reg_write(s->regmap, m->table.regs, m->table.num, &ret);
++	cci_write(s->regmap, CCI_REG16(IMX351_REG_CROP_X), m->crop_x, &ret);
++	cci_write(s->regmap, CCI_REG16(IMX351_REG_CROP_Y), m->crop_y, &ret);
++	if (ret)
++		goto err;
++
++	ret = __v4l2_ctrl_handler_setup(&s->ctrls);
++	if (ret)
++		goto err;
++
++	cci_write(s->regmap, IMX351_REG_MODE_SELECT, 1, &ret);
++	cci_write(s->regmap, IMX351_REG_TEMP_SENS_CTL, 1, &ret);
++	if (ret)
++		goto err;
++	return 0;
++
++err:
++	dev_err(s->dev, "failed to start streaming: %d\n", ret);
++	pm_runtime_put(s->dev);
++	return ret;
++}
++
++static int imx351_disable_streams(struct v4l2_subdev *sd,
++				  struct v4l2_subdev_state *state, u32 pad,
++				  u64 streams_mask)
++{
++	struct imx351 *s = to_imx351(sd);
++	int ret;
++
++	ret = cci_write(s->regmap, IMX351_REG_MODE_SELECT, 0, NULL);
++	if (ret)
++		dev_err(s->dev, "failed to stop streaming: %d\n", ret);
++	pm_runtime_put(s->dev);
++	return ret;
++}
++
++/* Formats */
++
++static void imx351_fill_format(const struct imx351_mode *m,
++			       struct v4l2_mbus_framefmt *fmt)
++{
++	fmt->width = m->width;
++	fmt->height = m->height;
++	fmt->code = MEDIA_BUS_FMT_SBGGR10_1X10;
++	fmt->field = V4L2_FIELD_NONE;
++	fmt->colorspace = V4L2_COLORSPACE_RAW;
++	fmt->ycbcr_enc = V4L2_YCBCR_ENC_601;
++	fmt->quantization = V4L2_QUANTIZATION_FULL_RANGE;
++	fmt->xfer_func = V4L2_XFER_FUNC_NONE;
++}
++
++static int imx351_enum_mbus_code(struct v4l2_subdev *sd,
++				 struct v4l2_subdev_state *state,
++				 struct v4l2_subdev_mbus_code_enum *code)
++{
++	if (code->index)
++		return -EINVAL;
++	code->code = MEDIA_BUS_FMT_SBGGR10_1X10;
++	return 0;
++}
++
++static int imx351_enum_frame_size(struct v4l2_subdev *sd,
++				  struct v4l2_subdev_state *state,
++				  struct v4l2_subdev_frame_size_enum *fse)
++{
++	struct imx351 *s = to_imx351(sd);
++
++	if (fse->index >= s->num_modes ||
++	    fse->code != MEDIA_BUS_FMT_SBGGR10_1X10)
++		return -EINVAL;
++
++	fse->min_width = s->modes[fse->index].width;
++	fse->max_width = fse->min_width;
++	fse->min_height = s->modes[fse->index].height;
++	fse->max_height = fse->min_height;
++	return 0;
++}
++
++static int imx351_set_fmt(struct v4l2_subdev *sd,
++			  struct v4l2_subdev_state *state,
++			  struct v4l2_subdev_format *fmt)
++{
++	struct imx351 *s = to_imx351(sd);
++	const struct imx351_mode *m;
++
++	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE &&
++	    v4l2_subdev_is_streaming(sd))
++		return -EBUSY;
++
++	m = v4l2_find_nearest_size(s->modes, s->num_modes, width, height,
++				   fmt->format.width, fmt->format.height);
++	imx351_fill_format(m, &fmt->format);
++	*v4l2_subdev_state_get_format(state, 0) = fmt->format;
++	*v4l2_subdev_state_get_crop(state, 0) = m->crop;
++
++	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE)
++		imx351_update_ctrls(s, m);
++	return 0;
++}
++
++static int imx351_get_selection(struct v4l2_subdev *sd,
++				struct v4l2_subdev_state *state,
++				struct v4l2_subdev_selection *sel)
++{
++	switch (sel->target) {
++	case V4L2_SEL_TGT_CROP:
++		sel->r = *v4l2_subdev_state_get_crop(state, 0);
++		return 0;
++	case V4L2_SEL_TGT_NATIVE_SIZE:
++	case V4L2_SEL_TGT_CROP_DEFAULT:
++	case V4L2_SEL_TGT_CROP_BOUNDS:
++		sel->r.left = 0;
++		sel->r.top = 0;
++		sel->r.width = IMX351_WIDTH;
++		sel->r.height = IMX351_HEIGHT;
++		return 0;
++	}
++	return -EINVAL;
++}
++
++static int imx351_init_state(struct v4l2_subdev *sd,
++			     struct v4l2_subdev_state *state)
++{
++	struct imx351 *s = to_imx351(sd);
++
++	imx351_fill_format(&s->modes[0], v4l2_subdev_state_get_format(state, 0));
++	*v4l2_subdev_state_get_crop(state, 0) = s->modes[0].crop;
++	return 0;
++}
++
++static const struct v4l2_subdev_video_ops imx351_video_ops = {
++	.s_stream = v4l2_subdev_s_stream_helper,
++};
++
++static const struct v4l2_subdev_pad_ops imx351_pad_ops = {
++	.enum_mbus_code = imx351_enum_mbus_code,
++	.enum_frame_size = imx351_enum_frame_size,
++	.get_fmt = v4l2_subdev_get_fmt,
++	.set_fmt = imx351_set_fmt,
++	.get_selection = imx351_get_selection,
++	.enable_streams = imx351_enable_streams,
++	.disable_streams = imx351_disable_streams,
++};
++
++static const struct v4l2_subdev_ops imx351_subdev_ops = {
++	.video = &imx351_video_ops,
++	.pad = &imx351_pad_ops,
++};
++
++static const struct v4l2_subdev_internal_ops imx351_internal_ops = {
++	.init_state = imx351_init_state,
++};
++
++/* Probe */
++
++static int imx351_check_endpoint(struct device *dev)
++{
++	struct v4l2_fwnode_endpoint ep = { .bus_type = V4L2_MBUS_CSI2_DPHY };
++	struct fwnode_handle *node;
++	unsigned long bitmap;
++	int ret;
++
++	node = fwnode_graph_get_next_endpoint(dev_fwnode(dev), NULL);
++	if (!node)
++		return dev_err_probe(dev, -EPROBE_DEFER, "no endpoint\n");
++
++	ret = v4l2_fwnode_endpoint_alloc_parse(node, &ep);
++	fwnode_handle_put(node);
++	if (ret)
++		return dev_err_probe(dev, ret, "bad endpoint\n");
++
++	if (ep.bus.mipi_csi2.num_data_lanes != IMX351_LANES)
++		ret = dev_err_probe(dev, -EINVAL, "needs four data lanes\n");
++	else
++		ret = v4l2_link_freq_to_bitmap(dev, ep.link_frequencies,
++					       ep.nr_of_link_frequencies,
++					       imx351_link_freqs,
++					       ARRAY_SIZE(imx351_link_freqs),
++					       &bitmap);
++	v4l2_fwnode_endpoint_free(&ep);
++	return ret;
++}
++
++static int imx351_identify(struct imx351 *s)
++{
++	u64 id;
++	int ret;
++
++	ret = cci_read(s->regmap, IMX351_REG_MODEL_ID, &id, NULL);
++	if (ret)
++		return dev_err_probe(s->dev, ret, "failed to read model ID\n");
++	if (id != IMX351_MODEL_ID)
++		return dev_err_probe(s->dev, -ENODEV,
++				     "unexpected model ID 0x%04llx\n", id);
++	return 0;
++}
++
++static int imx351_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct imx351 *s;
++	int ret;
++
++	s = devm_kzalloc(dev, sizeof(*s), GFP_KERNEL);
++	if (!s)
++		return -ENOMEM;
++	s->dev = dev;
++
++	ret = imx351_check_endpoint(dev);
++	if (ret)
++		return ret;
++
++	s->regmap = devm_cci_regmap_init_i2c(client, 16);
++	if (IS_ERR(s->regmap))
++		return dev_err_probe(dev, PTR_ERR(s->regmap), "no regmap\n");
++
++	s->xclk = devm_v4l2_sensor_clk_get(dev, NULL);
++	if (IS_ERR(s->xclk))
++		return dev_err_probe(dev, PTR_ERR(s->xclk), "no clock\n");
++	if (clk_get_rate(s->xclk) != IMX351_XCLK)
++		return dev_err_probe(dev, -EINVAL, "clock runs at %lu Hz\n",
++				     clk_get_rate(s->xclk));
++
++	s->supplies[0].supply = "vio";
++	s->supplies[1].supply = "vana";
++	ret = devm_regulator_bulk_get(dev, ARRAY_SIZE(s->supplies), s->supplies);
++	if (ret)
++		return dev_err_probe(dev, ret, "no supplies\n");
++
++	s->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(s->reset))
++		return dev_err_probe(dev, PTR_ERR(s->reset), "no reset line\n");
++
++	ret = imx351_load_tables(s);
++	if (ret)
++		return ret;
++
++	v4l2_i2c_subdev_init(&s->sd, client, &imx351_subdev_ops);
++	s->sd.internal_ops = &imx351_internal_ops;
++
++	ret = imx351_power_on(dev);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to power on\n");
++	ret = imx351_identify(s);
++	if (ret)
++		goto err_power;
++
++	ret = imx351_init_ctrls(s);
++	if (ret)
++		goto err_power;
++
++	s->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
++	s->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
++	s->pad.flags = MEDIA_PAD_FL_SOURCE;
++	ret = media_entity_pads_init(&s->sd.entity, 1, &s->pad);
++	if (ret)
++		goto err_ctrls;
++
++	s->sd.state_lock = s->ctrls.lock;
++	ret = v4l2_subdev_init_finalize(&s->sd);
++	if (ret)
++		goto err_entity;
++
++	pm_runtime_set_active(dev);
++	pm_runtime_enable(dev);
++
++	ret = v4l2_async_register_subdev_sensor(&s->sd);
++	if (ret)
++		goto err_pm;
++
++	pm_runtime_idle(dev);
++	return 0;
++
++err_pm:
++	pm_runtime_disable(dev);
++	pm_runtime_set_suspended(dev);
++	v4l2_subdev_cleanup(&s->sd);
++err_entity:
++	media_entity_cleanup(&s->sd.entity);
++err_ctrls:
++	v4l2_ctrl_handler_free(&s->ctrls);
++err_power:
++	imx351_power_off(dev);
++	return ret;
++}
++
++static void imx351_remove(struct i2c_client *client)
++{
++	struct v4l2_subdev *sd = i2c_get_clientdata(client);
++	struct imx351 *s = to_imx351(sd);
++
++	v4l2_async_unregister_subdev(sd);
++	v4l2_subdev_cleanup(sd);
++	media_entity_cleanup(&sd->entity);
++	v4l2_ctrl_handler_free(&s->ctrls);
++
++	pm_runtime_disable(s->dev);
++	if (!pm_runtime_status_suspended(s->dev))
++		imx351_power_off(s->dev);
++	pm_runtime_set_suspended(s->dev);
++}
++
++static DEFINE_RUNTIME_DEV_PM_OPS(imx351_pm_ops, imx351_power_off,
++				 imx351_power_on, NULL);
++
++static const struct of_device_id imx351_of_match[] = {
++	{ .compatible = "sony,imx351" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, imx351_of_match);
++
++static struct i2c_driver imx351_driver = {
++	.driver = {
++		.name = "imx351",
++		.of_match_table = imx351_of_match,
++		.pm = pm_ptr(&imx351_pm_ops),
++	},
++	.probe = imx351_probe,
++	.remove = imx351_remove,
++};
++module_i2c_driver(imx351_driver);
++
++MODULE_DESCRIPTION("Sony IMX351 image sensor driver");
++MODULE_FIRMWARE(IMX351_FIRMWARE);
++MODULE_LICENSE("GPL");
+-- 
+2.56.1
+

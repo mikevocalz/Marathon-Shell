@@ -1,0 +1,4 @@
+# Marathon runs from memory on the Duo and never writes to its storage:
+# every disk and partition of the internal UFS is read-only to the kernel. A
+# USB stick is not.
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="sd*", DRIVERS=="ufshcd-qcom", RUN+="/usr/libexec/marathon/duo-read-only $devnode"

@@ -32,6 +32,7 @@
 #include "src/wayland/processcommand.h"
 #include "src/wayland/symcontrol.h"
 
+class CompanionScreen;
 class KeyboardModifiers;
 class QKeyEvent;
 class QScreen;
@@ -177,6 +178,12 @@ class WaylandCompositor : public QWaylandCompositor {
     // With keepPicture, e-paper scans the picture it holds for a while
     // before the scene draws over it.
     Q_INVOKABLE void setCompositorActive(bool active, bool keepPicture = false);
+    // A second panel of the phone, with a window of the shell on it, shown
+    // and lit only while active. The window must have no app surface in it
+    // before this.
+    Q_INVOKABLE void addCompanionWindow(QQuickWindow *window);
+    Q_INVOKABLE void setCompanionActive(bool active);
+    QQuickWindow    *companionWindow() const;
     // The app with keyboard focus has text input enabled (it takes text).
     Q_INVOKABLE bool focusedTextInputEnabled() const;
     // What the trackpad's swipes are for: the shell's own screen, an
@@ -349,7 +356,9 @@ class WaylandCompositor : public QWaylandCompositor {
     // newer value and does nothing.
     quint64 m_activeSeq = 0;
     // Powered on, the scene not yet shown over the kept picture.
-    bool m_keepingPicture = false;
+    bool             m_keepingPicture = false;
+    CompanionScreen *m_companion      = nullptr;
+    void             activateFocusedScreen();
 
     // Cached DRM handles for the ACTIVE-property display-off path.
     int                                     m_driFd               = -1;

@@ -1,0 +1,139 @@
+From c20114563af64228a99cc6f0fe2323899414ef58 Mon Sep 17 00:00:00 2001
+From: atzero <atzandrew@gmail.com>
+Date: Thu, 10 Dec 2026 16:59:00 -0800
+Subject: [PATCH 8/8] drm/msm/dsi: hold the PHY PLL up while re-applying the
+ source parents
+
+The Surface Duo's ABL leaves DSI0's byte/pixel RCGs pointing at the PHY
+PLL while the PLL is off, so the assigned-clock-parents switch fails at
+probe (-EBUSY). linuxduobench's 'apply the source PLL parents again at
+power-on' retries in msm_dsi_host_power_on(), which worked on v6.19
+because the PLL was running by then. On v7.3 the first power-on happens
+during panel probe, before anything runs PLL0: the retry fails too, DSI0
+runs from the XO and the left panel flashes (FIFO errors) or stays dark.
+
+Prepare and enable the PHY's byte and pixel PLL outputs around the
+retry so the RCG switch has a running parent, and log if the byte clock
+still is not on the PLL.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/gpu/drm/msm/dsi/dsi.h         |  2 ++
+ drivers/gpu/drm/msm/dsi/dsi_host.c    | 42 +++++++++++++++++++++++++++
+ drivers/gpu/drm/msm/dsi/phy/dsi_phy.c |  8 +++++
+ 3 files changed, 52 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/dsi/dsi.h b/drivers/gpu/drm/msm/dsi/dsi.h
+index 93c028a12..8c5759442 100644
+--- a/drivers/gpu/drm/msm/dsi/dsi.h
++++ b/drivers/gpu/drm/msm/dsi/dsi.h
+@@ -126,6 +126,7 @@ bool msm_dsi_host_is_wide_bus_enabled(struct mipi_dsi_host *host);
+ 
+ /* dsi phy */
+ struct msm_dsi_phy;
++struct clk_hw;
+ struct msm_dsi_phy_shared_timings {
+ 	u32 clk_post;
+ 	u32 clk_pre;
+@@ -146,6 +147,7 @@ int msm_dsi_phy_enable(struct msm_dsi_phy *phy,
+ void msm_dsi_phy_disable(struct msm_dsi_phy *phy);
+ void msm_dsi_phy_set_usecase(struct msm_dsi_phy *phy,
+ 			     enum msm_dsi_phy_usecase uc);
++struct clk_hw *msm_dsi_phy_get_pll_hw(struct msm_dsi_phy *phy, unsigned int id);
+ void msm_dsi_phy_pll_save_state(struct msm_dsi_phy *phy);
+ int msm_dsi_phy_pll_restore_state(struct msm_dsi_phy *phy);
+ void msm_dsi_phy_snapshot(struct msm_disp_state *disp_state, struct msm_dsi_phy *phy);
+diff --git a/drivers/gpu/drm/msm/dsi/dsi_host.c b/drivers/gpu/drm/msm/dsi/dsi_host.c
+index d18abef5f..04b0af463 100644
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
+@@ -2491,12 +2491,46 @@ static void msm_dsi_sfpb_config(struct msm_dsi_host *msm_host, bool enable)
+ 			SFPB_GPREG_MASTER_PORT_EN(en));
+ }
+ 
++static struct clk *dsi_host_get_pll_clk(struct msm_dsi_phy *phy, unsigned int id,
++					unsigned long rate)
++{
++	struct clk_hw *hw = msm_dsi_phy_get_pll_hw(phy, id);
++	struct clk *clk;
++
++	if (!hw)
++		return NULL;
++
++	clk = clk_hw_get_clk(hw, "dsi_pll");
++	if (IS_ERR(clk))
++		return NULL;
++
++	if (rate)
++		clk_set_rate(clk, rate);
++
++	if (clk_prepare_enable(clk)) {
++		clk_put(clk);
++		return NULL;
++	}
++
++	return clk;
++}
++
++static void dsi_host_put_pll_clk(struct clk *clk)
++{
++	if (!clk)
++		return;
++
++	clk_disable_unprepare(clk);
++	clk_put(clk);
++}
++
+ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
+ 			struct msm_dsi_phy_shared_timings *phy_shared_timings,
+ 			bool is_bonded_dsi, struct msm_dsi_phy *phy)
+ {
+ 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+ 	const struct msm_dsi_cfg_handler *cfg_hnd = msm_host->cfg_hnd;
++	struct clk *pll_byte, *pll_pixel;
+ 	int ret = 0;
+ 
+ 	mutex_lock(&msm_host->dev_mutex);
+@@ -2525,12 +2559,20 @@ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
+ 	 * clock framework. The PHY PLL runs now, so apply the parents again; this is a no-op
+ 	 * when they are already set.
+ 	 */
++	/* An RCG can only switch to a running parent: hold the PHY PLL up while re-parenting */
++	pll_byte = dsi_host_get_pll_clk(phy, DSI_BYTE_PLL_CLK, msm_host->byte_clk_rate);
++	pll_pixel = dsi_host_get_pll_clk(phy, DSI_PIXEL_PLL_CLK, msm_host->pixel_clk_rate);
+ 	ret = of_clk_set_defaults(msm_host->pdev->dev.of_node, false);
+ 	if (ret)
+ 		pr_warn("%s: re-applying the source PLL failed: %d\n", __func__, ret);
++	if (pll_byte && clk_get_parent(msm_host->byte_clk) &&
++	    !clk_is_match(clk_get_parent(clk_get_parent(msm_host->byte_clk)), pll_byte))
++		pr_err("%s: byte clock source is not the PHY PLL\n", __func__);
+ 	ret = cfg_hnd->ops->link_clk_set_rate(msm_host);
+ 	if (!ret)
+ 		ret = cfg_hnd->ops->link_clk_enable(msm_host);
++	dsi_host_put_pll_clk(pll_pixel);
++	dsi_host_put_pll_clk(pll_byte);
+ 	if (ret) {
+ 		pr_err("%s: failed to enable link clocks. ret=%d\n",
+ 		       __func__, ret);
+diff --git a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
+index 1fb3899b8..7a3b47938 100644
+--- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
++++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
+@@ -824,6 +824,14 @@ bool msm_dsi_phy_set_continuous_clock(struct msm_dsi_phy *phy, bool enable)
+ 	return phy->cfg->ops.set_continuous_clock(phy, enable);
+ }
+ 
++struct clk_hw *msm_dsi_phy_get_pll_hw(struct msm_dsi_phy *phy, unsigned int id)
++{
++	if (!phy || !phy->provided_clocks || id >= phy->provided_clocks->num)
++		return NULL;
++
++	return phy->provided_clocks->hws[id];
++}
++
+ void msm_dsi_phy_pll_save_state(struct msm_dsi_phy *phy)
+ {
+ 	if (phy->cfg->ops.save_pll_state) {
+-- 
+2.56.1
+

@@ -9,7 +9,7 @@ patched tree is left alone if its log contains the newest patch's subject.
 The tree it produces (`~/.cache/marathon-build/duranium/` by default) is
 generated. To change duranium, add the next numbered patch here.
 
-There are 63 patches. **There is no 0011**: it vendored a loose
+There are 67 patches. **There is no 0011**: it vendored a loose
 `StoreApp.qml` copy and was removed by 0019.
 
 | # | Subject | What it is for |
@@ -80,6 +80,7 @@ There are 63 patches. **There is no 0011**: it vendored a loose
 | 0065 | fix(build): the U-Boot disk rebuild works without SUDO_ASKPASS; openSUSE tools tree | `build-image.py` called `sudo -A` for the Librem 5 / PinePhone disk rebuild, which needs `SUDO_ASKPASS`; without it sudo now asks on the terminal, and with neither a terminal nor cached credentials the build stops saying what to set. `mkosi.conf.d/30-tools-opensuse.conf` adds apk-tools, libcryptsetup12 and cryptsetup to an openSUSE tools tree (#272, from Tumbleweed). |
 | 0066 | fix(dev-tools): the developer tools leave libvirt out | `mkosi.images/dev-tools` lists `postmarketos-duranium-sysext-dev-tools`' depends without libvirt: Alpine edge's `libvirt-common-drivers` needs `libnetcf.so.1`, which edge deleted, so no image could install the dev-tools tree (#517). Revert once edge's libvirt no longer needs it. |
 | 0067 | fix(pmaports): clone pmaports from gitlab.nura.eco | `scripts/pmaports.py` clones from gitlab.nura.eco, where gitlab.postmarketos.org now redirects. `mkosi/0002` likewise makes mkosi's postmarketOS default mirror `mirror.nura.eco/postmarketos` (`mirror.postmarketos.org/postmarketos/master` redirects to `main` there, over plain http), and `bootstrap.sh` clones duranium from gitlab.nura.eco. |
+| 0068 | feat(ramboot): a root for a device that runs Marathon from memory | A tree with `/usr/share/marathon/ramboot.conf`, which `build-image.sh` writes for a manifest whose `boot.method` is `fastboot-ramboot` (the Surface Duo), builds the root alone and keeps its `/etc`, as a carrier's does, without an initramfs: `scripts/duo/init` starts it. |
 
 `scripts/check-patch-numbers.sh` lists duplicate numbers and gaps.
 

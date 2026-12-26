@@ -1,0 +1,122 @@
+From 09747c9333e6ed77c4bd7f0c01d53a6d208887cb Mon Sep 17 00:00:00 2001
+From: atzero <atzandrew@gmail.com>
+Date: Fri, 11 Dec 2026 15:35:49 -0800
+Subject: [PATCH] Input: surface-duo-touch - keep taps at the edge off the last
+ pixel
+
+A finger near the edge of the glass first shows up on the outermost cells
+alone, which put the touch on the very last pixel, and the position filter
+then kept it there for the whole tap. Plasma's floating panel does not
+react there, so its icons were hard to hit, most of all the one in the
+corner.
+
+Report such a touch 40 pixels in until it moves, and let it roll further
+before it counts as moving. A moving finger still reaches the last pixel.
+
+On the recorded touches all 16 at edges and corners now start within about
+15 pixels of their target and none is taken for a drag.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../input/touchscreen/surface-duo-heatmap.c   | 31 ++++++++++++++-----
+ .../input/touchscreen/surface-duo-heatmap.h   |  1 +
+ drivers/input/touchscreen/surface-duo-touch.c |  2 +-
+ 3 files changed, 26 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/input/touchscreen/surface-duo-heatmap.c b/drivers/input/touchscreen/surface-duo-heatmap.c
+index d5699e30b..415652118 100644
+--- a/drivers/input/touchscreen/surface-duo-heatmap.c
++++ b/drivers/input/touchscreen/surface-duo-heatmap.c
+@@ -31,6 +31,9 @@
+ #define DUO_FAST		(40 * DUO_PX)	/* no smoothing from this step on */
+ #define DUO_LIFT_STEP		(60 * DUO_PX)	/* a larger step is a real move */
+ #define DUO_LIFT_FRAMES		3
++/* A touch on the outermost cells alone is this far in, not on the very edge */
++#define DUO_RIM			(40 * DUO_PX)
++#define DUO_RIM_SLOP		(44 * DUO_PX)	/* positions are coarse there */
+ 
+ /* Positions in 1/256 cell */
+ #define DUO_SUB			256
+@@ -235,13 +238,23 @@ int duo_heatmap_detect(struct duo_heatmap *hm, const u8 *raw,
+ 	return found;
+ }
+ 
++static int duo_off_rim(int pos, int res)
++{
++	return clamp(pos, DUO_RIM, (res - 1) * DUO_PX - DUO_RIM);
++}
++
+ void duo_filter_start(struct duo_filter *f, const struct duo_contact *c)
+ {
++	int x = duo_off_rim(c->x * DUO_PX, DUO_RES_X);
++	int y = duo_off_rim(c->y * DUO_PX, DUO_RES_Y);
++
+ 	*f = (struct duo_filter) {
+ 		.x = c->x * DUO_PX,
+ 		.y = c->y * DUO_PX,
+-		.anchor_x = c->x * DUO_PX,
+-		.anchor_y = c->y * DUO_PX,
++		.anchor_x = x,
++		.anchor_y = y,
++		.slop = x != c->x * DUO_PX || y != c->y * DUO_PX ?
++			DUO_RIM_SLOP : DUO_SLOP,
+ 		.peak = c->peak,
+ 	};
+ }
+@@ -250,6 +263,10 @@ void duo_filter_start(struct duo_filter *f, const struct duo_contact *c)
+  * A fingertip rolls while it presses and lifts, far enough for a tap to pass as
+  * a drag. Report the first position until the finger has left it by DUO_SLOP,
+  * then catch up over a few frames. Smooth slow movement, follow fast movement.
++ *
++ * Near the edge of the glass a touch starts on the outermost cells alone, which
++ * puts it on the last pixel, where no button is. Such a touch is reported at
++ * DUO_RIM until it moves. A moving finger still reaches the last pixel.
+  */
+ void duo_filter_update(struct duo_filter *f, const struct duo_contact *c,
+ 		       int *x, int *y)
+@@ -275,12 +292,12 @@ void duo_filter_update(struct duo_filter *f, const struct duo_contact *c,
+ 			f->off_x = f->off_x * 7 / 10;
+ 			f->off_y = f->off_y * 7 / 10;
+ 		} else {
+-			dx = f->anchor_x - f->x;
+-			dy = f->anchor_y - f->y;
+-			if (dx * dx + dy * dy > DUO_SLOP * DUO_SLOP) {
++			dx = f->anchor_x - duo_off_rim(f->x, DUO_RES_X);
++			dy = f->anchor_y - duo_off_rim(f->y, DUO_RES_Y);
++			if (dx * dx + dy * dy > f->slop * f->slop) {
+ 				f->moving = true;
+-				f->off_x = dx * 7 / 10;
+-				f->off_y = dy * 7 / 10;
++				f->off_x = (f->anchor_x - f->x) * 7 / 10;
++				f->off_y = (f->anchor_y - f->y) * 7 / 10;
+ 			}
+ 		}
+ 	}
+diff --git a/drivers/input/touchscreen/surface-duo-heatmap.h b/drivers/input/touchscreen/surface-duo-heatmap.h
+index f837ed9b9..1663fa3fe 100644
+--- a/drivers/input/touchscreen/surface-duo-heatmap.h
++++ b/drivers/input/touchscreen/surface-duo-heatmap.h
+@@ -58,6 +58,7 @@ struct duo_filter {
+ 	int y;
+ 	int anchor_x;		/* reported until the finger really moves */
+ 	int anchor_y;
++	int slop;		/* how far that is */
+ 	int off_x;		/* reported minus smoothed, fades out */
+ 	int off_y;
+ 	unsigned int peak;	/* strongest so far */
+diff --git a/drivers/input/touchscreen/surface-duo-touch.c b/drivers/input/touchscreen/surface-duo-touch.c
+index 0aa168bb6..cd83a7d9b 100644
+--- a/drivers/input/touchscreen/surface-duo-touch.c
++++ b/drivers/input/touchscreen/surface-duo-touch.c
+@@ -67,7 +67,7 @@
+ 
+ /* A light touch on the glass edge is sometimes missing for up to 3 frames */
+ #define DUO_EDGE_HOLD_FRAMES		3
+-#define DUO_EDGE_PIXELS			40
++#define DUO_EDGE_PIXELS			48	/* beyond DUO_RIM */
+ /* Pieces of a palm that is being lifted must not become fingers */
+ #define DUO_PALM_FRAMES			10
+ 
+-- 
+2.56.1
+

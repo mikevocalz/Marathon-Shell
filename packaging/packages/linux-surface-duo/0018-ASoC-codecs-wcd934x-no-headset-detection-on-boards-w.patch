@@ -1,0 +1,80 @@
+From 5a3e21acee003899e734bf846df32fabc138f0af Mon Sep 17 00:00:00 2001
+From: Bryson <10244083+brysonwf@users.noreply.github.com>
+Date: Sat, 7 Nov 2026 12:53:36 -0500
+Subject: [PATCH 18/25] ASoC: codecs: wcd934x: no headset detection on boards
+ without a jack
+
+Add the boolean DT property qcom,no-headset-jack. When it is set the codec does not set up MBHC, so set_jack returns
+-ENOTSUPP (which the sdm845 machine driver already accepts). The Surface Duo has no headphone jack: MBHC measured the
+floating HPH/MIC pins at every boot ("Impedance detect ramp error", "MONO plug type detected") and reported a phantom
+headset (Headphone Jack + Headset Mic Jack controls on). The Duo's audio DT sets the property.
+
+This patch was written by Claude (Anthropic's AI assistant) under the direction of Bryson, who reviewed and
+tested it on a Surface Duo.
+
+Signed-off-by: Bryson <10244083+brysonwf@users.noreply.github.com>
+---
+ .../devicetree/bindings/sound/qcom,wcd934x.yaml        |  4 ++++
+ sound/soc/codecs/wcd934x.c                             | 10 +++++++++-
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/Documentation/devicetree/bindings/sound/qcom,wcd934x.yaml b/Documentation/devicetree/bindings/sound/qcom,wcd934x.yaml
+index 3a7334e41..cb64266cd 100644
+--- a/Documentation/devicetree/bindings/sound/qcom,wcd934x.yaml
++++ b/Documentation/devicetree/bindings/sound/qcom,wcd934x.yaml
+@@ -79,6 +79,10 @@ properties:
+     minimum: 1800000
+     maximum: 2850000
+ 
++  qcom,no-headset-jack:
++    description: The board has no headset jack; the codec's headset detection (MBHC) is not set up
++    type: boolean
++
+   qcom,hphl-jack-type-normally-closed:
+     description: Indicates that HPHL jack switch type is normally closed
+     type: boolean
+diff --git a/sound/soc/codecs/wcd934x.c b/sound/soc/codecs/wcd934x.c
+index caca5cc25..b3f06bc51 100644
+--- a/sound/soc/codecs/wcd934x.c
++++ b/sound/soc/codecs/wcd934x.c
+@@ -549,6 +549,7 @@ struct wcd934x_codec {
+ 	/* mbhc module */
+ 	struct wcd_mbhc *mbhc;
+ 	struct wcd_mbhc_config mbhc_cfg;
++	bool no_headset_jack;
+ 	struct wcd_mbhc_intr intr_ids;
+ 	bool mbhc_started;
+ 	struct mutex micb_lock;
+@@ -3007,6 +3008,10 @@ static int wcd934x_comp_probe(struct snd_soc_component *component)
+ 		return ret;
+ 	}
+ 
++	/* boards without a headset jack: no headset detection (it reports a phantom headset on floating pins) */
++	if (wcd->no_headset_jack)
++		return 0;
++
+ 	if (wcd934x_mbhc_init(component))
+ 		dev_err(component->dev, "Failed to Initialize MBHC\n");
+ 
+@@ -5817,6 +5822,8 @@ static int wcd934x_codec_parse_data(struct wcd934x_codec *wcd)
+ 
+ 	of_property_read_u32(dev->parent->of_node, "qcom,dmic-sample-rate",
+ 			     &wcd->dmic_sample_rate);
++	/* dev is the SLIMbus device: its own node is the codec node (dev->parent = the SLIMbus controller) */
++	wcd->no_headset_jack = of_property_read_bool(dev->of_node, "qcom,no-headset-jack");
+ 
+ 	cfg->mbhc_micbias = MIC_BIAS_2;
+ 	cfg->anc_micbias = MIC_BIAS_2;
+@@ -5827,7 +5834,8 @@ static int wcd934x_codec_parse_data(struct wcd934x_codec *wcd)
+ 	cfg->hs_thr = 1700;
+ 	cfg->hph_thr = 50;
+ 
+-	wcd_dt_parse_mbhc_data(dev, cfg);
++	if (!wcd->no_headset_jack)
++		wcd_dt_parse_mbhc_data(dev, cfg);
+ 
+ 	return 0;
+ }
+-- 
+2.56.1
+

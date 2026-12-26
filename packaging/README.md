@@ -24,7 +24,7 @@ history.
 | UI framework | `keel-silica` (Sailfish Silica components for Qt 6), `keel-mcp` (MCP server for apps' Keel Actions) |
 | Apps and services | `pacific` (browser), `wpewebkit`, `shoal-pilotd` (Pilot's daemon; the app is `marathon-shell`'s `shoal-pilot` subpackage), `shipwright-reef` (Reef, the store), `marathon-shipwright-apps`, `marathon-gnssd`, `marathon-tohd`, `deckard`, `deckard-images` |
 | Device overlays | `device-zinwa-q25-marathon`, `device-jolla-jp2601-marathon`, `device-minimal-mp01-marathon`, `device-purism-librem5-marathon`, `device-pine64-pinephone-marathon`, `device-raspberry-pi5-marathon`, `device-hackberrypi-cm5-marathon` (layers on the Pi 5 overlay), `device-oneplus-enchilada-marathon` (dormant) |
-| Kernels and boot | `linux-zinwa-q25`, `linux-minimal-mp01`, `linux-mt6858`, `linux-rpi-marathon`, `linux-purism-librem5-marathon`, `linux-postmarketos-allwinner-marathon`, `u-boot-pinephone-marathon`, `linux-marathon` (SDM845) |
+| Kernels and boot | `linux-zinwa-q25`, `linux-minimal-mp01`, `linux-mt6858`, `linux-surface-duo`, `linux-rpi-marathon`, `linux-purism-librem5-marathon`, `linux-postmarketos-allwinner-marathon`, `u-boot-pinephone-marathon`, `linux-marathon` (SDM845) |
 | Device support | `device-zinwa-q25`, `device-jolla-jp2601`, `device-minimal-mp01`, `mt6789-platform`, `mt6858-platform`, `q25-connsys-firmware`, `q25-gnss-firmware`, `q25-gpu-render`, `q25-modem`, `upower-q25`, `jp2601-connsys-firmware`, `jp2601-modem`, `librem5-vivante-blobs`, `callaudiod`, `pinephone-callaudiod-marathon` |
 
 `shoal-pilotd`, `shipwright-reef` and `keel-mcp` build from this tree

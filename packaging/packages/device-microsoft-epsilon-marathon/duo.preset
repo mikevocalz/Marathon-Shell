@@ -1,0 +1,14 @@
+enable duo-dsps.service
+enable duo-modem.service
+enable duo-bluetooth.service
+enable duo-sensor-files.service
+enable duo-hinge.service
+enable rmtfs.service
+enable tqftpserv.service
+disable rmtfs-dir.service
+disable tqftpserv-populate-readwrite.service
+# No telephony yet: ModemManager would start the radio.
+disable ModemManager.service
+# It would announce the phone on every network it joins.
+disable avahi-daemon.service
+disable avahi-daemon.socket

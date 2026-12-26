@@ -35,6 +35,27 @@ function resolve(width, height, raw) {
     };
 }
 
+// Two panels, each with a window of its own. The sample must describe exactly
+// these two sizes with a gap between them. The panes are the two scenes, which
+// turn with the phone while the panels and their sample do not.
+function resolveScreens(primary, companion, primaryScene, companionScene, raw) {
+    let f;
+    try {
+        f = JSON.parse(raw);
+    } catch (error) {
+        f = null;
+    }
+    const two = !!f && !!f.bounds && f.orientation === "VERTICAL" && f.isSeparating === true &&
+            f.windowHeight === primary.height && f.bounds.left === primary.width &&
+            companion.width === f.windowWidth - f.bounds.right && companion.height === primary.height;
+    const split = two && resolve(f.windowWidth, f.windowHeight, raw).split;
+    return {
+        split: split,
+        primary: Qt.rect(0, 0, primaryScene.width, primaryScene.height),
+        companion: split ? Qt.rect(0, 0, companionScene.width, companionScene.height) : Qt.rect(0, 0, 0, 0)
+    };
+}
+
 // Grid pagination and Wayland rotation checks need the pane immediately,
 // before the debounced global screen metrics catch up.
 function viewport(win, fallback) {

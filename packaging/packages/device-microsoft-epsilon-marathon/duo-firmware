@@ -1,0 +1,251 @@
+#!/usr/bin/python3 -I
+"""Serve the Surface Duo its own firmware, sensor files and addresses.
+
+None of it may be shipped, and no phone's hashes are pinned: a RAM boot reads
+it from this phone's own Android partitions, all mounted read-only, on every
+start.
+
+  UPDATES     a tmpfs the kernel searches before /usr/lib/firmware: links
+              into the mounted modem and vendor partitions, and the files
+              made from them (camera registers, speaker tuning)
+  RUN         the mounts; sensors/, the file tree hexagonrpcd serves to the
+              sensor DSP; wlan-address and bluetooth-address, root's alone
+
+A part the phone lacks is reported and left out; the rest still works. What
+is read where, and the edits the sensor DSP needs, are SurfaceDuoLinux's and
+OpenDuo1's findings (docs/research/SURFACE_DUO_1_PRIOR_ART.md).
+"""
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path[:0] = [os.environ.get("MARATHON_PYTHON", "/usr/lib/marathon/python"),
+                os.environ.get("DUO_PYTHON", "/usr/lib/marathon/duo")]
+import duo_imx351
+import marathon_lp
+
+LABELS = Path("/dev/disk/by-partlabel")
+TQFTP = Path("/var/lib/tqftpserv")
+UPDATES = Path("/usr/lib/firmware/updates")
+RUN = Path("/run/duo")
+# What a partition that is not as expected raises: that part is left out.
+FAULTS = (OSError, ValueError, struct.error, shutil.Error, subprocess.SubprocessError)
+SOC = Path("/sys/devices/soc0")
+TUNING = "/usr/libexec/surface-duo-speaker-tuning"
+SECTOR = marathon_lp.SECTOR
+MICROSOFT = "qcom/sm8150/microsoft"
+WLAN = "ath10k/WCN3990/hw1.0"
+# This sensor firmware picks the Duo's configuration by these.
+SOCINFO = {"hw_platform": "Surface", "platform_subtype": "MP_A", "platform_subtype_id": "16",
+           "platform_version": "65536"}
+
+
+def say(level, message):
+    print(f"<{level}>{message}", flush=True)
+
+
+def slot(cmdline):
+    """The A/B slot whose firmware goes with this start."""
+    found = re.search(r"\bandroidboot\.slot_suffix=_([ab])\b", cmdline)
+    return found.group(1) if found else "a"
+
+
+def mount(device, name, kind, *options):
+    """DEVICE on RUN/NAME, read-only, or None."""
+    at = RUN / name
+    at.mkdir(parents=True, exist_ok=True)
+    if os.path.ismount(at):
+        return at
+    flags = ",".join(("ro", "nodev", "nosuid", "noexec", *options))
+    done = subprocess.run(["mount", "-t", kind, "-o", flags, str(device), str(at)], capture_output=True, text=True)
+    if done.returncode:
+        say(4, f"{name}: {done.stderr.strip() or 'not mounted'}")
+        return None
+    return at
+
+
+def wait(label):
+    device = LABELS / label
+    subprocess.run(["udevadm", "wait", "--timeout=15", str(device)], check=False, capture_output=True)
+    return device
+
+
+def vendor(which):
+    """The vendor partition of slot WHICH, inside super."""
+    device, name = str(wait("super")), f"vendor_{which}"
+    try:
+        runs = marathon_lp.partitions(device, marathon_lp.slot_of(name)).get(name)
+    except FAULTS as error:
+        say(4, f"vendor: {error}")
+        return None
+    if not runs or None in runs:
+        say(4, f"vendor: super has no plain {name}")
+        return None
+    table, at = "", 0
+    for offset, length in runs:
+        table += f"{at} {length // SECTOR} linear {device} {offset // SECTOR}\n"
+        at += length // SECTOR
+    mapped = Path("/dev/mapper/duo-vendor")
+    if not mapped.exists():
+        done = subprocess.run(["dmsetup", "create", "--readonly", mapped.name], input=table, text=True,
+                              capture_output=True)
+        if done.returncode:
+            say(4, f"vendor: {done.stderr.strip()}")
+            return None
+    return mount(mapped, "vendor", "ext4", "noload")
+
+
+def link(source, name):
+    """NAME, under UPDATES, as SOURCE."""
+    at = UPDATES / name
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.unlink(missing_ok=True)
+    at.symlink_to(source)
+
+
+def modem_files(modem):
+    count = 0
+    for f in sorted((modem / "image").iterdir()):
+        if f.is_file():
+            link(f, f"{MICROSOFT}/{f.name}")
+            count += 1
+    board = modem / "image/bdwlan.bin"
+    if board.is_file():
+        link(board, f"{WLAN}/board.bin")
+        # ath10k asks for board-2.bin first, and linux-firmware's, for other
+        # WCN3990 boards, crashes this one. One it cannot parse makes it go
+        # on to board.bin.
+        (UPDATES / WLAN / "board-2.bin").write_text("Not used: board.bin is this phone's.\n")
+    say(6, f"modem partition: {count} files" + ("" if board.is_file() else ", but no Wi-Fi board file"))
+
+
+def vendor_files(root):
+    names = {"qcom": ["a630_sqe.fw", "a640_gmu.bin", *(f.name for f in (root / "firmware").glob("a640_zap.*"))],
+             "qcom/sm8150": [f.name for f in (root / "firmware").glob("ipa_fws.*")]}
+    for folder, files in names.items():
+        for name in files:
+            if (root / "firmware" / name).is_file():
+                link(root / "firmware" / name, f"{folder}/{name}")
+            else:
+                say(4, f"vendor partition: no {name}")
+    module = root / "lib64/camera/com.qti.sensormodule.sony_imx351.bin"
+    try:
+        made = duo_imx351.convert(module.read_bytes())
+        at = UPDATES / "sony/imx351.bin"
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_bytes(made)
+    except (OSError, ValueError) as error:
+        say(4, f"camera: {error}")
+    done = subprocess.run([TUNING, str(root), str(UPDATES / MICROSOFT)], capture_output=True, text=True)
+    if done.returncode:
+        say(4, f"speaker: plays untuned: {done.stderr.strip().splitlines()[-1:] or done.returncode}")
+
+
+def sensor_files(root, dsp, persist):
+    """hexagonrpcd's file tree. The DSP writes to its registry, so that and
+    all else here is a copy in memory."""
+    at = RUN / "sensors"
+    shutil.rmtree(at, ignore_errors=True)
+    for folder in ("dsp", "sensors", "socinfo"):
+        (at / folder).mkdir(parents=True)
+    (at / "dsp/sdsp").symlink_to(dsp / "sdsp")
+    config = at / "sensors/config"
+    shutil.copytree(root / "etc/sensors/config", config)
+    (at / "sensors/sns_reg.conf").symlink_to(root / "etc/sensors/sns_reg_config")
+    for f in config.glob("surfaceduo_txc_*_a12.json"):
+        f.unlink()
+    # The light sensor's ask for an Android property hexagonrpcd cannot
+    # answer: ask for the SoC instead, which always holds.
+    for f in config.glob("surfaceduo_txc_*.json"):
+        f.write_text(re.sub(r'"ro\.build\.version\.release": *\[ *"11" *\]', '"soc_id": [ "339" ]', f.read_text()))
+    registry = persist / "sensors/registry/registry"
+    if registry.is_dir():
+        shutil.copytree(registry, at / "sensors/registry")
+    else:
+        say(4, "sensors: no calibration on persist")
+        (at / "sensors/registry").mkdir()
+    for name in ("soc_id", "revision"):
+        (at / "socinfo" / name).write_text((SOC / name).read_text())
+    for name, value in SOCINFO.items():
+        (at / "socinfo" / name).write_text(value + "\n")
+
+
+def modem_settings(persist):
+    """What Android keeps for the modem's file server (tqftpserv), copied."""
+    kept = persist / "rfs/msm/mpss"
+    if kept.is_dir():
+        shutil.copytree(kept, TQFTP, dirs_exist_ok=True, symlinks=True)
+
+
+def private(name, text):
+    """NAME under RUN, for root alone. An address is never logged."""
+    at = RUN / name
+    at.unlink(missing_ok=True)
+    with open(os.open(at, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(text + "\n")
+
+
+def usable(address):
+    """Six bytes that are one device's address."""
+    return len(address) == 6 and any(address) and not address[0] & 1
+
+
+def wlan_address(persist):
+    for name in ("wlan_mac.bin", "wlan/wlan_mac.bin"):
+        try:
+            text = (persist / name).read_text(errors="replace")
+        except OSError:
+            continue
+        found = re.search(r"^Intf0MacAddress=([0-9A-Fa-f]{12})", text, re.M)
+        if found and usable(bytes.fromhex(found.group(1))):
+            return bytes.fromhex(found.group(1)).hex(":")
+    return None
+
+
+def bluetooth_address(persist):
+    """persist holds 01 01 06, then the address, lowest byte first."""
+    try:
+        raw = (persist / "bluetooth/.bt_nv.bin").read_bytes()
+    except OSError:
+        return None
+    address = raw[3:9][::-1]
+    return address.hex(":").upper() if raw[:3] == b"\x01\x01\x06" and usable(address) else None
+
+
+def main():
+    RUN.mkdir(mode=0o755, exist_ok=True)
+    which = slot(Path("/proc/cmdline").read_text())
+    if not os.path.ismount(UPDATES):
+        subprocess.run(["mount", "-t", "tmpfs", "-o", "mode=0755,nosuid,nodev,noexec", "duo-firmware", str(UPDATES)],
+                       check=True)
+    modem = mount(wait(f"modem_{which}"), "modem", "vfat")
+    root = vendor(which)
+    dsp = mount(wait(f"dsp_{which}"), "dsp", "ext4", "noload")
+    persist = mount(wait("persist"), "persist", "ext4", "noload")
+    parts = [(modem_files, (modem,)), (vendor_files, (root,)), (sensor_files, (root, dsp, persist)),
+             (modem_settings, (persist,))]
+    for part, needs in parts:
+        if None in needs:
+            continue
+        try:
+            part(*needs)
+        except FAULTS as error:
+            say(4, f"{part.__name__.replace('_', ' ')}: {error}")
+    if persist:
+        for name, address in (("wlan-address", wlan_address(persist)),
+                              ("bluetooth-address", bluetooth_address(persist))):
+            if address:
+                private(name, address)
+            else:
+                say(4, f"persist has no {name.replace('-', ' ')}")
+        subprocess.run(["umount", str(persist)], check=False)
+    # Not one of them: nothing this phone needs was found.
+    return 0 if modem or root else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,46 @@
+From 3993a632b3ec837e58f5b850907a45de76421cf2 Mon Sep 17 00:00:00 2001
+From: atzero <atzandrew@gmail.com>
+Date: Fri, 11 Dec 2026 15:10:25 -0800
+Subject: [PATCH 12/12] drm/msm: align small GPU buffers to 64 KiB too
+
+Aligning only objects of 64 KiB and more still left CCU READ TRANSLATION
+faults on the Surface Duo. In a devcoredump from kwin_wayland the faulting
+iova was 0x105460000, and a 24 KiB buffer of that submit sat at
+0x10546a000: the same round-down to 64 KiB, below a small buffer.
+
+In per-process GPU VMs, align every object larger than one page.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/gpu/drm/msm/msm_gem_vma.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/msm/msm_gem_vma.c b/drivers/gpu/drm/msm/msm_gem_vma.c
+index dd534dece..187a25141 100644
+--- a/drivers/gpu/drm/msm/msm_gem_vma.c
++++ b/drivers/gpu/drm/msm/msm_gem_vma.c
+@@ -394,11 +394,20 @@ msm_gem_vma_new(struct drm_gpuvm *gpuvm, struct drm_gem_object *obj,
+ 		 * read below the buffer (iova = flag base rounded down to 64 KiB)
+ 		 * and fault. The downstream kgsl driver aligns every allocation of
+ 		 * 64 KiB or more to 64 KiB; do the same where the range allows it.
++		 *
++		 * Small render targets fault in the same way, so in per-process
++		 * GPU VMs align everything that can hold a UBWC surface (at least
++		 * a page of flags and a page of color).
++		 *
+ 		 * Fixed-address ranges (e.g. the GMU icache at 0x4000) keep page
+ 		 * alignment.
+ 		 */
++		bool align_64k = obj->size >= SZ_64K ||
++				 (obj->size > PAGE_SIZE &&
++				  vm->mmu->type == MSM_MMU_IOMMU_PAGETABLE);
++
+ 		ret = -ENOSPC;
+-		if (obj->size >= SZ_64K)
++		if (align_64k)
+ 			ret = drm_mm_insert_node_in_range(&vm->mm, &vma->node,
+ 							  obj->size, SZ_64K, 0,
+ 							  range_start, range_end, 0);
+-- 
+2.56.1
+

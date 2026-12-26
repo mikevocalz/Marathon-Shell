@@ -1,0 +1,97 @@
+# Bring-up, from memory only: README.md has the boot, what each part rests on
+# and what is still to be seen on a phone. There is no install or flash path.
+schema = 1
+vendor = "microsoft"
+codename = "epsilon"
+id = "microsoft-epsilon"
+name = "Surface Duo (1st generation)"
+manufacturer = "Microsoft"
+soc = "sm8150"
+dt_compatible = "microsoft,surface-duo"
+status = "bring-up"
+class = "phone"
+package = "device-microsoft-epsilon-marathon"
+
+[capabilities]
+carrier = false
+luks = false
+boot_counting = false
+ota = "generic"
+plymouth = true
+splash = "animated"
+eink = false
+deckard = false
+# Not yet integrated into Marathon's telephony stack.
+modem = false
+# Not yet: another mainline port reports a fix; not checked on Marathon.
+gnss = false
+# Not yet: the kernel driver, its register tables (duo-firmware) and
+# libcamera's sensor support are in the image; no picture taken on Marathon.
+camera = false
+nfc = false
+keyboard = false
+trackpad = false
+
+# mkosi builds the root alone; the wrapper packs it for memory beside the boot
+# image that takes it (scripts/duo).
+[build]
+target = "microsoft-epsilon"
+wrapper = "scripts/build-surface-duo-image.sh"
+bootloader = "none"
+
+# ABL fastboot RAM boot only. Never flash boot/vendor_boot/vbmeta or alter GPT.
+[boot]
+method = "fastboot-ramboot"
+partition_table = "gpt"
+
+[kernel]
+package = "linux-surface-duo"
+version = "7.3.8"
+
+[display]
+panel = "Dual Microsoft Surface Duo OLED (two independent 1350x1800 panels)"
+interface = "dsi"
+width = 1350
+height = 1800
+diagonal_in = 5.6
+# Stock Android's density: 540 units across each screen.
+scale_dpi = 400
+depth_bits = 8
+
+[input]
+touch = "One SPI controller for both screens (045E:0C01; surface-duo-touch driver)"
+keyboard = "none"
+
+[hardware]
+ram_mb = 6144
+modem = "Qualcomm SM8150 modem; Linux integration not validated in Marathon"
+gps = "Qualcomm GNSS; not validated in Marathon"
+wifi = "Qualcomm WCN3990 (ath10k; firmware sourced from device)"
+bluetooth = "Qualcomm WCN3990 (hci_qca)"
+battery = "Qualcomm SMB5 charger, SMB1381, and a BQ27742 fuel gauge for each half's pack"
+nfc = "none"
+cameras = "Sony IMX351 on the right half, for both directions"
+fingerprint = "FPC1020; experimental TrustZone path only, not supported by this profile"
+sensors = ["SLPI accelerometer", "SLPI compass", "SLPI hinge angle", "ambient light", "proximity", "Hall sensors"]
+quirks = [
+  "Two independently powered OLED panels, DSI-1 left and DSI-2 right: the shell has a window on each (docs/DUAL_SCREEN.md).",
+  "The hinge angle comes from the sensor processor (duo-hinge), not from an IIO channel; there is no lid switch, so duo-hinge makes one.",
+  "Firmware comes from the user's own phone on every start (duo-firmware); do not redistribute it.",
+  "ABL refuses fastboot boot unless slot a was made active in the same fastboot session.",
+  "RAM boot only. The device has no public EDL recovery path; do not publish or enable a permanent flashing workflow.",
+  "The internal storage is read-only to Marathon (59-duo-storage.rules): settings and files last until the restart.",
+]
+
+[profile]
+gpu_stack = "mesa-freedreno"
+gles_level = "3.2"
+# The true pitch: 2250 px of diagonal over 5.6 in.
+panel_dpi = 402
+force_dpi = 400
+display_technology = "oled"
+# The right panel's, the primary screen; the left one's follows.
+backlight = "ae96000.dsi.0"
+panel_dither = false
+cpu_governor = "schedutil"
+# 6 GB, less the root that stays in memory.
+runner_pool = 1

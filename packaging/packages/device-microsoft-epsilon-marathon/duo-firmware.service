@@ -1,0 +1,13 @@
+[Unit]
+Description=The Surface Duo's own firmware, from its Android partitions
+ConditionFirmware=device-tree-compatible(microsoft,surface-duo)
+DefaultDependencies=no
+After=systemd-udev-trigger.service systemd-tmpfiles-setup-dev.service
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marathon/duo-firmware
+# It runs before sysinit.target: a stuck mount must not hold the boot.
+TimeoutStartSec=90

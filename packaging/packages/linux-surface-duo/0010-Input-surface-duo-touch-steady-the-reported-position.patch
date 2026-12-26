@@ -1,0 +1,187 @@
+From 1dca174f3e82af714ccf6c6cf676b61339737794 Mon Sep 17 00:00:00 2001
+From: atzero <atzandrew@gmail.com>
+Date: Fri, 11 Dec 2026 14:46:06 -0800
+Subject: [PATCH] Input: surface-duo-touch - steady the reported position
+
+A resting finger wandered by about 11 pixels, and nearly half of all taps
+moved more than 20, enough for toolkits to take them for drags.
+
+Cells at the rim of a touch counted in full as soon as they crossed the
+noise threshold. Weight them from the threshold up instead. Report the
+first position until the finger has moved by 1.5 mm, ignore the last
+frames of a lifting finger, and smooth slow movement.
+
+On the recorded taps, those moving more than 25 pixels drop from 43% to 5%.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../input/touchscreen/surface-duo-heatmap.c   | 75 ++++++++++++++++++-
+ .../input/touchscreen/surface-duo-heatmap.h   | 17 +++++
+ drivers/input/touchscreen/surface-duo-touch.c |  8 +-
+ 3 files changed, 94 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/input/touchscreen/surface-duo-heatmap.c b/drivers/input/touchscreen/surface-duo-heatmap.c
+index 0cb6de984..d5699e30b 100644
+--- a/drivers/input/touchscreen/surface-duo-heatmap.c
++++ b/drivers/input/touchscreen/surface-duo-heatmap.c
+@@ -25,6 +25,13 @@
+ #define DUO_PEAK_MIN		24	/* weaker blobs are not a touch */
+ #define DUO_PALM_AREA		36	/* connected cells; fingers stay below 27 */
+ 
++/* Position filter, distances in 1/16 pixel (the panels have 16 pixels per mm) */
++#define DUO_PX			16
++#define DUO_SLOP		(24 * DUO_PX)	/* a tap rolls less than this */
++#define DUO_FAST		(40 * DUO_PX)	/* no smoothing from this step on */
++#define DUO_LIFT_STEP		(60 * DUO_PX)	/* a larger step is a real move */
++#define DUO_LIFT_FRAMES		3
++
+ /* Positions in 1/256 cell */
+ #define DUO_SUB			256
+ 
+@@ -150,6 +157,7 @@ int duo_heatmap_detect(struct duo_heatmap *hm, const u8 *raw,
+ 		int row = cell / DUO_COLS, col = cell % DUO_COLS;
+ 		u8 level = hm->level[cell];
+ 		struct duo_blob *blob;
++		unsigned int weight;
+ 		u8 best = 0;
+ 		int r, c;
+ 
+@@ -191,9 +199,14 @@ int duo_heatmap_detect(struct duo_heatmap *hm, const u8 *raw,
+ 		}
+ 
+ 		blob = &hm->blob[best];
+-		blob->sum += level;
+-		blob->sum_row += level * row;
+-		blob->sum_col += level * col;
++		/*
++		 * Weight from the threshold up, so that a cell at the rim fades
++		 * in instead of pulling the position when it crosses it.
++		 */
++		weight = level - DUO_CELL_MIN + 1;
++		blob->sum += weight;
++		blob->sum_row += weight * row;
++		blob->sum_col += weight * col;
+ 		blob->area++;
+ 		hm->blob[duo_region(hm, best)].region_area++;
+ 		hm->label[cell] = best;
+@@ -221,3 +234,59 @@ int duo_heatmap_detect(struct duo_heatmap *hm, const u8 *raw,
+ 
+ 	return found;
+ }
++
++void duo_filter_start(struct duo_filter *f, const struct duo_contact *c)
++{
++	*f = (struct duo_filter) {
++		.x = c->x * DUO_PX,
++		.y = c->y * DUO_PX,
++		.anchor_x = c->x * DUO_PX,
++		.anchor_y = c->y * DUO_PX,
++		.peak = c->peak,
++	};
++}
++
++/*
++ * A fingertip rolls while it presses and lifts, far enough for a tap to pass as
++ * a drag. Report the first position until the finger has left it by DUO_SLOP,
++ * then catch up over a few frames. Smooth slow movement, follow fast movement.
++ */
++void duo_filter_update(struct duo_filter *f, const struct duo_contact *c,
++		       int *x, int *y)
++{
++	int dx = c->x * DUO_PX - f->x, dy = c->y * DUO_PX - f->y;
++	int step = int_sqrt(dx * dx + dy * dy);
++
++	f->peak = max(f->peak, c->peak);
++
++	/* What is left of a lifting finger is off centre, for a few frames */
++	if (c->peak < f->peak / 2 && step < DUO_LIFT_STEP &&
++	    f->lift_frames < DUO_LIFT_FRAMES) {
++		f->lift_frames++;
++	} else {
++		if (c->peak >= f->peak / 2)
++			f->lift_frames = 0;
++
++		step = clamp(step, DUO_FAST / 10, DUO_FAST);
++		f->x += dx * step / DUO_FAST;
++		f->y += dy * step / DUO_FAST;
++
++		if (f->moving) {
++			f->off_x = f->off_x * 7 / 10;
++			f->off_y = f->off_y * 7 / 10;
++		} else {
++			dx = f->anchor_x - f->x;
++			dy = f->anchor_y - f->y;
++			if (dx * dx + dy * dy > DUO_SLOP * DUO_SLOP) {
++				f->moving = true;
++				f->off_x = dx * 7 / 10;
++				f->off_y = dy * 7 / 10;
++			}
++		}
++	}
++
++	*x = f->moving ? f->x + f->off_x : f->anchor_x;
++	*y = f->moving ? f->y + f->off_y : f->anchor_y;
++	*x = clamp((*x + DUO_PX / 2) / DUO_PX, 0, DUO_RES_X - 1);
++	*y = clamp((*y + DUO_PX / 2) / DUO_PX, 0, DUO_RES_Y - 1);
++}
+diff --git a/drivers/input/touchscreen/surface-duo-heatmap.h b/drivers/input/touchscreen/surface-duo-heatmap.h
+index 26992c3cb..f837ed9b9 100644
+--- a/drivers/input/touchscreen/surface-duo-heatmap.h
++++ b/drivers/input/touchscreen/surface-duo-heatmap.h
+@@ -52,6 +52,23 @@ struct duo_heatmap {
+ 	struct duo_blob blob[DUO_MAX_BLOBS + 1];
+ };
+ 
++/* Position filter for one finger, positions in 1/16 pixel */
++struct duo_filter {
++	int x;			/* smoothed */
++	int y;
++	int anchor_x;		/* reported until the finger really moves */
++	int anchor_y;
++	int off_x;		/* reported minus smoothed, fades out */
++	int off_y;
++	unsigned int peak;	/* strongest so far */
++	unsigned int lift_frames;
++	bool moving;
++};
++
++void duo_filter_start(struct duo_filter *f, const struct duo_contact *c);
++void duo_filter_update(struct duo_filter *f, const struct duo_contact *c,
++		       int *x, int *y);
++
+ int duo_heatmap_detect(struct duo_heatmap *hm, const u8 *raw,
+ 		       struct duo_contact *out);
+ 
+diff --git a/drivers/input/touchscreen/surface-duo-touch.c b/drivers/input/touchscreen/surface-duo-touch.c
+index 3085eeb62..0aa168bb6 100644
+--- a/drivers/input/touchscreen/surface-duo-touch.c
++++ b/drivers/input/touchscreen/surface-duo-touch.c
+@@ -76,6 +76,7 @@
+ #define DUO_MAX_RESTARTS		5
+ 
+ struct duo_track {
++	struct duo_filter filter;
+ 	int x;
+ 	int y;
+ 	u8 held;
+@@ -196,13 +197,14 @@ static void duo_touch_report(struct duo_screen *screen,
+ 			continue;
+ 
+ 		t = &screen->track[slot[i]];
+-		if (!t->active)
++		if (!t->active) {
+ 			t->palm = screen->palm_frames;
++			duo_filter_start(&t->filter, &contact[i]);
++		}
+ 		t->palm |= contact[i].palm;
+ 		t->active = true;
+ 		t->held = 0;
+-		t->x = pos[i].x;
+-		t->y = pos[i].y;
++		duo_filter_update(&t->filter, &contact[i], &t->x, &t->y);
+ 		__set_bit(slot[i], &seen);
+ 
+ 		input_mt_slot(input, slot[i]);
+-- 
+2.56.1
+

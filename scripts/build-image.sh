@@ -326,6 +326,18 @@ if [ "$DEVICE" = jolla-jp2601 ]; then
     APORT=tensorflow-lite NO_DEPS=1 build_if_missing "tensorflow-lite" 'tensorflow-lite-[0-9]*.apk' \
         "$LIB/build-aport-apk.sh" "$APORTS_DIR/tensorflow-lite/APKBUILD"
 fi
+# Surface Duo (1st generation): its kernel, device package, sound files and
+# the sensor processor's file server.
+if [ "$DEVICE" = microsoft-epsilon ]; then
+    for aport in "$APORTS_DIR"/linux-surface-duo "$APORTS_DIR"/device-microsoft-epsilon \
+        "$APORTS_DIR"/surface-duo-audio; do
+        name="$(basename "$aport")"
+        APORT="$name" NO_DEPS=1 build_if_missing "$name" "$name-[0-9]*.apk" \
+            "$LIB/build-aport-apk.sh" "$aport/APKBUILD"
+    done
+    APORT=hexagonrpcd-surface-duo build_if_missing "hexagonrpcd-surface-duo" 'hexagonrpcd-surface-duo-[0-9]*.apk' \
+        "$LIB/build-aport-apk.sh" "$APORTS_DIR/hexagonrpcd-surface-duo/APKBUILD"
+fi
 # marathon-shell's camera app builds against it (build-marathon-shell-apk.sh
 # installs it from mkosi.packages), on every device; the Q25's cameras also
 # need its software ISP patches, which postmarketOS's lacks.
@@ -481,6 +493,20 @@ if [ -n "$CARRIER" ]; then
     install -Dm644 -t "$EXTRA/usr/share/mkinitfs/modules" \
         "$MARATHON_IMAGE_SRC/carrier/mkinitfs/modules/50-marathon-carrier.modules"
     echo "==> userdata carrier: $(sed -n 's/^CARRIER_NAME=//p' "$CARRIER_CONF").rootfs_file="
+fi
+
+# A root whose bootloader only boots into memory (the manifest's boot.method,
+# the Surface Duo's) takes the root-only layout too, with no initramfs: the
+# RAM-boot image has its own (pipeline patch 0068, scripts/duo).
+RAMBOOT_CONF="$EXTRA/usr/share/marathon/ramboot.conf"
+rm -f "$RAMBOOT_CONF"
+if cap BOOT=fastboot-ramboot; then
+    if [ "$MARATHON_IMAGE_LAYOUT" != single ]; then
+        echo "error: $MARATHON_TARGET_DEVICE runs from memory, not MARATHON_IMAGE_LAYOUT=$MARATHON_IMAGE_LAYOUT" >&2
+        exit 1
+    fi
+    mkdir -p "$(dirname "$RAMBOOT_CONF")"
+    echo "# Runs from memory: scripts/duo." > "$RAMBOOT_CONF"
 fi
 
 if [ "$BUMP" -eq 1 ]; then

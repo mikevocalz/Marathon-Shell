@@ -943,6 +943,9 @@ int main(int argc, char *argv[]) {
         (bootArgs.open(QIODevice::ReadOnly) &&
          bootArgs.readAll().simplified().split(' ').contains("marathon.duo=1"));
     ctx->setContextProperty(QStringLiteral("DuoSimulator"), duoSimulator);
+    // The name of the phone's second panel, from its session script.
+    ctx->setContextProperty(QStringLiteral("CompanionScreenName"),
+                            qEnvironmentVariable("MARATHON_COMPANION_SCREEN"));
     ctx->setContextProperty(QStringLiteral("Platform"),
                             QVariantMap{{QStringLiteral("hasHardwareKeyboard"),
                                          marathon::device::has_hardware_keyboard()}});
@@ -1833,6 +1836,13 @@ int main(int argc, char *argv[]) {
 #endif
             }
         }
+#ifdef HAVE_WAYLAND
+        // The second panel's vblank is not the compositor's: by its own rate.
+        if (auto *second = compositorManager->compositor() ?
+                compositorManager->compositor()->companionWindow() :
+                nullptr)
+            new TouchResampler(second, second->contentItem());
+#endif
     }
 
     // The shell's single QQuickWindow is the root object (Main.qml Window).

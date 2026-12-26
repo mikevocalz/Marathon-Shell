@@ -1,11 +1,40 @@
 # Dual-screen Marathon
 
-Marathon supports one Qt window spanning two regions. The existing shell, lock
-screen, keyboard and foreground task stay in the first region. A scrollable
-launcher on the right or bottom opens apps in the first region. It uses the
-same filtered app model as Home and unloads while locked, during setup, when
-the screen turns off and during permission prompts. This mode does not drive
-two independent DRM outputs.
+Marathon supports two shapes of folding device. On one display with a hinge or
+crease across it, one Qt window spans two regions. On a phone with two panels,
+[each panel has a window](#two-screens). The rest of this page applies to both.
+
+The existing shell, lock screen, keyboard and foreground task stay in the first
+region, or on the primary screen. A scrollable launcher in the second opens
+apps in the first. It uses the same filtered app model as Home and unloads
+while locked, during setup, when the screen turns off and during permission
+prompts.
+
+## Two screens
+
+The device's session script names the second panel, by Qt's name for its DRM
+connector (`DSI1` for `DSI-1`), and says which touchscreen belongs to which
+output. The Surface Duo's
+[`duo-shell-session`](../packaging/packages/device-microsoft-epsilon-marathon/duo-shell-session)
+writes Qt's eglfs configuration and sets
+
+```sh
+export MARATHON_COMPANION_SCREEN=DSI1
+```
+
+The posture sample is the same one, in the coordinates of both panels and the
+gap between them. For the Duo that is 2784 × 1800 with the hinge from 1350 to 1434. It
+must match the two panels' real sizes, or the shell stays on one screen.
+
+The second panel is on only while both screens are in use. Locking, folding back,
+a permission prompt, Quick Settings and a missing hinge sensor hide what is on it
+and leave it black. After five seconds the compositor stops its CRTC, and at once
+when the phone's display goes off. A phone with a backlight per panel names
+the primary one in its profile (`BACKLIGHT`), and the other follows it.
+
+Apps still see one `wl_output`, the primary screen's. An app moved to the second
+screen keeps its surface and gets its frame callbacks from that screen's own
+frames. A hardware keyboard types into the screen whose app was touched last.
 
 ## Run two apps
 

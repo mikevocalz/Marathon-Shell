@@ -1,0 +1,13 @@
+[Unit]
+Description=Surface Duo modem, which runs the Wi-Fi firmware
+ConditionFirmware=device-tree-compatible(microsoft,surface-duo)
+Requires=rmtfs.service tqftpserv.service
+After=rmtfs.service tqftpserv.service duo-dsps.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marathon/duo-remoteproc modem
+
+[Install]
+WantedBy=multi-user.target

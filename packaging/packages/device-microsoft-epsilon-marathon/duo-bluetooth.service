@@ -1,0 +1,15 @@
+[Unit]
+Description=Surface Duo Bluetooth
+ConditionFirmware=device-tree-compatible(microsoft,surface-duo)
+# The same chip as Wi-Fi's: not while the modem starts that.
+After=duo-firmware.service duo-modem.service
+Before=bluetooth.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marathon/duo-bluetooth
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

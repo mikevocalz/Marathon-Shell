@@ -1,0 +1,76 @@
+From 57600b8177e23e7fef1f12851d115352625a4663 Mon Sep 17 00:00:00 2001
+From: atzero <atzandrew@gmail.com>
+Date: Mon, 21 Dec 2026 11:07:27 -0800
+Subject: [PATCH 27/28] power: supply: bq27xxx: report the BQ27742 cell
+ protector in health
+
+The BQ27742 has an integrated cell protector. Read ProtectorStatus
+(0x6d), ProtectorState (0x78) and SafetyStatus (0x1a) the way the
+Surface Duo's battery manager does: over-voltage gives health
+"Over voltage", the other protector faults "Unspecified failure". A
+failed read falls back to the flag-based health.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/power/supply/bq27xxx_battery.c | 40 ++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
+index cd30993b8..0569234ad 100644
+--- a/drivers/power/supply/bq27xxx_battery.c
++++ b/drivers/power/supply/bq27xxx_battery.c
+@@ -1821,11 +1821,51 @@ static bool bq27xxx_battery_capacity_inaccurate(struct bq27xxx_device_info *di,
+ 		return false;
+ }
+ 
++/*
++ * BQ27742 cell protector, as the Surface Duo's battery manager reads it:
++ * ProtectorStatus (0x6d) bit 3 and SafetyStatus (0x1a) bit 1 flag over-voltage,
++ * ProtectorStatus bits 0-2 and ProtectorState (0x78) bits 2-3 flag other faults.
++ */
++#define BQ27742_REG_SAFETY_STATUS	0x1a
++#define BQ27742_REG_PROTECTOR_STATUS	0x6d
++#define BQ27742_REG_PROTECTOR_STATE	0x78
++#define BQ27742_PROTSTATUS_FAULT_BITS	0x07
++#define BQ27742_PROTSTATUS_OVP		BIT(3)
++#define BQ27742_PROTSTATE_FAULT_BITS	0x0c
++#define BQ27742_SAFETYSTATUS_OVP	BIT(1)
++
++static int bq27742_protector_health(struct bq27xxx_device_info *di)
++{
++	int prot_status, prot_state, safety;
++
++	prot_status = di->bus.read(di, BQ27742_REG_PROTECTOR_STATUS, false);
++	prot_state = di->bus.read(di, BQ27742_REG_PROTECTOR_STATE, false);
++	safety = di->bus.read(di, BQ27742_REG_SAFETY_STATUS, false);
++	if (prot_status < 0 || prot_state < 0 || safety < 0)
++		return POWER_SUPPLY_HEALTH_UNKNOWN;
++
++	if ((prot_status & BQ27742_PROTSTATUS_OVP) || (safety & BQ27742_SAFETYSTATUS_OVP))
++		return POWER_SUPPLY_HEALTH_OVERVOLTAGE;
++	if ((prot_status & BQ27742_PROTSTATUS_FAULT_BITS) ||
++	    (prot_state & BQ27742_PROTSTATE_FAULT_BITS))
++		return POWER_SUPPLY_HEALTH_UNSPEC_FAILURE;
++	return POWER_SUPPLY_HEALTH_GOOD;
++}
++
+ static int bq27xxx_battery_read_health(struct bq27xxx_device_info *di,
+ 				       union power_supply_propval *val)
+ {
+ 	int health;
+ 
++	if (di->chip == BQ27742) {
++		health = bq27742_protector_health(di);
++		/* a failed read falls back to the flag-based health below */
++		if (health != POWER_SUPPLY_HEALTH_GOOD && health != POWER_SUPPLY_HEALTH_UNKNOWN) {
++			val->intval = health;
++			return 0;
++		}
++	}
++
+ 	/* Unlikely but important to return first */
+ 	if (unlikely(bq27xxx_battery_overtemp(di, di->cache.flags)))
+ 		health = POWER_SUPPLY_HEALTH_OVERHEAT;
+-- 
+2.56.1
+

@@ -1,0 +1,143 @@
+# Microsoft Surface Duo 1 (Epsilon) — Marathon port plan
+
+**Status: every part is written and checked without a phone; none has run on one.** This document records the external hardware work, what Marathon has now, and the safety rules. [The device's README](../devices/microsoft/epsilon/README.md) has the build and boot steps and lists what was checked and how. Do not interpret a Linux port working on this phone as proof that Marathon works on it.
+
+## Hardware identity
+
+- Device: Microsoft Surface Duo, first generation; codename `epsilon`.
+- SoC: Qualcomm Snapdragon 855 / SM8150; Adreno 640.
+- Display: two independent 1350 × 1800 OLED panels, scanned by one SPI touch controller that reports each screen separately.
+- Mainline Linux DT compatible: `microsoft,surface-duo`.
+- Marathon manifests: `devices/microsoft/epsilon/device.toml`, `socs/sm8150.toml`.
+
+## Prior art
+
+[SURFACE_DUO_1_PRIOR_ART.md](research/SURFACE_DUO_1_PRIOR_ART.md) lists Linux and Android prior art, revisions, licenses and subsystem gaps. [SURFACE_DUO_PROJECT_MU_UEFI.md](../research/SURFACE_DUO_PROJECT_MU_UEFI.md) audits the exact-device Project Mu / Andromeda UEFI work, BootShim, build scripts, hardware initialization, licensing and safe boot strategy. Check both before starting any driver, boot target or service.
+
+## Existing Marathon work
+
+- [PR #23 — Duo simulator, native companion windows and Linux hinge input](https://github.com/mikevocalz/Marathon-Shell/pull/23) is merged.
+- `docs/DUAL_SCREEN.md` provides a posture simulator, companion-window workflow, fold-layout contract and generic IIO hinge reader.
+- `scripts/device/fold-layout.sh` accepts classified posture/geometry events.
+- The shell has a window on each of the Duo's panels, with the second panel's power, backlight and frame pacing handled apart (`docs/DUAL_SCREEN.md`, Two screens).
+- `scripts/device/hinge.py` reads the hinge angle from a file that `duo-hinge` keeps, because the Duo's hinge is a sensor-DSP sensor and not a Linux IIO channel.
+
+## The port's parts
+
+| Part | State | Where |
+|---|---|---|
+| Kernel | Linux 7.3.8 with 28 SurfaceDuoLinux patches and one of ours for restarting. Builds; boots in QEMU | `packaging/packages/linux-surface-duo` |
+| Board boot | RAM-boot image builder, memory loader and host script. No flash command exists in it | `scripts/duo`, `scripts/build-surface-duo-image.sh` |
+| Displays | A window and an output for each panel | `shell/src/wayland/companionscreen.cpp`, `duo-shell-session` |
+| Touch | Each controller half mapped to its own output | `60-duo-display.rules`, `duo-shell-session` |
+| Posture | Hinge angle to the shell, and a lid switch made from it | `duo-hinge`, `duo-hinge-session.service` |
+| Firmware | Read from the user's own phone at every start, never shipped | `duo-firmware` |
+| Audio, Wi-Fi, Bluetooth, sensors, camera | Services and configuration in place | `device-microsoft-epsilon-marathon`, `surface-duo-audio`, `libcamera` |
+| Graphics | Freedreno and Turnip selected, MSAA off until measured | `devices/microsoft/epsilon/device.toml` |
+
+What remains needs a phone, in this order:
+
+1. Boot the RAM shell and read the kernel log. Then boot Marathon.
+2. Check both panels, touch on each, and every posture.
+3. Check Wi-Fi, Bluetooth, sound, sensors, charging and the camera one at a time. Set a capability in the manifest only after its test passes.
+4. Add Linux-duo's call-audio and modem patches one group at a time for telephony.
+
+## Kernel strategy
+
+| Track | Use | Decision |
+|---|---|---|
+| Mainline 7.3 longterm | SurfaceDuoLinux `patches-7.3.8`, then selected Linux-duo patches | Preferred. All 29 and all 85 patches apply to their tagged kernels. The first set builds as `linux-surface-duo`; the second has not been built here. |
+| Vendor | Microsoft 4.14 + Droidian/Phosh/Matrix adaptations | Research and fallback only. It has broader existing device functionality but is obsolete and carries a long-term security burden. |
+
+Do not combine patches from different kernel bases without rebasing and testing. Keep kernel patches in a separately reviewable, reproducible package rather than copying another distro's full rootfs.
+
+## Boot-chain research — Project Mu / Andromeda UEFI
+
+[Project Mu Epsilon UEFI research](../research/SURFACE_DUO_PROJECT_MU_UEFI.md) documents the exact-device UEFI implementation, its published hardware support, Epsilon build and BootShim scripts, boot-image wrapping, license/provenance checks and possible lessons for Linux bring-up.
+
+**Decision:** use Project Mu as a read-only hardware-initialization and boot-chain reference. It is not a ready-made Linux bootloader, Linux drivers, accelerated graphics stack or dual-output compositor. Keep stock-bootloader `fastboot boot` RAM boot as the default first bring-up path. Any optional UEFI experiment must be separately gated, disposable and recovery-tested; no persistent UEFI installation or flashing is part of this PR.
+
+
+## Safety gates
+
+- Preserve the stock Android installation and bootloader state.
+- Use only documented RAM boot (`fastboot boot`) for initial bring-up.
+- Never relock the bootloader, enroll a custom key, or write GPT, boot, vendor_boot, dtbo or vbmeta.
+- `fastboot --set-active=a` is allowed only immediately before `fastboot boot`, which the Duo refuses without it. Other ports report that the selection does not survive a reboot. Record `fastboot getvar current-slot` before and after, and stop if it persists. Never change slots from Linux.
+- Linux Duo Bench reports that `reboot` hangs. Kernel patch 0030 restarts through PS_HOLD instead; until that is seen to work, hold the power button if a restart does not come.
+- The phone's storage stays read-only to Marathon: the loader and `59-duo-storage.rules` set it, and `rmtfs` keeps the modem's writes in memory.
+- Watch both battery temperatures during any charging test.
+- Do not ship an installer, flasher or destructive recovery workflow in this port.
+- Test one kernel/device-tree change per boot cycle; keep serial/USB recovery notes and hashes.
+- Stop if the exact hardware revision, bootloader state or image provenance is uncertain.
+
+## Skills, rosters and agents
+
+### Skills
+
+Load the skill before the work it covers and keep its output with the change. These are guidance, not dependencies to add to the shell or image.
+
+| Skill | Use here | Output |
+|---|---|---|
+| Margelo [`cpp`](https://github.com/margelo/react-native-skills/blob/d774c5108c38ecf33dd9ecef5c55ee699ce268d0/skills/cpp/SKILL.md) | Compositor outputs, touch mapping, sensor bridge | Ownership and thread notes, native tests |
+| Margelo [`api-design`](https://github.com/margelo/react-native-skills/blob/d774c5108c38ecf33dd9ecef5c55ee699ce268d0/skills/api-design/SKILL.md) | Posture and output contracts | Call-site review with failure and cleanup cases |
+| Margelo [`build-nitro-modules`](https://github.com/margelo/react-native-skills/blob/d774c5108c38ecf33dd9ecef5c55ee699ce268d0/skills/build-nitro-modules/SKILL.md) | Only for a React Native client that reads posture | Spec, generated code and lifecycle test in the client project |
+| Callstack [`react-native-best-practices`](https://github.com/callstackincubator/agent-skills/blob/59e9d17446a248b21d86f078fcd0bd2d36db1ca4/skills/react-native-best-practices/SKILL.md) | Same client only | Measured startup and frame results |
+| [everything-claude-code](https://github.com/WorldFlowAI/everything-claude-code/tree/432485ba6b92c14fb357276a98957f348bcff9ee) `security-review`, `tdd-workflow`, `verification-loop` | Firmware import, manifest and bridge | Findings, failing test first, check log |
+| [no-ai-slop](https://github.com/petergyang/no-ai-slop/tree/000650b156983f5159695b441477f4e63b25dc85) | Docs, comments and PR text | Edited text |
+
+Design skills run in this order. They come from Claude's design and engineering plugins, so confirm they are available in the session first.
+
+| Step | Skill | Output |
+|---|---|---|
+| 1 | `user-research` | One-hand, two-hand, laptop and folded-back tasks to support |
+| 2 | Mobbin, once per screen | Inspected links for lock, home, two-app view, keyboard, task switcher, quick settings and Settings |
+| 3 | `design-system` | Marathon and Keel roles used, with gaps |
+| 4 | `ux-copy` | Labels for moving apps between screens, and sensor-loss messages |
+| 5 | `frontend-design` | Layout for each posture around the 84 px hinge |
+| 6 | `accessibility-review` | Target size, contrast, reach and focus order on both screens |
+| 7 | `design-critique` | Ranked issues before code |
+| 8 | `design-handoff` | Geometry, states and transitions for each posture |
+| 9 | `code-review` | Findings on the finished change |
+
+Mobbin covers apps and websites, not dual-screen operating systems. Use it for content structure and PR #23 for fold behaviour.
+
+### Engineering roster
+
+Names mark whose published work sets the bar. They are not contributors to Marathon and imply no endorsement. Kernel and U-Boot roles are from the `MAINTAINERS` files in Linux v7.3.8 and U-Boot `904d52b`.
+
+| Area | People |
+|---|---|
+| Qualcomm SoC and device trees | Bjorn Andersson, Konrad Dybcio |
+| Adreno and MSM display | Rob Clark, Dmitry Baryshkov, Akhil P Oommen |
+| FastRPC and Qualcomm audio | Srinivas Kandagatla |
+| Charger and Snapdragon U-Boot | Casey Connolly, Neil Armstrong |
+| Camera and UFS | Bryan O'Donoghue, Manivannan Sadhasivam |
+| Sensor DSP access | Dylan Van Assche, author of libssc |
+| HID over SPI | Dmitry Antipov, Jingyuan Liang, Angela Czubak |
+| Surface Duo ports | Bryson (Linux Duo Bench), atzandrew (SurfaceDuoLinux), Macieqowski (Linux-duo), zer0yu (OpenDuo1), Gustave Monce (Duo UEFI) |
+| Qt Quick and Qt internals | Lars Knoll, Ulf Hermann, Shawn Rutledge |
+| Nitro and JSI, client work only | Marc Rousavy |
+| Marathon | Patrick Quinn |
+
+### Design and agency roster
+
+| Group | Reference | Lesson |
+|---|---|---|
+| Designers | [Ralf Groene](https://www.fastcompany.com/90538955/the-many-sides-of-microsofts-two-screen-suface-duo-phone), chief designer, and [Scott Schenone](https://wallpaper.com/technology/microsofts-surface-duo-says-that-two-screens-are-twice-as-good-as-one), Surface mobile design | Treat the hinge as part of the interface |
+| Design agency | The Astonishing Tribe (TAT) | Direct manipulation and continuity between panes |
+| Development agencies | [Linaro](https://www.linaro.org/) for Qualcomm mainline, [KDAB](https://www.kdab.com/) for Qt, [Margelo](https://margelo.com/) and [Callstack](https://www.callstack.com/) for native clients | Upstream first, measured changes |
+
+### Agent lanes
+
+Each lane is a separate subagent with its own files. A reviewer that wrote none of the code checks each result.
+
+| Lane | Owns | Done when |
+|---|---|---|
+| Kernel | `linux-surface-duo` package | Builds from pinned sources with a provenance list |
+| Boot | RAM-boot image target | Image passes size and device-tree checks; no write command exists |
+| Posture | `duo-hinge` | Recorded samples produce the expected fold events, including sensor loss |
+| Displays | Two compositor outputs and touch mapping | Simulator and two-output VM tests pass, then both panels on hardware |
+| Experience | Posture layouts | Design steps 1 to 8 are complete |
+| Boot-chain audit | Project Mu / BootShim research | Epsilon platform initialization, image handoff and license/provenance review documented; no persistent flash path |
+| Review | Licenses, safety and evidence | Every capability set to true links to a device test |

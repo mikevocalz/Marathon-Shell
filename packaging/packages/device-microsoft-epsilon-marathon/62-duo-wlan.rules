@@ -1,0 +1,3 @@
+# ath10k finds no address on this board and picks a random one each start:
+# give the interface the phone's own.
+ACTION=="add", SUBSYSTEM=="net", DRIVERS=="ath10k_snoc", TEST=="/run/duo/wlan-address", RUN+="/usr/libexec/marathon/duo-wlan-address $name"

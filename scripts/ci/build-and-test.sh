@@ -6,6 +6,7 @@
 #   podman run --rm -v "$PWD:/src:ro" docker.io/library/alpine:3.25 /src/scripts/ci/build-and-test.sh
 set -eu
 
+# QTest prints a crashed suite's stack trace where gdb is installed.
 apk add --no-cache \
 	bash build-base cmake samurai pkgconf git python3 py3-jsonschema cargo rust-clippy rustfmt \
 	qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qtwayland-dev \
@@ -14,8 +15,8 @@ apk add --no-cache \
 	hunspell-dev hunspell-en-us pulseaudio-dev pipewire-dev wayland-dev wayland-protocols \
 	mesa-dev libdrm-dev dbus dbus-dev eudev-dev libinput-dev linux-pam-dev sqlite-dev \
 	rpm findutils coreutils cryptsetup pipewire wireplumber pipewire-tools zstd e2fsprogs \
-	e2fsprogs-extra erofs-utils tar gnupg dosfstools mtools sfdisk blkid android-tools sccache \
-	qt6-qtbase-private-dev qt6-qtdeclarative-private-dev mlite-dev dconf-dev font-noto
+	e2fsprogs-extra erofs-utils tar gnupg dosfstools dtc cpio gzip mtools sfdisk blkid android-tools sccache \
+	qt6-qtbase-private-dev qt6-qtdeclarative-private-dev mlite-dev dconf-dev font-noto gdb
 
 # ci.yml mounts a cache kept between runs at /cache, and Keel's qml dir for
 # this keel-silica/ and Qt at /keel/qml; without them the build starts cold.
