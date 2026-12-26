@@ -9,6 +9,7 @@ use std::mem::{align_of, offset_of, size_of};
 use std::ptr::{null, null_mut};
 
 use super::*;
+use marathon_media_core::RESERVE;
 
 /// The layouts `include/marathon_media_core.h` declares (LP64), also
 /// pinned by `static_assert`s in `tests/harness.cpp`.
@@ -416,11 +417,12 @@ fn close_stops_a_scan_running_on_another_thread() {
 
 #[test]
 fn import_reports_storage_full_and_uses_the_trash() {
-    let f = open_with(2, Some(0));
+    // One byte short of the reserve: full, though a 40-byte photo would fit.
+    let f = open_with(2, Some(RESERVE - 1));
     let mut err = zeroed();
     let mut cap = MmcCapacity::default();
     assert_eq!(unsafe { mmc_capacity(f.lib, &mut cap, &mut err) }, MMC_OK);
-    assert_eq!(cap.total_bytes, cap.used_bytes);
+    assert_eq!(cap.total_bytes - cap.used_bytes, RESERVE - 1);
     assert_eq!((cap.photos_remaining, cap.trash_days), (0, 30));
 
     let photo = [7_u8; 40];

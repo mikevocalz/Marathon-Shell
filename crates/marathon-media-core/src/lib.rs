@@ -4,8 +4,10 @@
 //! Linux; apps on QNX link it directly. No D-Bus, inotify or subprocess
 //! here: video thumbnails come from a [`VideoThumbnailer`] the host sets.
 
+mod block;
 mod edit;
 mod page;
+mod record;
 mod scan;
 mod schema;
 mod store;
@@ -20,14 +22,20 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+pub use block::{
+    BlockDevice, CBlockDevice, FileDevice, MemoryDevice, SectorRead, SectorWrite, SECTOR,
+};
 pub use edit::{
     apply_geometry, Crop, CropRect, Develop, Edit, EditError, ExportOptions, Filter, Geometry,
     Look, Recipe, Rotation, EXPOSURE_EV, FILTER_WARMTH, MAX_TILE_PIXELS, MAX_TILE_SIDE,
     NEUTRAL_KELVIN, TILE_SIDE, VIVID_SATURATION,
 };
 pub use page::{Cursor, Page, Query};
+pub use record::{
+    id_of, jpeg_size, path_of, Entry, Meta, Mount, RecordKind, RecordStore, MAX_EXTENTS,
+};
 pub use scan::{album, walk, Found, Kind};
-pub use store::{DirectoryStore, MemoryStore, Space, Store, STORAGE_FULL};
+pub use store::{DirectoryStore, MemoryStore, Space, Store, RESERVE, STORAGE_FULL, TYPICAL_PHOTO};
 pub use thumbs::{decodable, oriented_dimensions, thumb_path, thumbnail};
 pub use trash::{Purged, CLOCK_FLOOR_MS, TRASH_DAYS};
 
@@ -449,5 +457,7 @@ impl Library {
     }
 }
 
+#[cfg(test)]
+mod record_tests;
 #[cfg(test)]
 mod tests;

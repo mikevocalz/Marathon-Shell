@@ -2,8 +2,8 @@
 
 Build record of 2026-12-25 for `crates/marathon-media-core` and its probe
 `tools/qnx-probe` on `aarch64-unknown-qnx`, linked with the QNX SDP's `qcc`.
-Both link. Nothing ran on QNX: no device was used, and the build container has
-no QNX emulator or VM.
+Both link. The SDP-SQLite probe also ran on a QNX 8.0 kernel under QEMU (see
+[Probe on QNX under QEMU](#probe-on-qnx-under-qemu)). No device was used.
 
 ## Toolchain
 
@@ -162,10 +162,77 @@ tree has 72 crates (75 with `bundled`) and none of them either.
 | `file`, `readelf -d`, `readelf -l`, `readelf -p .comment`, `strip` | ran, output above |
 | `qx` with `-o /tmp/...` (outside `QX_ROOTS`) | refused, `qx: refusing output outside QX_ROOTS`, exit 1, nothing written |
 | Probe on macOS (host debug build, `cargo run --locked`, system SQLite) | `MCG_QNX_PROBE_OK sqlite=3.54.0 added=2 rows_after_reopen=2 pages=2 album=Probe preview=64x48`, exit 0 |
-| Probe on QNX | not run. The QNX binaries cannot run anywhere in this setup: the container has no `qemu-system-aarch64`, `qemu-aarch64` or `qvm`, and no binfmt handler for QNX binaries. No device was used |
+| Probe on QNX (SDP SQLite, QNX 8.0 under QEMU 11.1.4, `virt`, Cortex-A57 x2) | `MCG_QNX_PROBE_OK sqlite=3.50.4 added=2 rows_after_reopen=2 pages=2 album=Probe preview=64x48`, exit 0 |
+| Probe on QNX, bundled SQLite | not run |
+| Probe on a QNX device | not run. No device was used |
 
-Running the probe needs a QNX 8 aarch64 target with `libsqlite3.so.1` (the
-SDP variant) and a writable temp directory.
+## Probe on QNX under QEMU
+
+Run on 2026-12-25 from `local/marathon-qnx` at `3f85a9c9b`, with
+`tools/qnx-probe/Cargo.lock` regenerated as described under
+[Toolchain](#toolchain) (media-core now depends on `libc`; the old lockfile
+failed `--locked`). The probe that ran is the `sdp` build of
+`scripts/qnx/build-media-core.sh`: 2,384,344 B, SHA-256
+`bcacbb80f8b1559bbc9dd2b81725e3b271683f92d3b37cd4ba6ee9aab4599a2f`. The
+hashes in [Results](#results) are from the earlier build and no longer match
+this tree.
+
+`scripts/qnx/probe-qemu.build` is a mkifs build file for QEMU's aarch64
+`virt` machine. Load address (`0x40080000`), raw image format,
+`startup-qemu-virt` and the PL011 settings (`devc-serpl011 -e -F
+0x9000000,33`) are those of the SDP's own QEMU target in
+`host/common/mkqnximage/qemu/snippets/definitions.type_qemu`. The image holds
+procnto-smp-instr, the probe, its libraries and those of the tools it needs.
+At boot, `scripts/qnx/run-probe.sh` runs under ksh on `/dev/ser1`:
+
+1. `slogger2`. Without it `devb-ram` exits at start (libcam).
+2. `random`, with `/etc/qcrypto.conf` naming the `openssl-3` provider, as
+   mkqnximage writes it. Rust std reads `/dev/urandom` for HashMap seeds; with
+   no `/dev/urandom` the probe panics with `failed to generate random data:
+   ... No such file or directory`. Without `qcrypto.conf`, `random` exits with
+   `Failed to initialize qcrypto: config file loading failed`.
+3. A 32 MiB RAM disk (`devb-ram ram capacity=65536`), formatted with
+   `mkqnx6fs` and mounted at `/tmp` with `-o sync=optional`, and
+   `TMPDIR=/tmp`. `/dev/shmem` cannot hold the probe's folders: `mkdir` there
+   fails with `Function not implemented (os error 89)`. Without
+   `sync=optional`, fs-qnx6 refuses the RAM disk with `E30 - hardware lack of
+   SYNC`.
+4. `uname -a`, the probe, `MCG_QNX_PROBE_EXIT <status>`, `slog2info` if the
+   probe failed, then `shutdown`. QEMU runs with `-no-reboot`, so the
+   shutdown ends QEMU.
+
+Console log of the run (`startup-qemu-virt -v` CPU and cache lines cut):
+
+```text
+FOUND GICv2
+GICv2: 288 interrupts
+cpu0: MIDR=411fd070 Cortex-A57 r1p0
+Loading IFS...done
+cpu1: MIDR=411fd070 Cortex-A57 r1p0
+Starting next program at vffffff8060072c80
+Path=0 -
+ target=0 lun=0     Direct-Access(0) - ram  Rev:
+QNX localhost 8.0.0 2026/06/05-16:21:14EDT QEMU_virt aarch64le
+MCG_QNX_PROBE_START
+MCG_QNX_PROBE_OK sqlite=3.50.4 added=2 rows_after_reopen=2 pages=2 album=Probe preview=64x48
+MCG_QNX_PROBE_EXIT 0
+```
+
+QEMU exited 0. `sqlite=3.50.4` is the SDP's `libsqlite3.so.1`, loaded from
+the image. Versions: QEMU 11.1.4 (Alpine `qemu-system-aarch64` package, TCG,
+no KVM, in an arm64 container on colima); SDP 8.0.5 with
+`com.qnx.qnx800.target.microkernel.core` 2.6.0.00145T202606051700L,
+`com.qnx.qnx800.target.qemuvirt` 0.2.1.00087T202507241124L and
+`com.qnx.qnx800.host.linux.x86_64.mkifs` 1.2.2.00014T202605190942L.
+
+QEMU 11 has no `virt-4.2` machine, which mkqnximage's `runimage` asks for on
+aarch64 v8; plain `virt` boots the image.
+
+`run-probe-qemu.sh` exits 0 only when QEMU exits 0 (the image shut down
+before the timeout) and the console shows both `MCG_QNX_PROBE_OK` and
+`MCG_QNX_PROBE_EXIT 0`. It does not check which probe build it was given;
+the `sqlite=` field in the OK line tells them apart. Given a file that is not the
+probe, the console showed `MCG_QNX_PROBE_EXIT 1` and the script exited 1.
 
 ## Reproduce
 
@@ -181,3 +248,42 @@ SDP variant) and a writable temp directory.
 4. Compare `shasum -a 256` of the outputs with the tables above. The hashes
    hold for the same compiler, SDP, lockfile and absolute paths; rustc embeds
    paths.
+5. To run the probe on QNX under QEMU, start a container with QEMU and run
+   the script with the `sdp` probe:
+
+   ```sh
+   docker run -d --name <qemu> alpine:3.25 sleep infinity
+   docker exec <qemu> apk add --no-cache qemu-system-aarch64
+   QX_CONTAINER=<SDP container> QEMU_CONTAINER=<qemu> \
+   scripts/qnx/run-probe-qemu.sh \
+     "$QNX_BUILD_DIR/probe-sdp/aarch64-unknown-qnx/release/mcg-qnx-probe"
+   ```
+
+   The script copies the probe, `run-probe.sh` and `probe-qemu.build` into the
+   SDP container with tar (bsdtar or GNU tar on the host), runs `mkifs` there, copies the image into the QEMU
+   container and boots it with `qemu-system-aarch64 -machine virt -cpu
+   cortex-a57 -smp 2 -m 1G -nographic -no-reboot -serial mon:stdio -kernel
+   probe.ifs` under `timeout` (`QEMU_TIMEOUT`, default 600 s). The console
+   goes to `LOG` (default `./probe-qemu.log`). The boot and probe took a few
+   seconds here.
+
+## Record store (2026-12-25)
+
+The probe now also keeps its JPEG in the R1 record store
+(`crates/marathon-media-core/src/record.rs`): it formats a 400-sector
+`FileDevice`, imports the photo through `Library::import`, drops the store,
+mounts the file again and reads the bytes back. The macOS run prints
+`MCG_QNX_PROBE_OK sqlite=3.54.0 added=2 rows_after_reopen=2 pages=2
+album=Probe preview=64x48 record_store=1 photos_left=19`.
+
+`scripts/qnx/build-media-core.sh sdp` with the record store in the tree:
+both steps compiled and the probe linked (same toolchain and SDP as above).
+`tools/qnx-probe/Cargo.lock` gained the `libc` dependency media-core
+already declared; `--locked` refused the old lockfile before this change.
+
+| File | SHA-256 |
+| --- | --- |
+| media-core rlib, `release-unwind` | `d87bc48a5e6f918ada910236061a337c2e1007d35d77b90b73e04a045061f5e5` |
+| probe, SDP SQLite | `a4d1268f4bd4c2d44b89fb3cd585008cd1ec3f74dba3e9f736311694813a1c9a` |
+
+The record-store probe was not run on QNX, under QEMU or on a device.

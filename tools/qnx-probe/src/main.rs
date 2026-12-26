@@ -1,6 +1,7 @@
 //! QNX 8 probe for marathon-media-core: indexes two pictures into a file
 //! database, lists them, reopens the database, pages through the rows one
-//! at a time and renders one photo through the editor (photo-engine).
+//! at a time, renders one photo through the editor (photo-engine) and
+//! keeps the JPEG in the R1 record store over a file, remounted.
 //! Prints `MCG_QNX_PROBE_OK ...` and exits 0, or prints
 //! `MCG_QNX_PROBE_FAIL <step>: <error>` and exits 1.
 
@@ -10,7 +11,9 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use image::{ImageFormat, RgbImage};
-use marathon_media_core::{walk, Edit, Item, Kind, Library, Query};
+use marathon_media_core::{
+    walk, Edit, FileDevice, Item, Kind, Library, Mount, Query, RecordStore, Store,
+};
 
 const THUMB_SIZE: u32 = 64;
 /// The probe writes one PNG and one JPEG.
@@ -125,6 +128,45 @@ fn check_preview(library: &Library, item: &Item) -> Result<String, String> {
     Ok(format!("{w}x{h}"))
 }
 
+/// The probe's JPEG through the R1 record store on a 400-sector file:
+/// format, import, remount, read back; the store's photos-left estimate.
+fn check_record_store(dir: &Path) -> Result<u64, String> {
+    let jpeg = fs::read(dir.join("Pictures/Probe/probe.jpg")).map_err(|e| fail("read jpeg", e))?;
+    let file = dir.join("photos.img");
+    let device = FileDevice::open(&file, 400).map_err(|e| fail("record device", e))?;
+    let mut store = RecordStore::format(device, 0x5eed).map_err(|e| fail("record format", e))?;
+    let library = Library::open(
+        &dir.join("records.sqlite"),
+        dir.join("record-thumbs"),
+        THUMB_SIZE,
+    )
+    .map_err(|e| fail("record library", e))?;
+    library
+        .import(&mut store, "probe.jpg", &jpeg, Kind::Photo, 0)
+        .map_err(|e| fail("record import", e))?;
+    drop(store);
+    let device = FileDevice::open(&file, 400).map_err(|e| fail("record reopen", e))?;
+    let Mount::Ready(mut store) =
+        RecordStore::mount(device).map_err(|e| fail("record mount", e))?
+    else {
+        return Err("record mount: the store is gone".to_owned());
+    };
+    let entries = store.entries();
+    let [entry] = entries.as_slice() else {
+        return Err(format!(
+            "record mount: expected 1 photo, got {}",
+            entries.len()
+        ));
+    };
+    if store.read(entry.id).map_err(|e| fail("record read", e))? != jpeg {
+        return Err("record read: the bytes differ".to_owned());
+    }
+    Ok(store
+        .space()
+        .map_err(|e| fail("record space", e))?
+        .photos_remaining_estimate())
+}
+
 fn run(dir: &Path) -> Result<String, String> {
     let root = dir.join("Pictures");
     write_pictures(&root.join("Probe"))?;
@@ -169,8 +211,9 @@ fn run(dir: &Path) -> Result<String, String> {
         ));
     }
     let preview = check_preview(&library, &items[0])?;
+    let left = check_record_store(dir)?;
     Ok(format!(
-        "sqlite={} added={added} rows_after_reopen={} pages={pages} album={} preview={preview}",
+        "sqlite={} added={added} rows_after_reopen={} pages={pages} album={} preview={preview} record_store=1 photos_left={left}",
         rusqlite::version(),
         items.len(),
         items[0].album

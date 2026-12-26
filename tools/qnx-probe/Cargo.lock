@@ -248,6 +248,7 @@ version = "0.1.0"
 dependencies = [
  "ignition-core",
  "image",
+ "libc",
  "photo-engine",
  "rusqlite",
  "serde_json",
