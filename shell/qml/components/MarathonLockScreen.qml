@@ -646,6 +646,7 @@ Item {
                                     anchors.rightMargin: Silica.Theme.paddingMedium
                                     text: notifCard.title
                                     color: Silica.Theme.primaryColor
+                                    font.family: MTypography.fontFamily
                                     font.pixelSize: lockScreen.noteTitleSize
                                     font.weight: Font.DemiBold
                                     truncationMode: Silica.TruncationMode.Fade
@@ -656,6 +657,7 @@ Item {
                                     anchors.verticalCenter: nameText.verticalCenter
                                     text: lockScreen.relativeTime(notifCard.timestamp)
                                     color: Silica.Theme.secondaryColor
+                                    font.family: MTypography.fontFamily
                                     font.pixelSize: lockScreen.noteTextSize
                                     font.features: ({
                                             "tnum": 1
@@ -668,6 +670,7 @@ Item {
                                 width: parent.width
                                 text: notifCard.body
                                 color: Silica.Theme.secondaryColor
+                                font.family: MTypography.fontFamily
                                 font.pixelSize: lockScreen.noteTextSize
                                 maximumLineCount: 2
                                 wrapMode: Text.WordWrap
@@ -677,6 +680,7 @@ Item {
                                 //: Notifications beneath the top one in an app's stack
                                 text: qsTr("%n more", "", notifCard.stackSize - 1)
                                 color: Silica.Theme.highlightColor
+                                font.family: MTypography.fontFamily
                                 font.pixelSize: lockScreen.noteTextSize
                                 visible: notifCard.stacked
                             }
