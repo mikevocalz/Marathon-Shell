@@ -51,3 +51,17 @@ failures, and rejection of root IDs/groups before JavaScript. A physical R1
 session with the board kit is still required, including the positive startup
 case and negative authorization checks. See the
 [React Native QNX production baseline](https://github.com/mikevocalz/react-native-qnx/blob/main/docs/security/QNX_PRODUCTION_BASELINE.md).
+
+## Service startup
+
+Set R1_SERVICE_POLICY_ID to the trusted build's immutable 0x-prefixed ID.
+The shell, lease hook and clock service require marathon_shell_t,
+marathon_dns_t and marathon_clock_t respectively before initialization.
+A failed check exits 77. Do not ship R1_ALLOW_UNCONFINED_SERVICES_DEV.
+The shell disables detached terminal startup under enforcement.
+
+Review the board policy independently. Limit each launcher's type transition
+to its assigned target. Check resolver writes only for the DNS hook and
+time adjustment only for the approved clock helper. Test inherited rights
+on ntpdate and any other child process. In-process QML pages share the
+shell's credentials. These checks cannot isolate such pages from one another.
