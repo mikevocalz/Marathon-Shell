@@ -410,6 +410,68 @@ impl<D: BlockDevice> BlockDevice for &mut Tearing<D> {
     }
 }
 
+#[test]
+fn a_cut_photo_that_filled_its_runs_exactly_never_lends_its_id() {
+    let mut s = RecordStore::format(MemoryDevice::new(2 + 60), EPOCH).unwrap();
+    let ids: Vec<u64> = (0..5)
+        .map(|n| s.put(&bytes(5_000, 1, n), &[], meta(1)).unwrap())
+        .collect();
+    s.erase(ids[1]).unwrap();
+    s.erase(ids[3]).unwrap();
+    let base = s.into_device();
+    // Three runs filled exactly: no free header carries the next id, only
+    // the continuation headers name the photo.
+    let big = bytes(24 * SECTOR - 100, 7, 3);
+    let mut count = Tearing::new(base.clone(), usize::MAX);
+    let cut_id = ready(&mut count).put(&big, &[], meta(9)).unwrap();
+    let writes = usize::MAX - count.left;
+    let mut torn = Tearing::new(base, writes - 1);
+    assert!(ready(&mut torn).put(&big, &[], meta(9)).is_err());
+    let mut s = ready(torn.inner);
+    let id = s.put(&bytes(3_000, 2, 1), &[], meta(10)).unwrap();
+    assert!(
+        id > cut_id,
+        "id {id} reused after a cut write named {cut_id}"
+    );
+    let mut s = remount(s);
+    assert_eq!(s.read(id).unwrap(), bytes(3_000, 2, 1));
+}
+
+#[test]
+fn a_sector_that_is_no_header_is_set_aside_not_reused() {
+    let mut s = RecordStore::format(MemoryDevice::new(1 + 300), EPOCH).unwrap();
+    let a = s.put(&bytes(9_000, 3, 1), &[], meta(1)).unwrap();
+    let b = s.put(&bytes(4_000, 1, 1), &[], meta(2)).unwrap();
+    let mut dev = s.into_device();
+    // b's header (log sector 19, store sector 20) reads back as zeros.
+    dev.write(20, &[0; SECTOR]).unwrap();
+    let mut s = ready(dev);
+    let ids: Vec<u64> = s.entries().iter().map(|e| e.id).collect();
+    assert_eq!(ids, vec![a]);
+    assert_eq!(s.dropped_headers(), 0);
+    assert_eq!(
+        s.quarantined_sectors(),
+        9,
+        "b's sectors stay out of the free space"
+    );
+    // The rest of the log is one free run; b's sectors are not part of it.
+    let room = usize::try_from(s.space().unwrap().free()).unwrap();
+    assert!(matches!(
+        s.put(&bytes(room + 1, 5, 1), &[], meta(3)),
+        Err(LibraryError::StorageFull { .. })
+    ));
+    let c = s.put(&bytes(room, 5, 1), &[], meta(3)).unwrap();
+    let mut dev = s.into_device();
+    let mut raw = [0; SECTOR];
+    dev.read(21, &mut raw).unwrap();
+    assert_eq!(
+        raw[..],
+        bytes(4_000, 1, 1)[..SECTOR],
+        "b's first payload sector untouched"
+    );
+    assert!(c > b);
+}
+
 /// A store with a kept photo, a trashed one and a hole between them.
 fn populated() -> MemoryDevice {
     let mut s = RecordStore::format(MemoryDevice::new(1 + 300), EPOCH).unwrap();

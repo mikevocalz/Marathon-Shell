@@ -330,8 +330,7 @@ impl<D: BlockDevice> RecordStore<D> {
                 return Ok(Mount::Corrupt(dev));
             }
             (Super::Ready { epoch, version: 1 }, None) => (epoch, 1),
-            (Super::Ready { epoch, .. }, _) => (epoch, VERSION),
-            (_, Some(epoch)) => (epoch, VERSION),
+            (Super::Ready { epoch, .. }, _) | (_, Some(epoch)) => (epoch, VERSION),
             (Super::Forming, None) => return Ok(Mount::Forming(dev)),
             (Super::Version(version), None) => {
                 return Ok(Mount::Unsupported {
@@ -557,14 +556,18 @@ impl<D: BlockDevice> RecordStore<D> {
     }
 
     /// Walks the log one run at a time and keeps the records whose every
-    /// extent checks out. A sector that is no header is skipped alone. A
-    /// damaged header and the sectors walked after it, up to the next good
-    /// header, go to the quarantine, as do records that fail a check: a
-    /// photo whose header rotted keeps its sectors until someone decides.
+    /// extent checks out. Every write keeps the walk on headers, so a sector
+    /// that is no header is damage: it and the sectors walked after it, up
+    /// to the next good header, go to the quarantine, as do records that
+    /// fail a check. One with this store's magic family and epoch also
+    /// counts as a dropped header. A photo whose header rotted keeps its
+    /// sectors until someone decides.
     fn scan(&mut self) -> Result<(), LibraryError> {
         let mut s = [0; SECTOR];
         let mut found: Vec<Record> = Vec::new();
-        let mut conts: BTreeMap<(u64, u8), (u32, u32)> = BTreeMap::new();
+        // By (record id, extent index, start), so a cut-off write's leftover
+        // with the same id never stands in for the record's own.
+        let mut conts: BTreeMap<(u64, u8, u32), u32> = BTreeMap::new();
         let mut states: BTreeMap<u64, (u32, Option<i64>, u32)> = BTreeMap::new();
         let mut next_id = 1_u64;
         let mut open: Option<u32> = None;
@@ -578,7 +581,8 @@ impl<D: BlockDevice> RecordStore<D> {
                     Some(sectors)
                 }
                 Some(Header::Cont { id, index, sectors }) => {
-                    conts.entry((id, index)).or_insert((p, sectors));
+                    conts.insert((id, index, p), sectors);
+                    next_id = next_id.max(id.saturating_add(1));
                     Some(sectors)
                 }
                 Some(Header::Free {
@@ -597,13 +601,14 @@ impl<D: BlockDevice> RecordStore<D> {
                     if newer {
                         states.insert(id, (seq, trashed_ms, p));
                     }
+                    next_id = next_id.max(id.saturating_add(1));
                     Some(1)
                 }
                 None => {
                     if self.damaged(&s) {
                         self.dropped += 1;
-                        open.get_or_insert(p);
                     }
+                    open.get_or_insert(p);
                     None
                 }
             };
@@ -634,16 +639,15 @@ impl<D: BlockDevice> RecordStore<D> {
 
     /// Keeps the records whose every extent checks out and that overlap no
     /// record with a lower id; the rest are refused and quarantined.
-    fn resolve(&mut self, mut found: Vec<Record>, conts: &BTreeMap<(u64, u8), (u32, u32)>) {
+    fn resolve(&mut self, mut found: Vec<Record>, conts: &BTreeMap<(u64, u8, u32), u32>) {
         found.sort_by_key(|r| (r.id, r.extents[0].0));
         let mut owned: Vec<(u32, u32)> = Vec::new();
-        let mut used: Vec<(u64, u8)> = Vec::new();
+        let mut used: Vec<(u64, u8, u32)> = Vec::new();
         let mut refused = Vec::new();
         for r in found {
-            let whole = r.extents[1..]
-                .iter()
-                .enumerate()
-                .all(|(i, e)| conts.get(&(r.id, u8::try_from(i + 1).unwrap_or(0))) == Some(e));
+            let whole = r.extents[1..].iter().enumerate().all(|(i, e)| {
+                conts.get(&(r.id, u8::try_from(i + 1).unwrap_or(0), e.0)) == Some(&e.1)
+            });
             let holds: u32 = r.extents.iter().map(|e| e.1 - 1).sum();
             let clash = r
                 .extents
@@ -653,7 +657,13 @@ impl<D: BlockDevice> RecordStore<D> {
             if whole && holds >= r.payload_sectors() && !clash && !self.records.contains_key(&r.id)
             {
                 owned.extend(&r.extents);
-                used.extend((1..r.extents.len()).map(|i| (r.id, u8::try_from(i).unwrap_or(0))));
+                used.extend(
+                    r.extents
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .map(|(i, e)| (r.id, u8::try_from(i).unwrap_or(0), e.0)),
+                );
                 self.records.insert(r.id, r);
             } else {
                 refused.push(r);
@@ -666,9 +676,9 @@ impl<D: BlockDevice> RecordStore<D> {
         // Continuation runs of no record are what a cut-off write leaves;
         // with a damaged header in the log they may be a lost photo's.
         if self.dropped > 0 {
-            for (key, &run) in conts {
+            for (key, &sectors) in conts {
                 if !used.contains(key) {
-                    self.quarantine.push(run);
+                    self.quarantine.push((key.2, sectors));
                 }
             }
         }

@@ -296,7 +296,9 @@ trash state in separate `MRTNSTA1` sectors instead of rewriting headers,
 `Mount::{Ready, Erased, Forming, Foreign, Corrupt, Unsupported}` with only
 `Erased` and `Forming` safe to format, damaged headers counted and their
 sectors set aside, and `Library::import` evicting trash until the photo
-fits in at most 16 extents. `record_v1.rs` is the shipped version 1 code,
+fits in at most 16 extents. A sector the walk lands on that is no header
+is set aside too, and ids count continuation and state headers, so a
+photo cut off before its record header never lends its id. `record_v1.rs` is the shipped version 1 code,
 kept for the upgrade tests.
 
 `scripts/qnx/build-media-core.sh sdp` (container `qnx805-build`, SDP at
