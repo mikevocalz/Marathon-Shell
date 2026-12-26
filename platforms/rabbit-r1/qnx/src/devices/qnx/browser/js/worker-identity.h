@@ -12,8 +12,7 @@ static inline bool r1_js_unprivileged(void) {
         // Clear inherited supplementary privileges while still allowed to do so.
         if (setgroups(0, NULL) != 0 || setgid(65534) != 0 || setuid(65534) != 0)
             return false;
-        if (getuid() != 65534 || geteuid() != 65534 ||
-            getgid() != 65534 || getegid() != 65534)
+        if (getuid() != 65534 || geteuid() != 65534 || getgid() != 65534 || getegid() != 65534)
             return false;
     }
 
@@ -21,11 +20,13 @@ static inline bool r1_js_unprivileged(void) {
         return false;
 
     // A failed or unusually large group lookup cannot be treated as clean.
-    gid_t groups[64];
+    gid_t     groups[64];
     const int count = getgroups((int)(sizeof(groups) / sizeof(groups[0])), groups);
-    if (count < 0 || (dropping_root && count != 0)) return false;
+    if (count < 0 || (dropping_root && count != 0))
+        return false;
     for (int i = 0; i < count; ++i)
-        if (groups[i] == 0) return false;
+        if (groups[i] == 0)
+            return false;
     return true;
 }
 
