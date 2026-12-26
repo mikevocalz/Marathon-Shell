@@ -72,6 +72,15 @@ pub trait Store: Send {
     /// The size of the file at `path`; `None` if it is not there or not
     /// in this store (removing it would free nothing here).
     fn len(&self, path: &Path) -> Option<u64>;
+    /// Whether a new file of `len` bytes would find room once the files
+    /// at `removing` are gone. By default, whether that much is free; a
+    /// store whose free space can be in pieces too small to use says no
+    /// when it is.
+    fn can_place(&self, len: u64, removing: &[&Path]) -> bool {
+        let freed: u64 = removing.iter().filter_map(|p| self.len(p)).sum();
+        self.space()
+            .is_ok_and(|s| s.free().saturating_add(freed) >= len)
+    }
 }
 
 /// Files in a folder on disk: what medialibd and the camera use today.
@@ -257,10 +266,12 @@ impl Store for MemoryStore {
 impl Library {
     /// Writes a new photo or video into `store` as `name` and indexes it;
     /// its id. It needs the store's reserve free, or the file's size if
-    /// larger. When that is not free, trashed items are deleted, longest
-    /// in the trash first, until it is. Nothing outside the trash is ever
-    /// deleted: if emptying the trash is not enough, the store is full and
-    /// this fails with [`LibraryError::StorageFull`], writing nothing.
+    /// larger, and room the file can be written into
+    /// ([`Store::can_place`]). When either is missing, trashed items are
+    /// deleted, longest in the trash first, until both hold. Nothing
+    /// outside the trash is ever deleted: if emptying the trash is not
+    /// enough, the store is full and this fails with
+    /// [`LibraryError::StorageFull`], writing nothing.
     pub fn import(
         &self,
         store: &mut dyn Store,
@@ -270,12 +281,13 @@ impl Library {
         timestamp: i64,
     ) -> Result<i64, LibraryError> {
         let space = store.space()?;
-        let needed = (bytes.len() as u64).max(space.reserve);
+        let len = bytes.len() as u64;
+        let needed = len.max(space.reserve);
         let free = space.free();
-        if free < needed {
-            self.evict(store, needed, free)?;
+        if free < needed || !store.can_place(len, &[]) {
+            self.evict(store, needed, free, len)?;
             let free = store.space()?.free();
-            if free < needed {
+            if free < needed || !store.can_place(len, &[]) {
                 return Err(LibraryError::StorageFull { needed, free });
             }
         }
@@ -288,22 +300,32 @@ impl Library {
     }
 
     /// Deletes trashed items in `store`, longest in the trash first, until
-    /// `needed` bytes are free; deletes nothing if the whole trash is not
-    /// enough. Rows go first, in one transaction that re-checks each is
+    /// `needed` bytes are free and a file of `len` bytes can be placed;
+    /// deletes nothing if the whole trash is not enough. Rows go first, in one transaction that re-checks each is
     /// still trashed, so an item restored meanwhile is never touched; then
     /// the files. A file that cannot be removed is found again by the next
     /// scan, as a kept photo, rather than lost.
-    fn evict(&self, store: &mut dyn Store, needed: u64, free: u64) -> Result<(), LibraryError> {
+    fn evict(
+        &self,
+        store: &mut dyn Store,
+        needed: u64,
+        free: u64,
+        len: u64,
+    ) -> Result<(), LibraryError> {
         let tx = rusqlite::Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
-        let mut plan = Vec::new();
+        let mut plan: Vec<(i64, String, Option<String>)> = Vec::new();
         let mut freed = free;
+        let room = |plan: &[(i64, String, Option<String>)], freed: u64| {
+            let paths: Vec<&Path> = plan.iter().map(|p| Path::new(&p.1)).collect();
+            freed >= needed && store.can_place(len, &paths)
+        };
         {
             let mut oldest = tx.prepare(
                 "SELECT id, path, thumbnail_path FROM media
                  WHERE trashed_at IS NOT NULL ORDER BY trashed_at, id",
             )?;
             let mut rows = oldest.query([])?;
-            while freed < needed {
+            while !room(&plan, freed) {
                 let Some(row) = rows.next()? else { break };
                 let (id, path, thumb): (i64, String, Option<String>) =
                     (row.get(0)?, row.get(1)?, row.get(2)?);
@@ -315,7 +337,7 @@ impl Library {
                 plan.push((id, path, thumb));
             }
         }
-        if freed < needed {
+        if !room(&plan, freed) {
             return Err(LibraryError::StorageFull {
                 needed,
                 free: freed,

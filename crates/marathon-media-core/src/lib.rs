@@ -33,6 +33,7 @@ pub use edit::{
 pub use page::{Cursor, Page, Query};
 pub use record::{
     id_of, jpeg_size, path_of, Entry, Meta, Mount, RecordKind, RecordStore, MAX_EXTENTS,
+    VERSION as RECORD_VERSION,
 };
 pub use scan::{album, walk, Found, Kind};
 pub use store::{DirectoryStore, MemoryStore, Space, Store, RESERVE, STORAGE_FULL, TYPICAL_PHOTO};
@@ -459,5 +460,8 @@ impl Library {
 
 #[cfg(test)]
 mod record_tests;
+#[cfg(test)]
+#[allow(dead_code, reason = "test fixture: only the writers are used")]
+mod record_v1;
 #[cfg(test)]
 mod tests;

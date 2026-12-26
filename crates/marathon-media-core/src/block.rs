@@ -36,11 +36,32 @@ pub struct MemoryDevice {
     bytes: Vec<u8>,
 }
 
+/// Byte offset of `sector`, or `None` where it does not fit a `usize`
+/// (a 32-bit target with a region of 8 Mi sectors or more).
+fn offset(sector: u32) -> Option<usize> {
+    usize::try_from(sector).ok()?.checked_mul(SECTOR)
+}
+
 impl MemoryDevice {
+    /// `sectors` zeroed sectors. `None` when the region does not fit in
+    /// this target's address space.
+    pub fn try_new(sectors: u32) -> Option<Self> {
+        Some(Self {
+            bytes: vec![0; offset(sectors)?],
+        })
+    }
+
+    /// `sectors` zeroed sectors.
+    ///
+    /// # Panics
+    /// When the region does not fit in this target's address space; see
+    /// [`Self::try_new`].
+    #[allow(
+        clippy::expect_used,
+        reason = "documented panic; try_new is the checked form"
+    )]
     pub fn new(sectors: u32) -> Self {
-        Self {
-            bytes: vec![0; sectors as usize * SECTOR],
-        }
+        Self::try_new(sectors).expect("memory region larger than the address space")
     }
 
     /// The whole region, as written.
@@ -49,11 +70,12 @@ impl MemoryDevice {
     }
 
     fn range(&self, sector: u32) -> io::Result<std::ops::Range<usize>> {
-        let start = sector as usize * SECTOR;
-        if start + SECTOR > self.bytes.len() {
-            return Err(out_of_range(sector, self.sectors()));
+        match offset(sector) {
+            Some(start) if start < self.bytes.len() && self.bytes.len() - start >= SECTOR => {
+                Ok(start..start + SECTOR)
+            }
+            _ => Err(out_of_range(sector, self.sectors())),
         }
-        Ok(start..start + SECTOR)
     }
 }
 
