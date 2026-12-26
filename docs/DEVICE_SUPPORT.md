@@ -5,6 +5,9 @@ new port. The mechanics of overlays and `DeviceProfile` are in
 [`DEVICE_OVERLAYS.md`](DEVICE_OVERLAYS.md); the boot chains are in
 [`IMAGE_BUILD_ARCHITECTURE.md`](IMAGE_BUILD_ARCHITECTURE.md).
 
+The entries and minimum hardware below apply to Linux. The [device roadmap](DEVICE_ROADMAP.md)
+tracks QNX proposals, the 1 GB experiment and companion devices separately.
+
 ## Model
 
 The shell, the app runners and `marathon-base-config` are the same on every
