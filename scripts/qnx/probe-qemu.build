@@ -1,0 +1,83 @@
+# mkifs build file: boots QNX 8 (SDP 8.0.5) on QEMU's aarch64 "virt" machine,
+# runs tools/qnx-probe on the PL011 serial console and powers off.
+# Used by scripts/qnx/run-probe-qemu.sh; see docs/qnx/media-core-build.md.
+#
+# mkifs runs in a directory that holds mcg-qnx-probe and run-probe.sh.
+# Everything else comes from mkifs's default search path, the SDP's
+# aarch64le target tree.
+# Load address, raw image format, startup and UART settings are those of the
+# SDP's own QEMU target (host/common/mkqnximage/qemu/snippets/definitions.type_qemu).
+
+[image=0x40080000]
+[virtual=aarch64le,raw] boot = {
+    startup-qemu-virt -v
+    PATH=/proc/boot
+    LD_LIBRARY_PATH=/proc/boot
+    [+keeplinked uid=0 gid=0 perms=0700] procnto-smp-instr
+}
+
+[+script] startup-script = {
+    procmgr_symlink /proc/boot/ldqnx-64.so.2 /usr/lib/ldqnx-64.so.2
+    # PL011 at 0x9000000, SPI 1 (GIC interrupt 33) on QEMU virt.
+    devc-serpl011 -e -F 0x9000000,33
+    waitfor /dev/ser1 5
+    reopen /dev/ser1
+    ksh /proc/boot/run-probe.sh
+}
+
+[uid=0 gid=0 perms=0555]
+
+# Runtime linker and the libraries the probe and the tools below need
+# (readelf -d NEEDED, followed transitively).
+ldqnx-64.so.2
+libc.so.6
+libgcc_s.so.1
+libm.so.3
+libsecpol.so.1
+libsqlite3.so.1
+libz.so.2
+libicui18n.so.67
+libicuuc.so.67
+libicudata.so.67
+libc++.so.2
+libcam.so.2
+libslog2.so.1
+libfsnotify.so.1
+libslog2parse.so.1
+libqcrypto.so.1.0
+libqh.so.1
+qcrypto-openssl-3.so
+libcrypto.so.3
+libsocket.so.4
+io-blk.so
+cam-disk.so
+fs-qnx6.so
+
+devc-serpl011
+ksh
+shutdown
+# RAM disk for the probe's temp dir: /dev/shmem has no directories
+# (mkdir there fails with ENOSYS).
+devb-ram
+mkqnx6fs
+mount
+# Rust std reads /dev/urandom (HashMap seeds); the random service provides it.
+# random fails at start without a qcrypto provider; this config is the one
+# mkqnximage writes (host/common/mkqnximage/snippets/ifs_files.builtin).
+random
+[uid=0 gid=0 perms=0444] /etc/qcrypto.conf = {
+openssl-3 tags=*
+}
+[uid=0 gid=0 perms=0555]
+# devb-ram (libcam) exits at start when no slogger2 is running.
+slogger2
+slog2info
+# uname -a in the console log, from toybox.
+toybox
+[type=link] uname=toybox
+# waitfor is the on binary under another name.
+on
+[type=link] waitfor=on
+
+mcg-qnx-probe=./mcg-qnx-probe
+run-probe.sh=./run-probe.sh

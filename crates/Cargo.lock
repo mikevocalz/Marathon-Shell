@@ -2637,6 +2637,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignition-core"
+version = "0.1.0"
+source = "git+https://github.com/mikevocalz/nitro-forge?rev=e353eff77905209a712443119c1d5ac2f161672f#e353eff77905209a712443119c1d5ac2f161672f"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3409,6 +3419,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "marathon-media-core"
+version = "0.1.0"
+dependencies = [
+ "ignition-core",
+ "image",
+ "libc",
+ "photo-engine",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "thiserror 2.0.21",
+ "walkdir",
+]
+
+[[package]]
+name = "marathon-media-core-capi"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "marathon-media-core",
+ "rusqlite",
+ "tempfile",
+]
+
+[[package]]
 name = "marathon-medialibd"
 version = "0.1.0"
 dependencies = [
@@ -3419,8 +3455,8 @@ dependencies = [
  "futures-lite",
  "image",
  "inotify",
+ "marathon-media-core",
  "marathon-rt",
- "rusqlite",
  "serde",
  "tempfile",
  "walkdir",
@@ -4144,6 +4180,16 @@ dependencies = [
  "serde_derive",
  "strum 0.27.2",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "photo-engine"
+version = "0.1.0"
+source = "git+https://github.com/mikevocalz/nitro-forge?rev=e353eff77905209a712443119c1d5ac2f161672f#e353eff77905209a712443119c1d5ac2f161672f"
+dependencies = [
+ "ignition-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -184,7 +184,7 @@ impl Lint {
         }
     }
 
-    fn files(&mut self, dir: &Path, manifest: &Value) {
+    fn files(&mut self, dir: &Path, manifest: &Value, tree: Tree) {
         for key in ["entryPoint", "icon"] {
             let Some(file) = manifest.get(key).and_then(Value::as_str) else {
                 continue;
@@ -196,6 +196,25 @@ impl Lint {
                     format!("{file} is not in the app"),
                 );
             }
+        }
+        let Some(bundle) = manifest
+            .pointer("/reactNative/bundle")
+            .and_then(Value::as_str)
+        else {
+            return;
+        };
+        let path = "/reactNative/bundle";
+        let file = dir.join(bundle);
+        if !file.is_file() {
+            // The Hermes bundle is built from the source tree (bundle.cjs),
+            // so only a package or an install must already hold it.
+            let error = tree == Tree::Package;
+            self.add(error, "files", path, match tree {
+                Tree::Package => format!("{bundle} is not in the app"),
+                Tree::Source => format!("{bundle} is a build output, not in this tree; the package lint and the installer require it"),
+            });
+        } else if crate::react_native::file_bytecode_version(&file).is_err() {
+            self.error("files", path, format!("{bundle} is not Hermes bytecode"));
         }
     }
 
@@ -289,6 +308,15 @@ impl Lint {
         if !tests.is_dir() {
             return;
         }
+        if manifest.get("reactNative").is_some() {
+            self.add(
+                false,
+                "tested-on",
+                "/testedOn",
+                "widths and input modes are read from QML tests only; this React Native app's are not checked",
+            );
+            return;
+        }
         let (Ok(width), Ok(key)) = (
             Regex::new(r"\bwidth:\s*(\d+)\b"),
             Regex::new(r"\bkey(Click|Press|Release|Sequence)\("),
@@ -343,6 +371,14 @@ fn capture(pattern: &str, text: &str) -> Option<String> {
         .map(|c| c[1].to_owned())
 }
 
+/// What a linted directory is: an app's source, where build outputs such as
+/// a Hermes bundle may be missing, or a package's or install's contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tree {
+    Source,
+    Package,
+}
+
 /// Which manifest namespace and permissions an app may use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppClass {
@@ -382,10 +418,10 @@ fn read_manifest(dir: &Path, lint: &mut Lint) -> Option<Value> {
     }
 }
 
-fn lint_tree(dir: &Path, system_app: bool, lint: &mut Lint) -> Option<String> {
+fn lint_tree(dir: &Path, system_app: bool, tree: Tree, lint: &mut Lint) -> Option<String> {
     let manifest = read_manifest(dir, lint)?;
     lint.manifest(&manifest, system_app);
-    lint.files(dir, &manifest);
+    lint.files(dir, &manifest, tree);
     lint.tested_on(dir, &manifest);
     let id = manifest.get("id").and_then(Value::as_str)?.to_owned();
     let keel = lint.cmake(dir, &id);
@@ -396,7 +432,7 @@ fn lint_tree(dir: &Path, system_app: bool, lint: &mut Lint) -> Option<String> {
 /// Lints an app source or install directory.
 pub fn lint_dir(dir: &Path, class: AppClass) -> Vec<Finding> {
     let mut lint = Lint::default();
-    let id = lint_tree(dir, class.is_system(), &mut lint);
+    let id = lint_tree(dir, class.is_system(), Tree::Source, &mut lint);
     // A third-party source tree may be named anything; the installer
     // names the installed directory after the id.
     if let Some(id) = id.filter(|_| class.is_system()) {
@@ -428,7 +464,12 @@ pub fn lint_package(archive: &Path, class: AppClass) -> Vec<Finding> {
             return lint.findings;
         }
     };
-    if let Some(id) = lint_tree(extracted.path(), class.is_system(), &mut lint) {
+    if let Some(id) = lint_tree(
+        extracted.path(),
+        class.is_system(),
+        Tree::Package,
+        &mut lint,
+    ) {
         let stem = archive
             .file_stem()
             .map_or_default(|s| s.to_string_lossy().into_owned());
@@ -800,5 +841,126 @@ mod tests {
                 .0,
             "package"
         );
+    }
+
+    fn react_native() -> Value {
+        let value = without(manifest(), "entryPoint");
+        let value = with(value, "/manifestVersion", json!(2));
+        with(
+            value,
+            "/reactNative",
+            json!({ "bundle": "Notes.hbc", "component": "MarathonNotes" }),
+        )
+    }
+
+    #[test]
+    fn a_react_native_manifest_passes() {
+        assert_eq!(lint_manifest(&react_native(), THIRD_PARTY), Vec::new());
+        let ours = with(react_native(), "/id", json!("photos-rn"));
+        assert_eq!(lint_manifest(&ours, SYSTEM), Vec::new());
+    }
+
+    #[test]
+    fn the_schema_rejects_a_mixed_or_incomplete_entry() {
+        let cases = [
+            // Neither entry, or both.
+            without(manifest(), "entryPoint"),
+            with(react_native(), "/entryPoint", json!("NotesApp.qml")),
+            // The reactNative entry needs version 2 and has no QML runner options.
+            with(react_native(), "/manifestVersion", json!(1)),
+            with(react_native(), "/toolkit", json!("keel")),
+            with(react_native(), "/requiresQtModules", json!(["webengine"])),
+            with(
+                react_native(),
+                "/backgroundTasks",
+                json!([{ "id": "sync", "action": "notes.sync", "intervalMinutes": 60 }]),
+            ),
+            // The host's id cannot carry an underscore of the app's own.
+            with(react_native(), "/id", json!("com.example.my_notes")),
+            with(
+                react_native(),
+                "/reactNative/bundle",
+                json!("index.bundle.js"),
+            ),
+            with(react_native(), "/reactNative/bundle", json!("../Notes.hbc")),
+            with(
+                react_native(),
+                "/reactNative/component",
+                json!("Marathon Notes"),
+            ),
+            with(
+                react_native(),
+                "/reactNative",
+                json!({ "bundle": "Notes.hbc" }),
+            ),
+            with(react_native(), "/reactNative/extra", json!(true)),
+            with(manifest(), "/manifestVersion", json!(3)),
+        ];
+        for value in cases {
+            let findings = lint_manifest(&value, THIRD_PARTY);
+            assert!(
+                findings.iter().any(|f| f.rule == "schema"),
+                "{value}: {findings:?}"
+            );
+        }
+    }
+
+    fn react_native_app() -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("com.example.notes");
+        write(&dir, "manifest.json", &react_native().to_string());
+        write(&dir, "assets/icon.svg", "<svg/>");
+        write(&dir, "tests/screens.cjs", "require('node:assert');");
+        root
+    }
+
+    #[test]
+    fn a_react_native_bundle_is_a_build_output_of_the_source_tree() {
+        let root = react_native_app();
+        let dir = root.path().join("com.example.notes");
+        let findings = lint_dir(&dir, THIRD_PARTY);
+        assert_eq!(
+            rules(&findings),
+            [("files", "/reactNative/bundle"), ("tested-on", "/testedOn")]
+        );
+        assert!(findings.iter().all(|f| !f.error), "{findings:?}");
+
+        fs::write(dir.join("Notes.hbc"), "var notes = [];").unwrap();
+        let findings = lint_dir(&dir, THIRD_PARTY);
+        assert_eq!(rules(&findings)[0], ("files", "/reactNative/bundle"));
+        assert!(findings[0].error);
+
+        fs::write(
+            dir.join("Notes.hbc"),
+            crate::react_native::hermes_fixture(99),
+        )
+        .unwrap();
+        assert_eq!(
+            rules(&lint_dir(&dir, THIRD_PARTY)),
+            [("tested-on", "/testedOn")]
+        );
+    }
+
+    #[test]
+    fn a_react_native_package_holds_its_bundle() {
+        let root = react_native_app();
+        let dir = root.path().join("com.example.notes");
+        let package = root.path().join("com.example.notes.marathon");
+        crate::archive::create(&dir, &package).unwrap();
+        let findings = lint_package(&package, THIRD_PARTY);
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.error && f.rule == "files" && f.path == "/reactNative/bundle"),
+            "{findings:?}"
+        );
+        fs::write(
+            dir.join("Notes.hbc"),
+            crate::react_native::hermes_fixture(99),
+        )
+        .unwrap();
+        fs::remove_file(&package).unwrap();
+        crate::archive::create(&dir, &package).unwrap();
+        assert!(lint_package(&package, THIRD_PARTY).iter().all(|f| !f.error));
     }
 }

@@ -20,7 +20,7 @@ This is account authorization for YouTube Data API features. It is not a YouTube
 6. On success, persist the refresh credential in the native secure credential store, fetch the minimal account profile, and show the account identity. Do not show or log tokens.
 7. Disconnect revokes the stored credential when possible, then deletes local secure credentials and clears account presentation state.
 
-The pairing screen must support the R1's 480 × 640 screen, wheel/focus navigation, action button and hardware Back. Back cancels the in-flight authorization and polling request. The user code must be copyable/shareable through a supported native action when available.
+The pairing screen must support the R1 480 × 640 portrait viewport, wheel/focus navigation, action button and hardware Back. Back cancels the in-flight authorization and polling request. The user code must be copyable/shareable through a supported native action when available.
 
 ## OAuth configuration and scopes
 

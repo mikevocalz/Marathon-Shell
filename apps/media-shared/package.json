@@ -1,0 +1,8 @@
+{
+  "name": "@marathon/media-shared",
+  "private": true,
+  "description": "Pinned JavaScript dependencies of the Camera and Photos React Native apps that react-native-qnx does not supply.",
+  "dependencies": {
+    "@legendapp/list": "4.0.0-next.9"
+  }
+}

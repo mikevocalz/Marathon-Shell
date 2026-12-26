@@ -102,9 +102,9 @@ The desired YouTube-style thumbnail-to-player and player-to-mini-player motion i
 
 ## Product principles
 
-1. **One-thumb first.** The R1 has a small 480 × 640 portrait screen. Primary actions stay in the lower half and are reachable without precision swipes.
+1. **One-thumb first.** The R1 is a small portrait device with a 480 × 640 px panel (see UX_SPEC.md, "Canvas and layout"). Primary actions stay in the lower half and are reachable without precision swipes.
 2. **Wheel is a first-class input.** Scrolling, focus movement, seeking and list navigation work with touch and the physical scroll control. Wheel events never hijack a focused text editor.
-3. **No phone UI shrunk to fit.** Use one column, short labels, compact metadata and deliberate screen transitions.
+3. **No phone UI shrunk to fit.** Use single-column portrait compositions, short labels, compact metadata and deliberate screen transitions.
 4. **Playback wins.** Reopening SailTube returns to the active player or mini-player state, not a fresh feed.
 5. **Fast first frame.** Render the shell and cached feed immediately; resolve thumbnails and metadata progressively. Never block first paint on provider calls.
 6. **Honest capabilities.** Show unavailable formats, sign-in, region restrictions and playback errors clearly. Never present unsupported actions as working.
@@ -123,7 +123,7 @@ The desired YouTube-style thumbnail-to-player and player-to-mini-player motion i
 ## R1 interaction model
 
 - Touch targets are at least 44 logical units; primary player actions target 52–56 units.
-- A single vertical feed is used. No two-column card grids.
+- A single vertical feed is used on the 480 px wide portrait screen. No two-column card grids.
 - The physical wheel scrolls the active list; while the player is focused it seeks in bounded increments. A long press enters precise seek mode.
 - The side/action button toggles playback when the player is focused. A short press elsewhere activates the focused item; a long press opens contextual actions only when hardware reports a distinct long-press event.
 - Back dismisses the topmost transient layer first (captions, queue, search keyboard, auth pairing), then returns to the previous route. It never silently stops playback.

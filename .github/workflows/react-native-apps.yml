@@ -1,0 +1,126 @@
+name: React Native apps
+
+# Builds what the image needs to run Photos (photos-rn) and Camera
+# (camera-rn): their Hermes bundles (bundle.cjs at the pins in
+# apps/media-shared/tools/pins.env) and the react-native-qnx-host apk the
+# launcher runs them with. The verify job installs the apk in a clean
+# alpine:3.25, checks that the bundles are the host's bytecode version, runs
+# the launcher's plan() for both apps and starts the host on Qt's offscreen
+# platform until each app's first frame is captured.
+#
+# release.yml calls this workflow and feeds the bundles to the shell build as
+# MARATHON_RN_BUNDLE_DIR.
+
+on:
+  pull_request:
+    paths:
+      - "apps/photos-rn/**"
+      - "apps/camera-rn/**"
+      - "apps/media-shared/**"
+      - "crates/marathon-apps/**"
+      - "packaging/packages/react-native-qnx-host/**"
+      - "packaging/packages/marathon-shell/**"
+      - "scripts/build-rn-bundles.sh"
+      - "scripts/ci/check-rn-bytecode.py"
+      - "scripts/ci/verify-rn-apps.sh"
+      - "scripts/qemu/lib/build-react-native-qnx-host-apk.sh"
+      - "scripts/qemu/lib/build-marathon-shell-apk.sh"
+      - ".github/workflows/react-native-apps.yml"
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: The host and the bundles use one react-native-qnx commit
+        run: |
+          . apps/media-shared/tools/pins.env
+          host=$(sed -n 's/^_commit=//p' packaging/packages/react-native-qnx-host/APKBUILD)
+          echo "bundles: $RNQNX_COMMIT"
+          echo "host:    $host"
+          test "$host" = "$RNQNX_COMMIT"
+
+  bundles:
+    needs: pins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "26"
+      - name: Install pinned package managers
+        run: npm install --global corepack@0.34.6
+      - name: Build the Photos and Camera bundles
+        env:
+          RN_WORK_DIR: ${{ runner.temp }}/rn-work
+        run: bash scripts/build-rn-bundles.sh "$RUNNER_TEMP/rn-bundles"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: marathon-rn-bundles
+          path: ${{ runner.temp }}/rn-bundles/
+          if-no-files-found: error
+
+  host:
+    needs: pins
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Reclaim disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          df -h /
+      - name: Build react-native-qnx-host (aarch64, alpine:3.25)
+        env:
+          CONTAINER_ENGINE: docker
+          ALPINE_IMAGE: docker.io/library/alpine:3.25
+          MKOSI_PKG_DIR: ${{ runner.temp }}/apk
+          MARATHON_APK_WORK_DIR: ${{ runner.temp }}/rnhost-work
+        run: |
+          bash scripts/qemu/lib/build-react-native-qnx-host-apk.sh
+          sudo rm -rf "$MARATHON_APK_WORK_DIR"
+          (cd "$MKOSI_PKG_DIR" && sha256sum ./*.apk | tee SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: react-native-qnx-host-apk
+          path: ${{ runner.temp }}/apk/
+          if-no-files-found: error
+
+  verify:
+    needs: [bundles, host]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: marathon-rn-bundles
+          path: ${{ runner.temp }}/bundles
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: react-native-qnx-host-apk
+          path: ${{ runner.temp }}/apk
+      - name: Install the host in alpine:3.25 and run Photos and Camera through plan()
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
+            -v "$RUNNER_TEMP/apk:/apk:ro" \
+            -v "$RUNNER_TEMP/bundles:/bundles:ro" \
+            -v "$RUNNER_TEMP/evidence:/evidence" \
+            docker.io/library/alpine:3.25 sh /src/scripts/ci/verify-rn-apps.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: react-native-apps-evidence
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: warn

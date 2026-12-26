@@ -14,7 +14,21 @@ This is the design target. The built app (see README.md, "What exists today") co
 
 ## Canvas and layout
 
-The R1 panel is 480 × 640, portrait. The shell keeps the bottom strip for Home, so a full-page app gets 480 × 622. While the shell's keyboard is up, the page turns to landscape and is shorter. Validate at those sizes. Keep content density stable across sizes by scaling spacing and typography through Tron tokens, not by clipping a phone layout.
+The R1 panel is 480 × 640 px in portrait, a 3:4 canvas. The sources on this branch agree:
+
+- `platforms/rabbit-r1/qnx/src/devices/qnx/bridge.h:6`: the shared frame is `uint32_t frame[640][480]`, 640 rows of 480 px.
+- `platforms/rabbit-r1/qnx/src/devices/qnx/Home.qml:19-20`: the QNX shell window is 480 wide and 640 high.
+- `devices/rabbit/r1/BRINGUP.md:97-98`: Rabbit's Linux panel driver sets `FRAME_WIDTH` to 480 and `FRAME_HEIGHT` to 640.
+- `platforms/rabbit-r1/qnx/src/devices/qnx/R1Theme.qml:20-27`: the panel is 277.8 ppi and the UI runs at 180 dpi, so one Tron unit in the QML shell is 1.125 px. At 277.8 ppi, 1 px is 0.0914 mm and the glass is about 44 × 58.5 mm.
+- `platforms/rabbit-r1/config/marathon-shell-session:19-20`: the R1 Linux session sets `MARATHON_DEVICE_ID=rabbit-r1` and `MARATHON_FORCE_DPI=180`.
+
+These numbers are provisional. `devices/rabbit/r1/BRINGUP.md:105-107` lists the 480 × 640 portrait canvas and 180 dpi as preview choices that still need device evidence, and the branch has no `device.toml` for the R1 yet.
+
+While the software keyboard is open, the R1 shell turns the scene to landscape, 640 × 480 (`shell/qml/core/FoldLayout.js:90-94`, `Home.qml:24`). Search has to work in that orientation too.
+
+SailTube sizes are React Native layout units. The Fabric host passes Qt's logical size and `devicePixelRatio()` (`platforms/rabbit-r1/qnx/src/devices/qnx/browser/react/FabricBar.cpp:66,170`) and nothing on the R1 sets a Qt scale, so one unit is probably 1 px. Nobody has checked that on a device. If it holds, a 44-unit target is 4.0 mm and a 56-unit target is 5.1 mm, both under a 7 mm touch floor, which is 77 px on this panel.
+
+Design for the portrait canvas and query the active device profile at runtime. Use safe-area insets. Test the 480 × 622 viewport with the shell’s Home strip visible. Validate at 480 × 640 physical pixels, at 640 × 480 with the keyboard open, and at smaller simulator sizes. Keep content density stable across sizes by scaling spacing and typography through Tron tokens, not by clipping a phone layout.
 
 The default screen frame has:
 - compact top rail: back/context, screen title and one status affordance;
@@ -22,13 +36,13 @@ The default screen frame has:
 - lower action rail: no more than three visible primary actions;
 - transient overlays: queue, captions, playback settings and contextual menus.
 
-Do not add a persistent bottom tab bar. It consumes too much of the canvas. Use a compact top-level home/search/library route switch and keep the player one action away.
+Do not add a persistent bottom tab bar. It takes height from a 640 px canvas that the video, seek rail and transport row already share. Use a compact top-level home/search/library route switch and keep the player one action away.
 
 ## Home
 
 1. Top row: app mark/title and search affordance.
 2. Continue Watching: one prominent compact row with thumbnail, progress and title.
-3. Featured: one 16:9 crop presented inside a card, with title and channel below.
+3. Featured: one full-width 16:9 card, uncropped (480 × 270 px edge to edge on the R1), with title and channel below.
 4. For You: single-column list with 16:9 thumbnail, two-line title and compact channel/age metadata.
 5. The next item must be partially visible to communicate scrollability without making the layout feel cramped.
 
@@ -45,7 +59,7 @@ Use skeletons only for thumbnail/text regions actually loading. Cached titles an
 
 ## Player
 
-- The video surface is the full width at 16:9, 480 × 270, whatever the stream's shape. A picture of another shape is fitted inside it, so nothing moves when metadata arrives.
+- Video surface spans the full width at the top of the canvas. For 16:9 that is 480 × 270 px, about 42% of the 640 px height, which leaves about 370 px for the seek rail, title, channel row and transport row. Keep a stable aspect-fit/crop policy chosen from stream metadata. Avoid layout jumps when metadata arrives.
 - Controls appear on interaction and fade after a short idle period; reduced-motion and always-show-controls preferences override the fade.
 - Central play/pause target is at least 56 units. Seek backward/forward are separate 44+ unit targets.
 - A thin seek rail sits below the surface with a large draggable thumb and a high-contrast buffered segment.

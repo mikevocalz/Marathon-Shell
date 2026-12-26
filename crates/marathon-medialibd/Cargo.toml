@@ -11,15 +11,15 @@ async-io = "2.6.0"
 blocking = "1.7.0"
 dirs = "7.0.0"
 futures-lite = "2.6.1"
-image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 inotify = { version = "0.11.5", default-features = false }
+marathon-media-core = { path = "../marathon-media-core" }
 marathon-rt = { path = "../marathon-rt" }
-rusqlite = "0.41.1"
 walkdir = "2.5.0"
 zbus = { version = "=6.1.0", default-features = false, features = ["default-rt", "service"] }
 
 [dev-dependencies]
 marathon-rt = { path = "../marathon-rt", features = ["testing"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 serde = "1.0.229"
 tempfile = "3.27.0"
 

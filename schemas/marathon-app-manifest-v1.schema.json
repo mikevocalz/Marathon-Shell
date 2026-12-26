@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://docs.marathonos.org/schemas/marathon-app-manifest-v1.schema.json",
   "title": "Marathon app manifest, version 1",
-  "description": "manifest.json at the root of a Marathon app. `marathon-dev lint` checks it against this schema, then the rules in docs/APP_MANIFEST_SCHEMA.md that a schema cannot express.",
+  "description": "manifest.json at the root of a Marathon app. `marathon-dev lint` checks it against this schema, then the rules in docs/APP_MANIFEST_SCHEMA.md that a schema cannot express. Version 1 describes QML apps; version 2 adds the reactNative entry.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,7 +10,6 @@
     "id",
     "name",
     "version",
-    "entryPoint",
     "icon",
     "author",
     "testedOn",
@@ -21,8 +20,8 @@
       "type": "string"
     },
     "manifestVersion": {
-      "description": "The manifest format this file follows.",
-      "const": 1
+      "description": "The manifest format this file follows: 2 for an app with a reactNative entry, 1 otherwise.",
+      "enum": [1, 2]
     },
     "id": {
       "description": "The app id: the install directory, the Wayland app_id, the permission store key and the org.marathonos.<id> D-Bus name. Reverse-DNS for third-party apps; a single word is reserved for Marathon's own apps.",
@@ -42,11 +41,31 @@
       "$ref": "#/$defs/semver"
     },
     "entryPoint": {
-      "description": "The main QML file, relative to the manifest.",
+      "description": "The main QML file, relative to the manifest. An app has entryPoint or reactNative, not both.",
       "allOf": [
         { "$ref": "#/$defs/relativePath" },
         { "pattern": "\\.qml$" }
       ]
+    },
+    "reactNative": {
+      "description": "A React Native app, run by the OS's React Native QNX host: the host loads the Hermes bundle and mounts the component the bundle registers. An app has entryPoint or reactNative, not both.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bundle", "component"],
+      "properties": {
+        "bundle": {
+          "description": "The Hermes bytecode bundle, relative to the manifest.",
+          "allOf": [
+            { "$ref": "#/$defs/relativePath" },
+            { "pattern": "\\.hbc$" }
+          ]
+        },
+        "component": {
+          "description": "The name the bundle passes to AppRegistry.registerComponent.",
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,127}$"
+        }
+      }
     },
     "icon": {
       "description": "The app icon, relative to the manifest.",
@@ -261,6 +280,28 @@
     }
   },
   "allOf": [
+    {
+      "if": { "required": ["reactNative"] },
+      "then": {
+        "properties": {
+          "manifestVersion": { "const": 2 },
+          "id": {
+            "description": "The host's application id comes from this id: org.marathonos.<id> for a single word, the id itself otherwise, with each hyphen written as an underscore. So the id has no underscore of its own.",
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$"
+          }
+        },
+        "not": {
+          "anyOf": [
+            { "required": ["entryPoint"] },
+            { "required": ["toolkit"] },
+            { "required": ["requiresQtModules"] },
+            { "required": ["chromiumFlags"] },
+            { "required": ["backgroundTasks"] }
+          ]
+        }
+      },
+      "else": { "required": ["entryPoint"] }
+    },
     {
       "if": {
         "required": ["backgroundTasks"],

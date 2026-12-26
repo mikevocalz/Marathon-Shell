@@ -55,7 +55,7 @@ Mobbin search is evidence gathering: inspect actual screen previews and flow ord
 
 ### Player → comments / description / queue
 - Present comments, description and queue as layered sheets or focused panels above the still-visible player context, not as a hard route replacement.
-- On the R1 display, sheets use a deliberate compact height with a visible grab/focus handle and a clear close/back affordance. Avoid tall phone-style bottom sheets that obscure all player context.
+- On the 480 × 640 R1 display, sheets use a deliberate compact height with a visible grab/focus handle and a clear close/back affordance. Avoid tall phone-style bottom sheets that obscure all player context.
 - The player remains mounted and playback continues unless the user explicitly pauses.
 - Opening comments animates the comments panel from the action origin; the comment list enters with a subtle stagger only on first presentation.
 - Replies push within the comments layer; Back returns to the parent comment context, not the video feed.

@@ -1,9 +1,13 @@
 //! Marathon's photo and video library: `org.marathonos.MediaLibrary` on the
-//! session bus, serving `MediaLibrary1` where the shell served it. Scans
-//! and thumbnails run off the bus's thread; Pictures is watched for new
-//! files. The shell admits each caller (`Permissions1.Admit`).
+//! session bus, serving `MediaLibrary1` where the shell served it and
+//! `MediaLibrary2` (favourites, trash) beside it. Scans
+//! and thumbnails run off the bus's thread; Pictures and DCIM, with
+//! their folders, are watched for new files. The shell admits each caller
+//! (`Permissions1.Admit`).
 
 mod library;
+mod v2;
+mod watch;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -18,7 +22,7 @@ use zbus::object_server::SignalEmitter;
 use zbus::{fdo, interface, Connection};
 use zbus::{ObjectPath, Variant as Value};
 
-use library::Library;
+use library::{Kind, Library, LibraryError};
 
 const BUS_NAME: &str = "org.marathonos.MediaLibrary";
 const PATH: &str = "/org/marathonos/Shell/MediaLibrary";
@@ -86,15 +90,26 @@ impl Core {
             return;
         }
         self.show(Some(true), 0).await;
+        let now = v2::now_ms();
+        match self.library.with(move |l| l.purge_expired(now)).await {
+            Ok(purged) => {
+                v2::report(self, purged).await;
+            }
+            Err(e) => log::warn("MediaLibrary", format_args!("cannot empty the trash: {e}")),
+        }
         let found = blocking::unblock(|| library::walk(&roots())).await;
-        let todo = self
-            .library
-            .with(move |l| l.reconcile(found))
-            .await
-            .unwrap_or_else(|e| {
+        let todo = match self.library.with(move |l| l.reconcile(found)).await {
+            Ok(done) => {
+                for e in done.stale {
+                    log::warn("MediaLibrary", format_args!("thumbnail left behind: {e}"));
+                }
+                done.todo
+            }
+            Err(e) => {
                 log::warn("MediaLibrary", format_args!("cannot read the library: {e}"));
                 Vec::new()
-            });
+            }
+        };
         let total = todo.len();
         let e = self.emitter();
         for (done, file) in todo.into_iter().enumerate() {
@@ -116,7 +131,7 @@ impl Core {
         }
         let (photos, videos) = self
             .library
-            .with(|l| (l.count("photo"), l.count("video")))
+            .with(|l| (count(l, Kind::Photo), count(l, Kind::Video)))
             .await;
         MediaLibrary::albums_changed(&e).await.ok();
         MediaLibrary::scan_complete(&e, photos, videos).await.ok();
@@ -125,27 +140,64 @@ impl Core {
     }
 }
 
+#[allow(clippy::needless_pass_by_value, reason = "used as map_err(failed)")]
+fn failed(e: LibraryError) -> fdo::Error {
+    fdo::Error::Failed(e.to_string())
+}
+
+/// For `ScanComplete`: a count that cannot be read is logged and sent as 0.
+fn count(l: &Library, kind: Kind) -> i32 {
+    match l.count(kind) {
+        Ok(n) => i32::try_from(n).unwrap_or(i32::MAX),
+        Err(e) => {
+            log::warn("MediaLibrary", format_args!("cannot count {kind:?}s: {e}"));
+            0
+        }
+    }
+}
+
 struct MediaLibrary(Core);
+
+impl Core {
+    async fn admit(&self, h: &Header<'_>) -> fdo::Result<()> {
+        admit(&self.bus, h, "MediaLibrary", &["storage"]).await
+    }
+}
 
 impl MediaLibrary {
     async fn admit(&self, h: &Header<'_>) -> fdo::Result<()> {
-        admit(&self.0.bus, h, "MediaLibrary", &["storage"]).await
+        self.0.admit(h).await
     }
 
     async fn rows(
         &self,
         h: &Header<'_>,
-        kind: &'static str,
+        kind: Kind,
         album: Option<String>,
     ) -> fdo::Result<Vec<Value<'static>>> {
         self.admit(h).await?;
-        let rows = self
+        let with_album = album.is_none();
+        let items = self
             .0
             .library
             .with(move |l| l.items(kind, album.as_deref()))
             .await
-            .map_err(|e| fdo::Error::Failed(e.to_string()))?;
-        Ok(rows.into_iter().map(Value::from).collect())
+            .map_err(failed)?;
+        items
+            .iter()
+            .map(|i| library::item_row(i, with_album).map(Value::from))
+            .collect::<Result<_, _>>()
+            .map_err(failed)
+    }
+
+    async fn count(&self, kind: Kind) -> fdo::Result<i32> {
+        let n = self
+            .0
+            .library
+            .with(move |l| l.count(kind))
+            .await
+            .map_err(failed)?;
+        Ok(i32::try_from(n).unwrap_or(i32::MAX))
     }
 
     fn start_scan(&self) {
@@ -158,13 +210,11 @@ impl MediaLibrary {
 impl MediaLibrary {
     async fn albums(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<Vec<Value<'static>>> {
         self.admit(&h).await?;
-        let rows = self
-            .0
-            .library
-            .with(|l| l.albums())
-            .await
-            .map_err(|e| fdo::Error::Failed(e.to_string()))?;
-        Ok(rows.into_iter().map(Value::from).collect())
+        let rows = self.0.library.with(|l| l.albums()).await.map_err(failed)?;
+        Ok(rows
+            .iter()
+            .map(|a| Value::from(library::album_row(a)))
+            .collect())
     }
 
     async fn is_scanning(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<bool> {
@@ -179,12 +229,12 @@ impl MediaLibrary {
 
     async fn photo_count(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<i32> {
         self.admit(&h).await?;
-        Ok(self.0.library.with(|l| l.count("photo")).await)
+        self.count(Kind::Photo).await
     }
 
     async fn video_count(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<i32> {
         self.admit(&h).await?;
-        Ok(self.0.library.with(|l| l.count("video")).await)
+        self.count(Kind::Video).await
     }
 
     async fn scan_library(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
@@ -204,18 +254,18 @@ impl MediaLibrary {
         #[zbus(header)] h: Header<'_>,
         album_id: String,
     ) -> fdo::Result<Vec<Value<'static>>> {
-        self.rows(&h, "photo", Some(album_id)).await
+        self.rows(&h, Kind::Photo, Some(album_id)).await
     }
 
     async fn get_all_photos(
         &self,
         #[zbus(header)] h: Header<'_>,
     ) -> fdo::Result<Vec<Value<'static>>> {
-        self.rows(&h, "photo", None).await
+        self.rows(&h, Kind::Photo, None).await
     }
 
     async fn get_videos(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<Vec<Value<'static>>> {
-        self.rows(&h, "video", None).await
+        self.rows(&h, Kind::Video, None).await
     }
 
     async fn generate_thumbnail(
@@ -224,14 +274,31 @@ impl MediaLibrary {
         file_path: String,
     ) -> fdo::Result<String> {
         self.admit(&h).await?;
-        let path = file_path
-            .strip_prefix("file://")
-            .unwrap_or(&file_path)
-            .to_owned();
+        let path = file_path.strip_prefix("file://").unwrap_or(&file_path);
+        // Only files under the library's folders, after symlinks: an
+        // admitted caller must not make the daemon decode any file it can
+        // read.
+        let inside = blocking::unblock({
+            let path = PathBuf::from(path);
+            move || {
+                path.canonicalize().ok().filter(|real| {
+                    roots()
+                        .iter()
+                        .filter_map(|r| r.canonicalize().ok())
+                        .any(|root| real.starts_with(root))
+                })
+            }
+        })
+        .await;
+        let Some(path) = inside.and_then(|p| p.to_str().map(str::to_owned)) else {
+            return Err(fdo::Error::AccessDenied(format!(
+                "{file_path} is not in the photo library"
+            )));
+        };
         Ok(self
             .0
             .library
-            .with(move |l| library::thumbnail(&path, &l.thumbnails, l.size))
+            .with(move |l| library::thumbnail(&path, l.thumbnails(), l.size()))
             .await
             .unwrap_or_default())
     }
@@ -241,9 +308,9 @@ impl MediaLibrary {
         if self
             .0
             .library
-            .with(move |l| l.delete(media_id))
+            .with(move |l| l.delete(i64::from(media_id)))
             .await
-            .map_err(|e| fdo::Error::Failed(e.to_string()))?
+            .map_err(failed)?
         {
             let e = self.0.emitter();
             Self::albums_changed(&e).await?;
@@ -270,39 +337,50 @@ impl MediaLibrary {
     async fn scan_progress_changed(e: &SignalEmitter<'_>, progress: i32) -> zbus::Result<()>;
 }
 
-/// Scans two seconds after Pictures last changed.
-async fn watch(core: Core) {
-    let Some(pictures) = pictures() else { return };
-    std::fs::create_dir_all(&pictures).ok();
-    let (tx, rx) = async_channel::bounded::<()>(1);
-    let follow = move || -> std::io::Result<()> {
-        use inotify::{Inotify, WatchMask};
-        let mut inotify = Inotify::init()?;
-        let mask = WatchMask::CREATE
-            | WatchMask::DELETE
-            | WatchMask::MOVED_FROM
-            | WatchMask::MOVED_TO
-            | WatchMask::CLOSE_WRITE;
-        inotify.watches().add(&pictures, mask)?;
-        let mut buffer = [0; 4096];
-        loop {
-            inotify.read_events_blocking(&mut buffer)?;
-            tx.try_send(()).ok();
+/// Starts watching Pictures and DCIM, with their folders, and the home
+/// folder for a DCIM made later; what changes arrives on the receiver.
+fn start_watching() -> Option<async_channel::Receiver<()>> {
+    // DCIM is watched for even before it exists: a phone or camera app
+    // may make it at any time.
+    let mut roots = roots();
+    roots.extend(
+        dirs::home_dir()
+            .map(|h| h.join("DCIM"))
+            .filter(|d| !roots.contains(d)),
+    );
+    let watcher = match watch::watch(roots, dirs::home_dir().as_deref()) {
+        Ok(watcher) => watcher,
+        Err(e) => {
+            log::warn(
+                "MediaLibrary",
+                format_args!("cannot watch Pictures and DCIM: {e}"),
+            );
+            return None;
         }
     };
-    let watcher = std::thread::Builder::new()
+    let (tx, rx) = async_channel::bounded::<()>(1);
+    let thread = std::thread::Builder::new()
         .name("pictures-watch".into())
         .spawn(move || {
-            if let Err(e) = follow() {
+            if let Err(e) = watcher.run(&tx) {
                 log::warn(
                     "MediaLibrary",
-                    format_args!("stopped watching Pictures: {e}"),
+                    format_args!("stopped watching Pictures and DCIM: {e}"),
                 );
             }
         });
-    if let Err(e) = watcher {
-        return log::warn("MediaLibrary", format_args!("cannot watch Pictures: {e}"));
+    if let Err(e) = thread {
+        log::warn(
+            "MediaLibrary",
+            format_args!("cannot watch Pictures and DCIM: {e}"),
+        );
+        return None;
     }
+    Some(rx)
+}
+
+/// Scans two seconds after anything watched last changed.
+async fn watch(core: Core, rx: async_channel::Receiver<()>) {
     while rx.recv().await.is_ok() {
         loop {
             let quiet = future::or(async { rx.recv().await.is_err() }, async {
@@ -324,11 +402,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|s| s.parse().ok())
         .filter(|s| *s > 0)
         .unwrap_or(768);
-    let library = Library::open(
+    let mut library = Library::open(
         &shell_data().join("marathon/medialibrary.db"),
         shell_cache().join("marathon/thumbnails"),
         size,
     )?;
+    library.set_video_thumbnailer(library::video_thumbnail);
     let bus = io::session_bus().await?;
     let core = Core {
         bus: bus.clone(),
@@ -338,8 +417,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     bus.object_server()
         .at(PATH, MediaLibrary(core.clone()))
         .await?;
+    bus.object_server()
+        .at(PATH, v2::MediaLibrary2(core.clone()))
+        .await?;
+    // Watch before taking the name, so a caller never adds a photo that
+    // goes unseen.
+    let changes = start_watching();
     bus.request_name(BUS_NAME).await?;
-    watch(core).await;
+    if let Some(rx) = changes {
+        watch(core, rx).await;
+    }
     future::pending().await
 }
 
