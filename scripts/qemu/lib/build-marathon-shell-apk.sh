@@ -49,6 +49,7 @@ echo "output:    $MKOSI_PKG_DIR/$TARGET"
 
 SHELL_MOUNT_ARGS=()
 if [ -n "$MARATHON_SHELL_SRC" ]; then
+    MARATHON_SHELL_SRC="$(cd "$MARATHON_SHELL_SRC" && pwd)"
     # :z (shared) not :Z (exclusive) — multiple :Z mounts to the same
     # container can land on conflicting MCS labels under SELinux and
     # produce "Permission denied" on read. :z relabels once with a
@@ -66,15 +67,28 @@ if [ -n "${MARATHON_APK_WORK_DIR:-}" ]; then
     WORK_MOUNT_ARGS=(-v "$MARATHON_APK_WORK_DIR:/work:z" -e TMPDIR=/work/tmp)
 fi
 
-# Mail's OAuth client IDs, when this checkout has them (oauth-clients.env).
-# Photos and Camera ship as Hermes bundles built by each app's bundle.cjs
-# (scripts/build-rn-bundles.sh). MARATHON_RN_BUNDLE_DIR names a directory of
-# bundles built ahead, as release.yml passes from react-native-apps.yml;
-# without it they are built here.
+# CI supplies prebuilt bundles. Local builds use the selected shell tree
+# and the CI Node/Corepack versions without installing tools on the host.
 RN_BUNDLE_DIR="${MARATHON_RN_BUNDLE_DIR:-}"
 if [ -z "$RN_BUNDLE_DIR" ]; then
-    RN_BUNDLE_DIR="$DURANIUM_DIR/../rn-bundles"
-    bash "$SCRIPT_DIR/../../build-rn-bundles.sh" "$RN_BUNDLE_DIR"
+    if [ -z "$MARATHON_SHELL_SRC" ]; then
+        echo "error: set MARATHON_RN_BUNDLE_DIR to bundles built from $MARATHON_SHELL_GIT @ $MARATHON_SHELL_REF" >&2
+        exit 1
+    fi
+    RN_BUNDLE_DIR="$(mktemp -d "$(cd "$MKOSI_PKG_DIR/.." && pwd)/rn-bundles.XXXXXXXX")"
+    trap 'rm -rf "$RN_BUNDLE_DIR"' EXIT
+    podman run --rm -i \
+        -v "$MARATHON_SHELL_SRC:/src:z,ro" \
+        -v "$RN_BUNDLE_DIR:/out:z" \
+        docker.io/library/node:26-bookworm bash -seu <<'BUNDLES'
+# npm ci writes node_modules. Keep the checkout read-only and omit host dependencies.
+set -o pipefail
+mkdir /build
+tar -C /src --exclude=node_modules --exclude=.git -cf - scripts/build-rn-bundles.sh \
+    apps/media-shared apps/photos-rn apps/camera-rn | tar -C /build -xf -
+npm install --global corepack@0.34.6
+bash /build/scripts/build-rn-bundles.sh /out
+BUNDLES
 fi
 for bundle in MarathonPhotos.hbc MarathonCamera.hbc; do
     [ -s "$RN_BUNDLE_DIR/$bundle" ] || {
@@ -84,6 +98,7 @@ for bundle in MarathonPhotos.hbc MarathonCamera.hbc; do
 done
 RN_BUNDLE_DIR="$(cd "$RN_BUNDLE_DIR" && pwd)"
 
+# Mail's OAuth client IDs, when this checkout has them (oauth-clients.env).
 OAUTH_ENV="${MARATHON_SHELL_SRC:+$MARATHON_SHELL_SRC/crates/marathon-maild/oauth-clients.env}"
 # shellcheck disable=SC1090
 [ -n "$OAUTH_ENV" ] && [ -f "$OAUTH_ENV" ] && . "$OAUTH_ENV"
