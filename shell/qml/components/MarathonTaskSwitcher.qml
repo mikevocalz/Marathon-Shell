@@ -11,6 +11,7 @@ Item {
     id: taskSwitcher
 
     readonly property bool haveWayland: typeof HAVE_WAYLAND !== "undefined" && HAVE_WAYLAND
+    property bool largeScreen: Silica.Screen.sizeCategory >= Silica.Screen.Large
     readonly property bool shortPane: height < 800 * Constants.scaleFactor || Constants.isSquareScreen
     // TaskCard's cover corners.
     readonly property real coverRadius: Silica.Theme.paddingMedium
@@ -212,7 +213,7 @@ Item {
         // desktop windows for more live covers without shrinking their content.
         readonly property real gap: Silica.Theme.paddingMedium
         readonly property real bannerHeight: Silica.Theme.iconSizeSmall + 2 * Silica.Theme.paddingSmall
-        readonly property int columns: OverviewGrid.columns(width, Constants.scaleFactor)
+        readonly property int columns: OverviewGrid.columns(width, Constants.scaleFactor, taskSwitcher.largeScreen)
         readonly property int rowsPerPage: height < 360 * Constants.scaleFactor ? 1 : 2
         onRowsPerPageChanged: Qt.callLater(realignPage)
         readonly property int itemsPerPage: OverviewGrid.itemsPerPage(columns, rowsPerPage)
