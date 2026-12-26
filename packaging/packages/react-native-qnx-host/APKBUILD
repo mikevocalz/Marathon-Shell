@@ -1,0 +1,140 @@
+# Maintainer: Mike Allen <mikefacesny@gmail.com>
+# The one React Native QNX host the OS installs. Marathon's launcher
+# (crates/marathon-apps/src/react_native.rs) runs every app with a manifest
+# "reactNative" entry through /usr/libexec/react-native-qnx/rnqnx-host and
+# reads the Hermes bytecode version the host runs from rnqnx-runtime.json
+# beside it.
+#
+# The host is react-native-qnx's rnqnx_marathon_host target (Qt Quick, Fabric,
+# Hermes and the Marathon Nitro adapter), built as its marathon-qt-host CI job
+# builds it. rnqnx-runtime.json comes from react-native-qnx's own
+# `rnqnx runner pack`, which measures the bytecode version with the hermesc
+# built from the same Hermes source the host links.
+#
+# _commit is react-native-qnx's commit. apps/media-shared/tools/pins.env names
+# the same commit for the Photos and Camera bundles; CI fails when they differ.
+pkgname=react-native-qnx-host
+_commit=01534950101df733328c3966dbf5fa3a8148b161
+_pnpm=12.26.0
+pkgver=0.1.0_git20261225
+pkgrel=0
+pkgdesc="React Native QNX host that runs Marathon's React Native apps"
+url="https://github.com/mikevocalz/react-native-qnx"
+arch="aarch64 x86_64"
+license="MIT AND Apache-2.0 AND BSL-1.0"
+depends="
+	qt6-qtbase
+	qt6-qtdeclarative
+	qt6-qtwayland
+	"
+makedepends="
+	bash
+	clang
+	cmake
+	git
+	icu-dev
+	libxkbcommon-dev
+	linux-headers
+	mesa-dev
+	nodejs
+	npm
+	patchelf
+	python3
+	qt6-qtbase-dev
+	qt6-qtbase-private-dev
+	qt6-qtdeclarative-dev
+	qt6-qtdeclarative-private-dev
+	qt6-qtsvg-dev
+	qt6-qtwebsockets-dev
+	samurai
+	"
+source="$pkgname-$_commit.tar.gz::https://github.com/mikevocalz/react-native-qnx/archive/$_commit.tar.gz"
+builddir="$srcdir/react-native-qnx-$_commit"
+# pnpm installs the pinned workspace, and CMake fetches Hermes, folly, boost
+# and fmt at the commits react-native-qnx pins. There is no test suite here:
+# CI runs the installed host against the Photos and Camera bundles
+# (.github/workflows/react-native-apps.yml).
+options="net !check"
+
+_hostdir=usr/libexec/react-native-qnx
+
+prepare() {
+	default_prepare
+	export npm_config_cache="$srcdir/npm-cache"
+	npm install --prefix "$srcdir/pnpm" --no-audit --no-fund "pnpm@$_pnpm"
+	export PATH="$srcdir/pnpm/node_modules/.bin:$PATH"
+	pnpm config set store-dir "$srcdir/pnpm-store" --location project
+	pnpm install --frozen-lockfile
+	# cmake/RnqnxNitroQt.cmake patches the Nitro core sources and refuses to
+	# patch the installed dependency.
+	cp -RL node_modules/nitro-core "$srcdir/nitro-core-isolated"
+}
+
+build() {
+	export PATH="$srcdir/pnpm/node_modules/.bin:$PATH"
+	cmake -S . -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_C_COMPILER=clang \
+		-DCMAKE_CXX_COMPILER=clang++ \
+		-DBUILD_TESTING=ON \
+		-DRNQNX_WARNINGS_AS_ERRORS=OFF \
+		-DRNQNX_ENABLE_HOST_SANITIZERS=OFF \
+		-DRNQNX_BUILD_HERMES=ON \
+		-DRNQNX_FETCH_REACT_NATIVE_DEPS=ON \
+		-DRNQNX_REQUIRE_FULL_HOST_RENDERER=ON \
+		-DRNQNX_ENABLE_NITRO_QT_DISPATCHER=ON \
+		-DRNQNX_NITRO_CORE_ROOT="$srcdir/nitro-core-isolated" \
+		-DRNQNX_BUILD_MARATHON_HOST=ON \
+		-DRNQNX_MARATHON_HOST_NITRO=ON \
+		-DRNQNX_ENABLE_INPUT_LIFECYCLE=ON \
+		-DRNQNX_ENABLE_APP_STATE=ON
+	cmake --build build --target rnqnx_marathon_host hermesc
+
+	local stage="$srcdir/stage" hermesc
+	rm -rf "$stage" "$srcdir/pack"
+	mkdir -p "$stage/lib" "$stage/licenses"
+	install -m755 build/bin/rnqnx_marathon_host "$stage/rnqnx-host"
+	# Libraries this build made (libhermesvm, the shared JSI) go beside the
+	# host; everything else comes from Alpine's packages.
+	ldd "$stage/rnqnx-host" | awk '$2 == "=>" {print $3}' | while read -r lib; do
+		case "$(realpath "$lib")" in
+		"$builddir"/build/*)
+			install -m755 "$lib" "$stage/lib/${lib##*/}"
+			patchelf --set-rpath '$ORIGIN' "$stage/lib/${lib##*/}"
+			;;
+		esac
+	done
+	patchelf --set-rpath '$ORIGIN/lib' "$stage/rnqnx-host"
+	if ldd "$stage/rnqnx-host" | grep -q 'not found'; then
+		ldd "$stage/rnqnx-host" >&2
+		return 1
+	fi
+	bash scripts/host-runner-notices.sh "$builddir/build" "$stage"
+
+	# Hermes links its tools into the top-level runtime output directory.
+	hermesc="$builddir/build/bin/hermesc"
+	[ -x "$hermesc" ] || { echo "hermesc was not built at $hermesc" >&2; return 1; }
+	printf '%s\n' '{"expoModules":[],"fabricComponents":[],"nitroModules":[]}' > "$srcdir/builtins.json"
+	node packages/react-native-qnx-cli/src/bin.mjs runner pack \
+		--stage "$stage" --out "$srcdir/pack" \
+		--id "marathon-linux-$CARCH-$(printf %.12s "$_commit")" \
+		--target "linux-$CARCH" --hermesc "$hermesc" \
+		--hermes "$(cat node_modules/react-native/sdks/.hermesv1version)" \
+		--qt "$(/usr/lib/qt6/bin/qtpaths --qt-version)" --sdp none --builtins "$srcdir/builtins.json"
+}
+
+package() {
+	local stage="$srcdir/stage"
+	install -Dm755 "$stage/rnqnx-host" "$pkgdir/$_hostdir/rnqnx-host"
+	install -Dm644 "$srcdir/pack/rnqnx-runtime.json" "$pkgdir/$_hostdir/rnqnx-runtime.json"
+	local lib
+	for lib in "$stage"/lib/*; do
+		install -Dm755 "$lib" "$pkgdir/$_hostdir/lib/${lib##*/}"
+	done
+	mkdir -p "$pkgdir/usr/share/licenses/$pkgname"
+	cp -R "$stage"/licenses/. "$pkgdir/usr/share/licenses/$pkgname/"
+}
+
+sha512sums="
+01d8f088b51f53e2d558dca4edca5cfcdb7636ee506cc1da719b4cead3a6e98793a5fbe77daf5d58c3119731012583a0a908c0a78175ae2d3596a42b94d5a2ed  react-native-qnx-host-01534950101df733328c3966dbf5fa3a8148b161.tar.gz
+"
