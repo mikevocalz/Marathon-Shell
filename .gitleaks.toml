@@ -1,0 +1,18 @@
+# gitleaks' own rules, less three strings read as keys in this history.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Example credentials in Sailfish accounts' API documentation, and a settings key's name"
+regexTarget = "match"
+regexes = [
+    '''ClientSecret", "abcdef123456789''',
+    '''kPendingSecretRemovals = "dav/pendingSecretRemovals''',
+]
+
+[[allowlists]]
+description = "Prose in docs/SECURITY_RELEASE_GATES.md (f56d827f2): generic-api-key reads the word after \"secret scanning,\" as a key"
+regexTarget = "match"
+regexes = [
+    '''secret scanning, dependency/advisory ''',
+]

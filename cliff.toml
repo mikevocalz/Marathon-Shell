@@ -44,6 +44,12 @@ commit_parsers = [
     { message = "^(build|chore|ci|docs|refactor|style|test)[(:]", skip = true },
     # Predates the commit check: "scripts:" is not a type.
     { sha = "bee025e649e2c268bbb01164ec4b46aa608c4469", skip = true },
+    # "security:" is not a type either (#49).
+    { sha = "3db2e7f115f63c2c96039a30613b9b9d4c30db80", skip = true },
+    { sha = "9bed43845d58989b9a09d50127c6ac1249c5fd24", skip = true },
+    { sha = "2759db3e08c4aed17bf2407ca0703e071403c864", skip = true },
+    { sha = "20d4f868617902065526967f3693e4fa06594ac2", skip = true },
+    { sha = "4011533680fb9cfb107c5a8472b1a790296bb4c3", skip = true },
     # Merged with the Q25 release (Oct-Nov 2026) before their scopes were
     # written as types.
     { sha = "46a7c3bd872117b6fdf120106c49fa6f70e4619c", skip = true },

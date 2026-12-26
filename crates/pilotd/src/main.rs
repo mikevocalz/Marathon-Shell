@@ -106,7 +106,9 @@ async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());
     }
-    let session = zbus::Connection::session().await.ok();
+    let session = marathon_rt::io::listening(zbus::connection::Builder::session())
+        .await
+        .ok();
     let system = zbus::Connection::system().await.ok();
     let privacy_source = config.privacy.source.clone();
     let mcp = config.mcp.clone();

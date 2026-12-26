@@ -175,7 +175,7 @@ async fn the_shells_services_back_the_adapters() {
     assert!(!marathon::present(&client), "no shell yet");
 
     let calls: Calls = Arc::default();
-    let shell = bus.connect_to_serve().await.unwrap();
+    let shell = bus.server().await.unwrap();
     let o = shell.object_server();
     o.at(
         "/org/marathonos/Shell/Alarm",
@@ -313,7 +313,7 @@ async fn the_shell_names_a_marathon_apps_process() {
 
     let client = bus.connect().await.unwrap();
     let calls: Calls = Arc::default();
-    let shell = bus.connect_to_serve().await.unwrap();
+    let shell = bus.server().await.unwrap();
     shell
         .object_server()
         .at(
@@ -375,7 +375,7 @@ async fn the_shell_names_the_android_app_in_front() {
         return;
     };
     let client = bus.connect().await.unwrap();
-    let shell = bus.connect_to_serve().await.unwrap();
+    let shell = bus.server().await.unwrap();
     let front = Arc::new(Mutex::new("deckard.org.example.chat".to_owned()));
     shell
         .object_server()

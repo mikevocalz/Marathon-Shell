@@ -1,8 +1,9 @@
 #!/bin/sh
-# Build and test the shell inside alpine:edge, the base the marathon-shell
-# apk is built on. .github/workflows/ci.yml runs this; to reproduce locally:
+# Build and test the shell inside the Alpine release .github/workflows/ci.yml
+# names (ALPINE), whose Qt is the one the image ships and was built with the
+# GCC beside it. ci.yml runs this; to reproduce locally:
 #
-#   podman run --rm -v "$PWD:/src:ro" docker.io/library/alpine:edge /src/scripts/ci/build-and-test.sh
+#   podman run --rm -v "$PWD:/src:ro" docker.io/library/alpine:3.25 /src/scripts/ci/build-and-test.sh
 set -eu
 
 # QTest prints a crashed suite's stack trace where gdb is installed.
@@ -14,7 +15,7 @@ apk add --no-cache \
 	hunspell-dev hunspell-en-us pulseaudio-dev pipewire-dev wayland-dev wayland-protocols \
 	mesa-dev libdrm-dev dbus dbus-dev eudev-dev libinput-dev linux-pam-dev sqlite-dev \
 	rpm findutils coreutils cryptsetup pipewire wireplumber pipewire-tools zstd e2fsprogs \
-	e2fsprogs-extra erofs-utils tar gnupg dosfstools dtc mtools sfdisk blkid android-tools sccache \
+	e2fsprogs-extra erofs-utils tar gnupg dosfstools dtc cpio gzip mtools sfdisk blkid android-tools sccache \
 	qt6-qtbase-private-dev qt6-qtdeclarative-private-dev mlite-dev dconf-dev font-noto gdb
 
 # ci.yml mounts a cache kept between runs at /cache, and Keel's qml dir for

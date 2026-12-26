@@ -69,12 +69,12 @@ async fn service_round_trip_and_privacy_switch() {
     let dir = tempfile::tempdir().unwrap();
     let log = Arc::new(Log::default());
     let d = Arc::new(common::daemon(&srv.base, &log, Some(dir.path().to_owned())));
-    let server = bus.connect_to_serve().await.unwrap();
+    let server = bus.server().await.unwrap();
     pilotd::daemon::serve_on(&d, &server).await.unwrap();
 
     // The switch service, released to start with.
     let state = Arc::new(AtomicBool::new(false));
-    let switch_conn = bus.connect_to_serve().await.unwrap();
+    let switch_conn = bus.server().await.unwrap();
     switch_conn
         .object_server()
         .at(SWITCH_PATH, Switch(Arc::clone(&state)))
@@ -223,7 +223,7 @@ async fn only_the_asking_app_can_answer_its_card() {
     .await;
     let log = Arc::new(Log::default());
     let d = Arc::new(common::daemon(&srv.base, &log, None));
-    let server = bus.connect_to_serve().await.unwrap();
+    let server = bus.server().await.unwrap();
     pilotd::daemon::serve_on(&d, &server).await.unwrap();
     let app = bus.connect().await.unwrap();
     let other = bus.connect().await.unwrap();
@@ -275,7 +275,7 @@ async fn on_marathon_only_pilot_and_the_shell_may_call() {
         pilotd::callers::Policy::Marathon,
     ));
     let d = Arc::new(d);
-    let server = bus.connect_to_serve().await.unwrap();
+    let server = bus.server().await.unwrap();
     pilotd::daemon::serve_on(&d, &server).await.unwrap();
 
     let app = bus.connect().await.unwrap();
@@ -324,11 +324,11 @@ async fn summoning_wakes_pilot_before_asking_for_the_sheet() {
         pilotd::callers::Policy::Marathon,
     ));
     let d = Arc::new(d);
-    let server = bus.connect_to_serve().await.unwrap();
+    let server = bus.server().await.unwrap();
     pilotd::daemon::serve_on(&d, &server).await.unwrap();
 
     let started: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
-    let shell = bus.connect_to_serve().await.unwrap();
+    let shell = bus.server().await.unwrap();
     shell
         .object_server()
         .at(
@@ -370,7 +370,7 @@ async fn stop_ends_the_turn_in_flight() {
     .await;
     let log = Arc::new(Log::default());
     let d = Arc::new(common::daemon(&srv.base, &log, None));
-    let server = bus.connect_to_serve().await.unwrap();
+    let server = bus.server().await.unwrap();
     pilotd::daemon::serve_on(&d, &server).await.unwrap();
     let client = bus.connect().await.unwrap();
     let p = pilot(&client).await;

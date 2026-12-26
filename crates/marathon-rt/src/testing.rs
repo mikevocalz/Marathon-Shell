@@ -48,16 +48,9 @@ impl PrivateBus {
             .await
     }
 
-    /// A connection to serve objects on, which already answers calls. zbus
-    /// starts an object server used for the first time in the background,
-    /// and a call that comes before it listens is dropped, leaving the
-    /// caller to wait for good; the builder waits for the server it starts
-    /// for `Listening`.
-    pub async fn connect_to_serve(&self) -> zbus::Result<Connection> {
-        zbus::connection::Builder::address(self.address.as_str())
-            .serve_at("/org/marathonos/Listening", Listening)
-            .build()
-            .await
+    /// A connection to export objects on: see [`crate::io::listening`].
+    pub async fn server(&self) -> zbus::Result<Connection> {
+        crate::io::listening(zbus::connection::Builder::address(self.address.as_str())).await
     }
 
     /// The shell's `Permissions1`, admitting every caller but for `refused`.
@@ -115,11 +108,6 @@ impl Drop for PrivateBus {
         }
     }
 }
-
-struct Listening;
-
-#[interface(name = "org.marathonos.Testing.Listening1")]
-impl Listening {}
 
 struct Shell(Vec<String>);
 
