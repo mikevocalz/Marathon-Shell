@@ -53,4 +53,4 @@ fs.writeFileSync(project, JSON.stringify({
 run(path.join(modules, '.bin/tsc'), ['--noEmit', '-p', project]);
 console.log('PASS type check');
 
-for (const test of ['unit', 'mounted-absent', 'mounted-doubles']) run(process.execPath, ['tests/' + test + '.cjs', framework, tron]);
+for (const test of ['unit', 'peertube', 'mounted-absent', 'mounted-doubles', 'mounted-peertube']) run(process.execPath, ['tests/' + test + '.cjs', framework, tron]);

@@ -1,4 +1,5 @@
 // Every string a person can read or hear in SailTube.
+import type {CatalogErrorCode} from '../catalog/catalog';
 import type {UnavailableReason} from '../native/nitro';
 import type {PlaybackErrorCode, PlaybackPhase} from '../native/playback';
 import type {AuthNotice} from '../stores/auth';
@@ -17,15 +18,17 @@ export const copy = {
   },
   catalog: {
     notConfiguredTitle: 'No video catalog yet',
-    notConfiguredDetail: 'This build of SailTube can’t load YouTube videos.',
+    notConfiguredDetail: 'This build of SailTube can’t reach PeerTube.',
     loading: 'Loading videos…',
     errorTitle: 'Couldn’t load videos',
-    errorDetail: 'Select to try again.',
+    offlineDetail: 'Check the connection, then select to try again.',
+    missingDetail: 'The server doesn’t share this. Select to try again.',
+    serverDetail: 'The server’s answer couldn’t be read. Select to try again.',
     emptyTitle: 'No videos found',
   },
   search: {
     title: 'Search',
-    fieldLabel: 'Search YouTube',
+    fieldLabel: 'Search PeerTube',
     listLabel: 'Search results',
     recentLabel: 'Recent searches',
     clearRecent: 'Clear recent searches',
@@ -54,6 +57,14 @@ export const copy = {
     closeActions: 'Close player options',
     preciseSeek: 'Wheel seeks 1 second at a time',
     openChannel: 'Go to channel',
+    fullscreen: 'Full screen',
+    exitFullscreen: 'Exit full screen',
+    speed: 'Speed',
+    speedValue: (rate: number) => `${rate}×`,
+    quality: 'Picture quality',
+    qualityValue: (height: number) => `${height}p`,
+    captions: 'Captions',
+    captionsNone: 'This video has none',
     positionLabel: 'Playback position',
     commandFailed: (code: string) => `That didn’t work (${code}).`,
     unavailableTitle: 'Playback isn’t available',
@@ -63,12 +74,23 @@ export const copy = {
     title: 'Settings',
     listLabel: 'Settings',
     account: 'YouTube account',
+    server: 'PeerTube server',
+    searchEverywhere: 'Search all of PeerTube',
+    searchEverywhereDetail: 'Off searches only your server',
     catalog: 'Video catalog',
     playback: 'Playback',
     available: 'Available',
     notSetUp: 'Not set up in this build',
     notCheckedYet: 'Checked when you first play a video',
     hardware: 'Wheel and side button',
+  },
+  server: {
+    title: 'PeerTube server',
+    fieldLabel: 'Server address',
+    save: 'Use this server',
+    reset: 'Use the default server',
+    invalid: 'Enter a server address, such as peertube.tv.',
+    detail: 'The home feed comes from this server until SailTube closes.',
   },
   account: {
     title: 'YouTube account',
@@ -129,7 +151,7 @@ export function phaseText(phase: PlaybackPhase): string {
   }
 }
 
-export function playbackErrorText(code: PlaybackErrorCode): string {
+export function playbackErrorText(code: PlaybackErrorCode | CatalogErrorCode): string {
   switch (code) {
     case 'invalid-media-id':
       return 'This video link isn’t valid.';
@@ -138,11 +160,13 @@ export function playbackErrorText(code: PlaybackErrorCode): string {
     case 'unsupported-format':
       return 'This device can’t play this video’s format.';
     case 'auth-required':
-      return 'Connect your YouTube account in Settings to play this video.';
+      return 'The server keeps this video private.';
     case 'network-unavailable':
       return 'No connection. Check the network and try again.';
     case 'timeout':
       return 'The video took too long to load. Try again.';
+    case 'malformed-response':
+      return 'The server’s answer couldn’t be read. Try again.';
     case 'decoder-failure':
       return 'Playback stopped because of a decoding problem.';
   }

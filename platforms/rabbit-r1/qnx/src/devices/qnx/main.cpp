@@ -10,6 +10,14 @@
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #endif
 #include "audio-client.h"
+#if defined(R1_SAILTUBE) || !defined(Q_OS_QNX)
+#include "../../apps/sailtube/native/cpp/SailTubeMount.h"
+#endif
+#ifdef R1_SAILTUBE
+#include "sailtube/MarathonPcmPort.h"
+#elif !defined(Q_OS_QNX)
+#include "sailtube/FakeApp.h"
+#endif
 #include "network-client.h"
 #include <QFile>
 #include <QGuiApplication>
@@ -50,6 +58,7 @@ class Platform final : public QObject {
     Q_PROPERTY(QStringList keyRows READ keyRows CONSTANT)
     Q_PROPERTY(QString system READ system CONSTANT)
     Q_PROPERTY(bool hasTerminal READ hasTerminal CONSTANT)
+    Q_PROPERTY(bool hasSailTube READ hasSailTube CONSTANT)
     Q_PROPERTY(bool testing READ testing CONSTANT)
     Q_PROPERTY(bool fabricBrowser READ fabricBrowser CONSTANT)
     QPointer<QObject> browserBar;
@@ -65,9 +74,12 @@ class Platform final : public QObject {
     bool test;
 
   public:
-    CameraClient        camera;
-    MarathonAudio       audio;
-    NetworkClient       wifi;
+    CameraClient  camera;
+    MarathonAudio audio;
+    NetworkClient wifi;
+#ifdef R1_SAILTUBE
+    MarathonPcmPort speaker{audio};
+#endif
     Q_INVOKABLE QString radioReport() const {
         QFile report(QStringLiteral("/dev/shmem/r1-wifi-report"));
         if (!report.open(QIODevice::ReadOnly))
@@ -197,6 +209,34 @@ class Platform final : public QObject {
 #else
         Q_UNUSED(item);
         return false;
+#endif
+    }
+    bool hasSailTube() const {
+#ifdef R1_SAILTUBE
+        return true;
+#elif !defined(Q_OS_QNX)
+        return test && QCoreApplication::arguments().contains("--sailtube");
+#else
+        return false;
+#endif
+    }
+    /** Starts SailTube in `item`, which owns it. Null when it cannot start. */
+    Q_INVOKABLE QObject *mountSailTube(QQuickItem *item) {
+#ifdef R1_SAILTUBE
+        return sailtube::mount(item, {QStringLiteral("/qt/SailTube.hbc"), &speaker});
+#elif !defined(Q_OS_QNX)
+        return hasSailTube() ? new FakeSailTube(item) : nullptr;
+#else
+        Q_UNUSED(item);
+        return nullptr;
+#endif
+    }
+    /** The level app sound plays at. Alerts carry their own. */
+    Q_INVOKABLE void setStreamLevel(int percent) {
+#ifdef R1_SAILTUBE
+        speaker.setLevel(qBound(0, percent, 100));
+#else
+        Q_UNUSED(percent);
 #endif
     }
     Q_INVOKABLE void releaseControls() {

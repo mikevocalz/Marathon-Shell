@@ -39,7 +39,7 @@ The pairing screen must support the R1 480 × 640 portrait viewport, wheel/focus
 ## Protocol and lifecycle
 
 - Start: POST form-encoded `client_id` and requested `scope` to the device authorization endpoint. Parse `device_code`, `user_code`, `verification_url`, `expires_in`, and `interval`.
-- Poll: POST form-encoded `client_id`, `device_code`, and `grant_type=urn:ietf:params:oauth:grant-type:device_code` to the token endpoint. Include a client secret only if the registered client configuration and Google's current requirements explicitly require it; never hardcode it.
+- Poll: POST form-encoded `client_id`, `device_code`, and `grant_type=urn:ietf:params:oauth:grant-type:device_code` to the token endpoint. Google's [device flow reference](https://developers.google.com/identity/protocols/oauth2/limited-input-device) lists `client_secret` among this request's parameters, so plan for the token broker described above and never ship the secret.
 - Honor the server-provided interval and expiry. Handle `authorization_pending`, `slow_down`, `access_denied`, `expired_token`, transient network failures, cancellation and malformed responses as distinct typed outcomes.
 - On approval, validate granted scopes and the ID token (issuer, audience, signature, expiry and subject) before trusting identity claims. Use the stable OIDC `sub` as account identity; email is display information, not the primary key.
 - Store refresh token and any required credential metadata only in native secure storage. Keep access tokens in memory where possible; refresh them natively before expiry. Never persist device codes or user codes.

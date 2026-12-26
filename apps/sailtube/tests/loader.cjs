@@ -148,6 +148,7 @@ async function mountApp() {
   });
   const controls = () => tree.root.findAll(node => node.type === 'Pressable');
   return {
+    tree,
     /** Runs an action and lets React and pending promises settle. */
     act: action => renderer.act(async () => {
       await action();

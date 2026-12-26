@@ -5,10 +5,11 @@
 This is the design target. The built app (see README.md, "What exists today") covers part of it:
 
 - Every screen is a compact top rail over one single-column list of 64-unit rows. There is no bottom tab bar and no lower action rail except the player's transport row.
-- Home lists Search, Library, Settings and the feed. Continue Watching, the featured card, thumbnails and skeletons are not built; no image is loaded anywhere yet.
+- Home lists Search, Library, Settings and the feed, with a 16:9 thumbnail per video. Continue Watching, the featured card and skeletons are not built.
 - Search has the field, recent queries for this run and result rows. Remote suggestions are not built.
-- The player shows the session's state as text where the video surface will go, a seek rail, title and channel, and Play/Pause (56 units) between two 10-second seek buttons (44 units). Controls are always visible. Queue, captions, speed and quality are not built; the options sheet holds the wheel-step setting and Go to channel.
-- The wheel moves the focused row one row per detent, without acceleration, and seeks 5 seconds per detent in the player, or 1 second with the setting on. Nothing is persisted between runs.
+- The player has the picture at full width, a seek rail, title and channel, Play/Pause (56 units) between two 10-second seek buttons (44 units), and Full screen. The options sheet has captions, picture quality, speed, the wheel-step setting and Go to channel. Controls stay visible outside full screen. A queue is not built, and the seek rail does not take touches.
+- Full screen turns a landscape picture to fill the portrait panel. The wheel seeks and shows a thin progress line, the side button plays or pauses, and a tap or Back leaves.
+- The wheel moves the focused row one row per detent, without acceleration, and seeks 5 seconds per detent in the player, or 1 second with the setting on. Nothing is kept between runs.
 - Pairing shows the URL, the code and the expiry time. There is no QR code and no copy action.
 
 ## Canvas and layout
@@ -27,7 +28,7 @@ While the software keyboard is open, the R1 shell turns the scene to landscape, 
 
 SailTube sizes are React Native layout units. The Fabric host passes Qt's logical size and `devicePixelRatio()` (`platforms/rabbit-r1/qnx/src/devices/qnx/browser/react/FabricBar.cpp:66,170`) and nothing on the R1 sets a Qt scale, so one unit is probably 1 px. Nobody has checked that on a device. If it holds, a 44-unit target is 4.0 mm and a 56-unit target is 5.1 mm, both under a 7 mm touch floor, which is 77 px on this panel.
 
-Design for the portrait canvas and query the active device profile at runtime. Use safe-area insets. Validate at 480 × 640 physical pixels, at 640 × 480 with the keyboard open, and at smaller simulator sizes. Keep content density stable across sizes by scaling spacing and typography through Tron tokens, not by clipping a phone layout.
+Design for the portrait canvas and query the active device profile at runtime. Use safe-area insets. Test the 480 × 622 viewport with the shell’s Home strip visible. Validate at 480 × 640 physical pixels, at 640 × 480 with the keyboard open, and at smaller simulator sizes. Keep content density stable across sizes by scaling spacing and typography through Tron tokens, not by clipping a phone layout.
 
 The default screen frame has:
 - compact top rail: back/context, screen title and one status affordance;

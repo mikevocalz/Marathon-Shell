@@ -3,6 +3,8 @@ import {getCatalogProvider} from '../src/catalog/catalog';
 import {useAuthStore} from '../src/stores/auth';
 import {useInputStore} from '../src/stores/input';
 import {usePlayerStore} from '../src/stores/player';
+import {useCatalogStore} from '../src/stores/catalog';
+import {useServerStore} from '../src/stores/server';
 import {copy, unavailableDetail} from '../src/ui/copy';
 import {RowList} from '../src/ui/RowList';
 import {Screen} from '../src/ui/Screen';
@@ -14,6 +16,7 @@ export default function Settings() {
   const backend = usePlayerStore(state => state.backend);
   const hardware = useInputStore(state => state.hardware);
   const preciseSeek = useInputStore(state => state.preciseSeek);
+  const {host, searchEverywhere} = useServerStore();
   const setPreciseSeek = useInputStore(state => state.setPreciseSeek);
   const accountDetail =
     auth.status === 'connected'
@@ -37,6 +40,22 @@ export default function Settings() {
         listKey="settings"
         label={settings.listLabel}
         rows={[
+          {
+            key: 'server',
+            title: settings.server,
+            detail: host,
+            onActivate: () => router.push('/settings/server'),
+          },
+          {
+            key: 'everywhere',
+            title: settings.searchEverywhere,
+            detail: settings.searchEverywhereDetail,
+            trailing: searchEverywhere ? copy.on : copy.off,
+            onActivate: () => {
+              useServerStore.setState({searchEverywhere: !searchEverywhere});
+              useCatalogStore.getState().resetSearch();
+            },
+          },
           {
             key: 'account',
             title: settings.account,

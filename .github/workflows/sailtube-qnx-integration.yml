@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "apps/sailtube/**"
+      - "platforms/rabbit-r1/qnx/src/devices/qnx/audio/**"
+      - "scripts/ci/sailtube-native.sh"
       - ".github/workflows/sailtube-qnx-integration.yml"
 
 permissions:
@@ -14,6 +16,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Play, seek, caption and fail in alpine:edge
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" docker.io/library/alpine:edge /src/scripts/ci/sailtube-native.sh
+
   bundle:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -73,6 +83,6 @@ jobs:
             echo "- NYC-Tron QNX controls: \`08874605544ab0089c801ad856806cffacb4ecba\`"
             echo "- Hermes bytecode: \`${bytes} bytes\`"
             echo "- SHA-256: \`${digest}\`"
-            echo "- Scope: type check, state-hook ban, Nitro binding currency, input and request tests, routes mounted through Expo Router in Node, Metro Marathon resolution and Hermes bytecode"
-            echo "- Not established: QNX compilation of the native objects, Qt plugin mount, Google OAuth, playback, or any behavior on a Rabbit R1"
+            echo "- Scope: type check, state-hook ban, Nitro binding currency, input, request, PeerTube and caption tests, routes mounted through Expo Router in Node, Metro Marathon resolution and Hermes bytecode"
+            echo "- Not established: QNX compilation of the native objects, Qt plugin mount, Google OAuth, or any behavior on a Rabbit R1"
           } >> "$GITHUB_STEP_SUMMARY"

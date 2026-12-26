@@ -8,7 +8,7 @@ export type HardwareEvent =
   | {readonly kind: 'action' | 'action-long' | 'back'};
 
 /** A transient layer above a route. Back closes the topmost one before it leaves the route. */
-export type OverlayId = 'player-actions' | 'disconnect-confirm' | 'auth-pairing';
+export type OverlayId = 'player-actions' | 'fullscreen' | 'disconnect-confirm' | 'auth-pairing';
 
 export interface InputState {
   /** Open overlays, topmost last. */
@@ -43,12 +43,14 @@ const NONE: Command = {type: 'none'};
 
 /**
  * Where input goes now. A focused text field owns it; otherwise the topmost
- * overlay's list does; otherwise the route's own surface. Because this is
+ * overlay's list does, unless that overlay is full screen; otherwise the route's own surface. Because this is
  * derived, closing an overlay hands input back to what had it before.
  */
 export function inputTarget(state: InputState): 'text' | 'list' | 'player' {
   if (state.textFocused) return 'text';
-  return state.overlays.length > 0 ? 'list' : state.surface;
+  // Full screen is still the player: the wheel seeks and the side button plays.
+  const top = state.overlays.at(-1);
+  return top === undefined || top === 'fullscreen' ? state.surface : 'list';
 }
 
 export function openOverlay(state: InputState, id: OverlayId): InputState {

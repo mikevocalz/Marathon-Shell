@@ -4,16 +4,25 @@
 
 Use Nitro v1 HybridObjects generated from .nitro.ts specifications. Each primary object has one lifecycle and one responsibility. No Expo Modules, TurboModule fallback, handwritten JSI, or generic NativeBridge command dictionary.
 
-The specs are in `native/specs/`. `tools/nitro-codegen.mjs` generates one `*.binding.cpp` per spec into `native/generated/` with the pinned `react-native-qnx` generator, and `check.cjs` fails when a committed binding is out of date. The bindings register each class in namespace `rnqnx::nitro` and `static_assert` every member signature against a `SailTube*.hpp` header. Those headers and their implementations are not written, so nothing here has been compiled.
+The specs are in `native/specs/`. `tools/nitro-codegen.mjs` generates one `*.binding.cpp` per spec into `native/generated/` with the pinned `react-native-qnx` generator, and `check.cjs` fails when a committed binding is out of date. The bindings register each class in namespace `rnqnx::nitro` and `static_assert` every member signature against a `SailTube*.hpp` header. The headers and implementations of three of the five classes are in `native/cpp/`. `SailTubeSecureStore` and `SailTubeGoogleAuth` have none, so the app finds those classes missing and says so.
 
 The pinned generator has no unions, no optional fields and no HybridObject return types. Because of that, states and error codes cross as strings that `src/native/` validates, listeners return a numeric id for `removeListener(id)` (as the pinned `QnxWindows` class does), and there is no session factory.
 
 Public objects:
 
-- **SailTubePlaybackSession:** owns one media session and its surface. Constructing it opens the session. `load(mediaId)`, `play()`, `pause()`, `seekTo(positionMs)`, `getSnapshot()`, a coalesced snapshot listener, `capabilities` and `dispose()`. Volume, rate and track selection are not in the spec yet.
+- **SailTubePlaybackSession:** owns one media session and its surface. Constructing it opens the session. `load(mediaId, url, maxHeight, startMs)`, `play()`, `pause()`, `seekTo(positionMs)`, `setRate(rate)`, `setSurface(x, y, width, height, rotation)`, `setCaption(text)`, `getSnapshot()`, a coalesced snapshot listener, `capabilities` and `dispose()`.
+- **SailTubeHttp:** HTTPS GET with a deadline, a 4 MiB limit and cancellation. The pinned React Native QNX host has no Networking module, so there is no `fetch`.
 - **SailTubeInput:** one listener for semantic R1 events: `wheel` with signed detents, `action`, `action-long`, `back`.
 - **SailTubeSecureStore:** `remove(name)` only. JS cannot read or write a credential; the auth object does that natively.
 - **SailTubeGoogleAuth:** owns Google device authorization, polling, token refresh, account identity and disconnect. Its JS-facing API returns pairing metadata and non-secret account presentation only; tokens remain inside the native/API adapter boundary. See [AUTH_SPEC.md](./AUTH_SPEC.md) for protocol, scopes, lifecycle and acceptance tests.
+
+## How the player works
+
+- **Decoding.** `PlaybackEngine` wraps one `QMediaPlayer`. JavaScript receives the position four times a second while playing, and other changes at most once per event loop turn.
+- **Picture.** `VideoItem` paints frames with `QPainter`. The R1 shell uses the Qt Quick software backend, where QML's `VideoOutput` has no GPU texture to draw. This is also why the framework's `QtVideo` component is not used, along with its player being destroyed with its view. The item sits behind the React views, and the player route leaves its own background out over it, so sheets and controls can cover the picture.
+- **Stream choice.** The catalog picks the tallest file within the limit that carries both picture and sound, 360 lines by default for a 480-pixel-wide screen. Some servers store the sound apart. For those it passes the HLS master playlist and the engine selects the picture track. Qt still downloads the other tracks of such a playlist, so those videos use more data.
+- **Sound.** On the R1, `PcmRoute` hands 48 kHz mono samples to Marathon's audio worker through shared memory (`audio/pcm-channel.h`). Qt has no audio device there. An alarm takes the speaker, and pausing never silences it. Elsewhere the engine uses the system's audio output.
+- **Visibility.** Going Home, locking or an alarm pauses the video. Coming back does not resume it. There is no background audio.
 
 Session disposal is idempotent. All pending async operations are cancelled or rejected with a typed disposed/session-replaced error. Native callbacks are detached before the underlying media/player object is destroyed.
 
@@ -28,18 +37,9 @@ Keep the UI thread free of network, decoder setup and disk I/O. Native media own
 - Keep public YouTube API access available when signed out. Request only the minimum supported scopes; device flow does not support YouTube's `youtube.force-ssl` scope.
 - Do not embed a confidential client secret in the application binary. If required by the selected client configuration, use an approved backend broker.
 
-## Rust workspace
+## Rust
 
-Start with small focused crates only after verifying existing workspace capabilities:
-
-- **sailtube-domain:** typed media identifiers, normalized metadata, playback state and policy-safe error types.
-- **sailtube-catalog:** provider-neutral result mapping and pagination contracts.
-- **sailtube-cache:** bounded metadata/thumbnail cache index, LRU eviction and cache-budget accounting.
-- **sailtube-provider-youtube:** official API integration only, behind explicit auth/quota/policy checks.
-- **sailtube-auth-google:** typed device authorization state machine and response parsing only if the existing Rust/QNX ABI supports it; keep secret storage and token refresh inside the approved native secure boundary.
-- **sailtube-nitro:** narrow CXX/Nitro integration only if the current Nitro toolchain supports the target ABI and QNX build.
-
-Do not add every crate in the first patch. Avoid a speculative downloader or stream extractor. Keep the native media backend behind an adapter that can select the already-supported Marathon/QNX path and reports codec/surface capabilities rather than guessing.
+There is no Rust in SailTube yet. The catalog is a page of JSON at a time, which TypeScript checks and maps. A bounded cache with eviction, or a stored queue, would justify a crate. Do not add a downloader or a stream extractor.
 
 ## Error and cancellation contract
 

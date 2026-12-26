@@ -1,34 +1,44 @@
 # SailTube for Rabbit R1
 
-SailTube is a Marathon application for discovering and watching YouTube content on the Rabbit R1. It takes focused video-first behavior from Sailfish-era players as a product reference, but uses a purpose-built Marathon UI.
+SailTube is a Marathon application for finding and watching video on the Rabbit R1. Its catalog is [PeerTube](https://joinpeertube.org), a network of independent video servers with one public API. It takes focused video-first behavior from Sailfish-era players such as [harbour-sailtube](https://github.com/Kuba77cz/harbour-sailtube) as a product reference, and none of their code: that repository has no license file.
 
 ## What exists today
 
-The app shell is built and checked in CI. Playback, the catalog and Google sign-in are not: their native halves do not exist yet, and every screen that needs one says so on screen.
-
 Built, under `apps/sailtube/`:
 
-- **Routes** (`app/`): the ten Expo Router routes in the tree below, in TypeScript, rendered with NYC-Tron components only.
+- **Routes** (`app/`): the eleven Expo Router routes in the tree below, in TypeScript, rendered with NYC-Tron components only.
+- **Catalog** (`src/catalog/peertube.ts`): the home feed, search, channels, video details, stream choice and captions over the [PeerTube REST API](https://docs.joinpeertube.org/api-rest-reference.html). The home feed comes from one server, `framatube.org` unless changed in Settings. Search asks [Sepia Search](https://sepiasearch.org), Framasoft's index of public servers, or only the chosen server.
+- **Player** (`src/player/`): one session above every route, with captions, picture quality, speed and a full screen that turns the picture on the portrait panel.
 - **Input** (`src/input/`): one dispatcher for the wheel, the side button, Back and touch, with an overlay stack. `src/input/dispatcher.ts` holds the rules as plain functions.
 - **State** (`src/stores/`): Zustand stores only. `check.cjs` fails on `useState` or `useReducer` anywhere in `app/`, `src/` or `native/specs/`.
-- **Native boundary** (`native/specs/*.nitro.ts`): Nitro v1 specs for `SailTubePlaybackSession`, `SailTubeInput`, `SailTubeSecureStore` and `SailTubeGoogleAuth`, with the generated C++ registration in `native/generated/`. `src/native/` creates each object or reports why it cannot. No C++ implementation of these classes exists.
-- **Catalog boundary** (`src/catalog/catalog.ts`): the `CatalogProvider` interface. No provider is installed, so Home, Search and Channel show "No video catalog yet".
-- **Checks**: `check.cjs` and `bundle.cjs`, run by `.github/workflows/sailtube-qnx-integration.yml` against `mikevocalz/react-native-qnx` at `4b62fbd5bca323af510760184fcfa87c2d443226` and `mikevocalz/NYC-Tron-UI` at `08874605544ab0089c801ad856806cffacb4ecba`.
+- **Native half** (`native/cpp/`): C++ for `SailTubePlaybackSession`, `SailTubeHttp` and `SailTubeInput` on Qt Multimedia, Qt Network and Qt Quick, and the mount that runs the bundle in the shell. See [NATIVE_CONTRACT.md](./NATIVE_CONTRACT.md).
+- **R1 shell** (`platforms/rabbit-r1/qnx/src/devices/qnx/sailtube/`): a launcher tile, the wheel and side button, the shell's keyboard in the app's fields, a screen that stays on while a picture moves, and sound through the R1 audio worker.
+
+Not built: Google sign-in and the secure store (their screens say so), a queue, and storage. The chosen server, history and preferences last until SailTube closes.
+
+## What is checked, and what is not
 
 ```sh
 node check.cjs  <react-native-qnx> <nyc-tron-ui> <output dir>
 node bundle.cjs <react-native-qnx> <nyc-tron-ui> <output dir>
+native/tests/run-tests.sh <build dir>
+native/tests/run-app.sh <react-native-qnx> <framework build> <SailTube.hbc> <output dir>
 ```
 
-Both need the framework checkout installed (`pnpm@12.26.0 install --frozen-lockfile`) and the NYC-Tron checkout installed and built (`pnpm@12.18.0`). `check.cjs` runs the state-hook ban, the Nitro binding currency check, `tsc`, the dispatcher and request tests, and two mounted tests that render every route through the real `ExpoRoot` in Node: once with no native objects, once with test doubles from `tests/doubles.cjs`. `bundle.cjs` builds the Metro bundle for the `marathon` platform and compiles it to Hermes bytecode (`SailTube.hbc`, 2,346,181 bytes when the 2.5 MiB ceiling was set).
+The first two need the framework checkout installed (`pnpm@12.26.0 install --frozen-lockfile`) and the NYC-Tron checkout installed and built (`pnpm@12.18.0`).
 
-Not established by anything in this directory:
+- `check.cjs`: the state-hook ban, Nitro binding currency, `tsc`, the input and request rules, the PeerTube catalog against recorded answer shapes, and three mounted tests that render the routes through the real `ExpoRoot` in Node.
+- `bundle.cjs`: the Metro bundle for the `marathon` platform and its Hermes bytecode, under a 2.5 MiB ceiling.
+- `run-tests.sh`: the player and HTTP client on a Linux host with the Qt Quick software backend the R1 shell uses. MP4, HLS, HLS with sound stored apart, seeking, end and replay, captions, rotation, replaced and failed loads, timeouts and cancellation.
+- `run-app.sh`: the release bundle in the real React Native host with the real native objects, against a local HTTPS server that answers as PeerTube. CI does not run it, because it needs a full framework build.
+- The R1 shell's `SailTubeShell` test covers the shell's side with a stand-in for the app, and `audio/service-test.c` covers app sound in the audio worker.
 
-- QNX compilation of the native objects. The generated bindings include `SailTube*.hpp` headers that have not been written.
-- The Qt plugin mount, and registration of SailTube in the R1 image.
-- Any behavior on a Rabbit R1 or any other device. The mounted tests run in Node against a stand-in for React Native.
-- Google OAuth. No client ID is configured and no request has been made to Google.
-- Playback. No video surface view and no playback backend exist.
+Not established by anything here:
+
+- A QNX build. The C++ has been compiled on Linux only.
+- Anything on a Rabbit R1: decoding speed, picture rate, sound and its delay behind the picture, heat, battery or the network. The R1's Wi-Fi [does not complete a WPA2 handshake yet](../../platforms/rabbit-r1/qnx/network/README.md), so no stream can reach it over the air.
+- 60 frames a second. The shell copies each frame to the panel, and `render.h` presents at most about 31 a second while a picture moves. That suits 24, 25 and 30 fps video. More needs a display path that does not copy.
+- A live PeerTube server. The tests use recorded shapes and a local server.
 
 ### Where the pinned toolchain differs from the first draft of these specs
 
@@ -39,12 +49,12 @@ Not established by anything in this directory:
 
 ## Non-negotiable architecture
 
-- **Application UI:** React Native QNX, rendered with NYC Tron UI. Qt Quick is not the application UI and must not host a competing screen tree.
+- **Application UI:** React Native QNX, rendered with NYC Tron UI. Qt Quick draws only the decoded picture and its caption, behind the app's views.
 - **Routing and navigation:** Expo Router is the canonical route system. Use file-based routes, nested layouts and Expo Router's `Slot` and `router` APIs for screen lifecycle, Back behavior and route params. Do not introduce a parallel React Navigation container or custom route registry.
 - **State:** Zustand stores only. Do not introduce React useState, Redux, or a second state container.
 - **Native boundary:** Nitro v1 HybridObjects, generated with the pinned `react-native-qnx` platform codegen. No Expo Modules and no handwritten JSI bridge.
-- **Native playback:** use existing Marathon media/player services and the QNX multimedia backend after verifying target codec and surface capabilities. React Native owns presentation and intent; native owns decoder, audio focus, surface lifetime and playback session.
-- **Engine:** Rust for bounded metadata normalization, URL parsing/validation, cache indexing, queue persistence and policy-safe provider adapters. Keep network I/O cancellable and off the UI thread.
+- **Native playback:** Qt Multimedia with its FFmpeg backend, decoding in software. React Native owns presentation and intent; native owns decoder, audio focus, surface lifetime and playback session.
+- **Catalog:** a TypeScript provider behind `CatalogProvider`, over the native HTTPS client. Transfers do not block the UI thread and are cancellable. Rust is worth adding for a persistent cache or queue, not to parse one page of results.
 - **Design system:** NYC Tron components and theme tokens. No parallel bespoke component library and no Qt Quick controls in the app.
 
 The existing browser Fabric integration is the local reference for mounting NYC Tron controls in the React Native QNX host. Existing Rust workspace and Marathon media services are integration points, not reasons to duplicate platform services.
@@ -65,6 +75,7 @@ apps/sailtube/
     channel/[channelId].tsx
     watch/[videoId].tsx     # player presentation route
     settings.tsx
+    settings/server.tsx     # the PeerTube server for the home feed
     settings/account.tsx    # Google / YouTube account status
     auth/youtube.tsx        # device-code pairing flow
 ```
@@ -134,13 +145,17 @@ Targets to validate on Rabbit R1 hardware (not claims until measured):
 - Progress updates are coalesced to a low UI rate; decoder clock remains native.
 - Release bundle excludes unused provider adapters, debug screens and sample assets.
 
-## Legal and provider constraints
+## Providers
 
-Use official YouTube APIs and supported playback mechanisms where available. Any stream-resolution adapter must be reviewed against current YouTube terms, API policies and content rights before it is enabled. Do not bypass DRM, authentication, ads, rate limits or access controls. Offline playback/downloads are not enabled unless an official provider capability and content rights permit it. Never store OAuth refresh tokens in Zustand or ordinary app storage; use the approved secure native credential store.
+**PeerTube** needs no key and no account, and its servers publish the media files they serve. SailTube identifies itself in the `User-Agent`, leaves out videos marked sensitive, and downloads nothing for later.
+
+**YouTube** is not a stream source here. Its Data API returns no media address, and its [developer policies](https://developers.google.com/youtube/terms/developer-policies) forbid reaching its video by other means, playing it out of sight, storing it, and recreating its browsing experience. Tools such as yt-dlp are ruled out for that reason. The supported route is YouTube's own embedded player, which needs a browser engine that the R1 image does not have. When it does, the [player rules](https://developers.google.com/youtube/terms/required-minimum-functionality) shape the screen: nothing may cover the player, so SailTube's controls go below it, and it may not be smaller than 200 × 200. At the R1's full width a 16:9 player is 480 × 270, the size YouTube recommends.
+
+Any other provider needs the same review before it is added. Do not bypass DRM, authentication, ads, rate limits or access controls. Never store OAuth refresh tokens in Zustand or ordinary app storage.
 
 ## YouTube account authorization
 
-See [AUTH_SPEC.md](./AUTH_SPEC.md) for the full Google OAuth device authorization design, scopes, native token lifecycle, disconnect behavior and acceptance tests.
+Not needed for anything SailTube plays today. See [AUTH_SPEC.md](./AUTH_SPEC.md) for the full Google OAuth device authorization design, scopes, native token lifecycle, disconnect behavior and acceptance tests.
 
 - Use Google's **TVs and Limited Input Devices** OAuth client type and device-code pairing flow.
 - Initial scopes are `openid`, `profile`, `email` and `https://www.googleapis.com/auth/youtube.readonly`.
@@ -159,10 +174,10 @@ Mobbin references are for interaction patterns, not assets or pixel copying:
 
 ## Delivery slices
 
-1. Done: Expo Router integration, R1 shell, all routes, input dispatcher, Nitro specs and the checks above.
-2. Next: the native playback backend and its media source.
-3. C++ implementations of the four Nitro objects over Marathon's media, input and credential services, compiled for QNX, and SailTube registered in the R1 image.
-4. Google OAuth device authorization in the native auth object, with a registered client ID supplied through build configuration.
-5. Shared-element transition coordinator, with QNX animation-driver verification.
-6. Rust provider/catalog/cache adapters with explicit auth/quota/policy gates.
-7. Playback reliability, accessibility, offline-safe library, performance profiling and physical-device acceptance.
+1. Done: Expo Router integration, all routes, input dispatcher, Nitro specs.
+2. Done: the PeerTube catalog, the native player and its HTTPS client, and SailTube in the R1 shell.
+3. Next: a QNX build of the native half with `export-sdk.py --sailtube`, then first pictures and sound on an R1. This needs Qt Multimedia and its FFmpeg plugin in the image, and a working network.
+4. Measure on the R1: decoding at 240p and 360p, picture rate, sound delay, heat. Then set the default quality from the result.
+5. Keep the server, history and preferences between runs.
+6. A display path that does not copy every frame.
+7. Google sign-in and YouTube's embedded player, once a browser engine runs on the R1.

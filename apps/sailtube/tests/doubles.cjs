@@ -1,4 +1,4 @@
-// Test doubles for the four native objects and the catalog. They exist only
+// Test doubles for the native objects and the catalog. They exist only
 // under tests/: the release bundle has no player, feed or account of its own.
 
 /** Installs Nitro classes that record what the app asks of them. */
@@ -7,6 +7,11 @@ function installNativeDoubles() {
     calls: [],
     /** Sends a hardware event the way the R1 input adapter would. */
     input: undefined,
+    /** Answers SailTubeHttp. Only the PeerTube test sets it. */
+    http: undefined,
+    /** The last frame given to setSurface, and the last caption drawn. */
+    surface: undefined,
+    caption: '',
     emitSnapshot: undefined,
     emitAuthState: undefined,
     account: {subject: '', displayName: '', email: '', avatarUrl: ''},
@@ -29,10 +34,19 @@ function installNativeDoubles() {
       removeListener() {}
     },
     SailTubePlaybackSession: class {
-      capabilities = ['seek'];
-      load(mediaId) {
-        publish({mediaId, phase: 'paused', positionMs: 0, durationMs: 60_000});
-        return record('load', mediaId);
+      capabilities = ['seek', 'rate', 'captions'];
+      load(mediaId, url, maxHeight, startMs) {
+        publish({mediaId, phase: 'paused', positionMs: startMs, durationMs: 60_000});
+        return record('load', mediaId, url, maxHeight, startMs);
+      }
+      setRate(rate) {
+        return record('setRate', rate);
+      }
+      setSurface(...frame) {
+        native.surface = frame;
+      }
+      setCaption(text) {
+        native.caption = text;
       }
       play() {
         publish({phase: 'playing'});
@@ -47,12 +61,19 @@ function installNativeDoubles() {
         return record('seekTo', positionMs);
       }
       addOnSnapshotListener(listener) {
-        native.emitSnapshot = listener;
-        listener(native.snapshot);
+        native.emitSnapshot = now =>
+          listener(now.mediaId, now.phase, now.positionMs, now.durationMs, now.bufferedMs, now.errorCode);
+        native.emitSnapshot(native.snapshot);
         return 1;
       }
       removeListener() {}
       dispose() {}
+    },
+    SailTubeHttp: class {
+      get(requestId, url) {
+        return native.http(url);
+      }
+      cancel() {}
     },
     SailTubeGoogleAuth: class {
       isConfigured = true;
@@ -109,6 +130,9 @@ const catalogDouble = {
   searchVideos: async query => VIDEOS.filter(video => video.title.includes(query)),
   getChannel: async id => ({id, title: 'Test channel', videos: VIDEOS}),
   getVideo: async id => VIDEOS.find(video => video.id === id),
+  getStream: async (id, maxHeight) => ({url: `https://media.test/${id}-${maxHeight}.mp4`, heights: [240, 360, 720]}),
+  getCaptionTracks: async () => [{id: 'fr', label: 'French', url: 'https://media.test/fr.vtt'}],
+  getCaptionText: async () => 'WEBVTT\n\n00:10.000 --> 00:12.000\nBonjour\n',
 };
 
 module.exports = {installNativeDoubles, catalogDouble, VIDEOS};

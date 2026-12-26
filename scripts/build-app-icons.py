@@ -230,6 +230,17 @@ def music(a):
     a.add(f'<path d="{disc(9.5)}" fill="{{C}}"/><path d="{disc(2.4)}" fill="{{E}}"/>')
 
 
+def sailtube(a):
+    # A boat under two sails, on water.
+    a.fill("D")
+    a.plane(disc(34, (43, 91)), "L")
+    a.add(f'<path d="{poly((41, 23), (41, 55), (24, 55))}" fill="{{C}}" stroke="{{C}}" stroke-width="2" '
+          'stroke-linejoin="round"/>')
+    a.add(f'<path d="{poly((46, 27), (46, 55), (62, 55))}" fill="{{C}}" stroke="{{C}}" stroke-width="2" '
+          'stroke-linejoin="round"/>')
+    a.add(f'<path d="{poly((23, 59.5), (63, 59.5), (57, 66), (29, 66))}" fill="{{C}}"/>')
+
+
 def camera(a):
     # The aperture: six blades in turn round the opening.
     R0, ri = ROUND - OBJ, 9.0
@@ -351,6 +362,7 @@ ICONS = {
     "store": ("Store: a bag", 266.0, PLACES, store),
     "music": ("Music: a sound", 320.0, MEDIA, music),
     "camera": ("Camera: an aperture", 338.0, MEDIA, camera),
+    "sailtube": ("SailTube: a boat under sail", 284.0, MEDIA, sailtube),
     "gallery": ("Gallery: a picture", 302.0, MEDIA, gallery),
     "maps": ("Maps: a pin", 250.0, PLACES, maps),
     "calendar": ("Calendar: a month", 56.0, TIME, calendar),

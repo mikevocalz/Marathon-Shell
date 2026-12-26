@@ -12,6 +12,7 @@ import type {Command, HardwareEvent} from './dispatcher';
 export interface FocusableList {
   readonly key: string;
   readonly count: number;
+  rowKey(index: number): string | undefined;
   activate(index: number): void;
   scrollToRow(index: number): void;
 }
@@ -19,7 +20,7 @@ export interface FocusableList {
 /** The mounted search field, so the side button can submit it and Back can leave it. */
 export interface FocusableText {
   submit(): void;
-  blur(): void;
+  blur(): unknown;
 }
 
 const lists: FocusableList[] = [];
@@ -50,7 +51,7 @@ export function perform(command: Command): void {
       if (!list) return;
       const {focusedRow, focusRow} = useInputStore.getState();
       const index = movedFocus(focusedRow[list.key] ?? 0, command.steps, list.count);
-      focusRow(list.key, index);
+      focusRow(list.key, index, list.rowKey(index));
       list.scrollToRow(index);
       return;
     }

@@ -31,6 +31,13 @@ const options = dispatchInput(player, {kind: 'action-long'});
 assert.deepEqual(options.command, {type: 'overlay-opened', id: 'player-actions'});
 assert.equal(inputTarget(options.state), 'list');
 
+// Full screen is an overlay that Back closes, and the player keeps the wheel and the side button.
+const fullscreen = openOverlay(player, 'fullscreen');
+assert.deepEqual(command(fullscreen, {kind: 'action'}), {type: 'toggle-playback'});
+assert.deepEqual(command(fullscreen, {kind: 'wheel', steps: 1}), {type: 'seek', deltaMs: 5000});
+assert.equal(inputTarget(openOverlay(fullscreen, 'player-actions')), 'list');
+assert.deepEqual(command(fullscreen, {kind: 'back'}), {type: 'overlay-dismissed', id: 'fullscreen'});
+
 // Back closes the topmost overlay before it leaves the route, and input returns to the player.
 const stacked = openOverlay(options.state, 'disconnect-confirm');
 const first = dispatchInput(stacked, {kind: 'back'});
