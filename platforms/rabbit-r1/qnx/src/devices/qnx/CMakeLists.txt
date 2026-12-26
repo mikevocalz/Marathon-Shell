@@ -24,6 +24,7 @@ endif()
 get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(files devices/qnx/storage/rn/createMMKV.mjs devices/qnx/storage/rn/platform.mjs
     devices/qnx/storage/rn/addMemoryWarningListener.mjs devices/qnx/storage/rn/addContentChangedListener.mjs
+    devices/qnx/Phone.qml apps/phone/Phone.js devices/qnx/Hub.qml devices/qnx/hub.svg devices/qnx/ShellList.qml devices/qnx/SettingsList.qml
     devices/qnx/Home.qml devices/qnx/qmldir devices/qnx/R1Theme.qml devices/qnx/TaskTiles.qml devices/qnx/Alarms.js devices/qnx/Alarms.qml devices/qnx/Intervals.qml devices/qnx/Action.qml devices/qnx/Keyboard.qml
     shell/qml/keyboard/Layouts/languages/en_US.json
     shell/qml/core/FoldLayout.js apps/clock/ClockLogic.js apps/clock/Cities.js shell/qml/core/Clock.js shell/qml/core/LauncherGrid.js shell/qml/core/OverviewGrid.js
@@ -53,14 +54,21 @@ list(APPEND files ${shuri_art})
 if(R1_WEBENGINE)
     list(APPEND files devices/qnx/browser/WebEngineSurface.qml devices/qnx/browser/WebProfiles.qml)
 endif()
-foreach(app notes calculator clock calendar settings terminal gallery camera browser sailtube)
+foreach(app phone notes calculator clock calendar settings terminal gallery camera browser sailtube)
     list(APPEND files apps/${app}/assets/icon.svg)
 endforeach()
+list(APPEND files devices/qnx/fonts/Archivo-Variable.ttf devices/qnx/fonts/SpaceGrotesk-Variable.ttf devices/qnx/fonts/SpaceMono-Regular.ttf
+    devices/qnx/fonts/archivo-OFL.txt devices/qnx/fonts/spacegrotesk-OFL.txt devices/qnx/fonts/spacemono-OFL.txt)
 list(TRANSFORM files PREPEND "${root}/")
 qt_add_resources(marathon-screen session PREFIX "/" BASE "${root}" FILES ${files})
 install(TARGETS marathon-screen RUNTIME DESTINATION bin)
 if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(r1-voice-test voice-test.cpp)
+        target_compile_options(r1-voice-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+        add_test(NAME R1Voice COMMAND r1-voice-test)
+    endif()
     add_test(NAME ScreenSession COMMAND marathon-screen --self-test)
     find_program(R1_QML_TEST_RUNNER NAMES qmltestrunner6 qmltestrunner HINTS "${QT6_INSTALL_PREFIX}/bin")
     if(R1_QML_TEST_RUNNER)

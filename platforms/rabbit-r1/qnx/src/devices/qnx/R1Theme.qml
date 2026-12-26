@@ -107,6 +107,9 @@ QtObject {
     component TypeRoles: QtObject {
         required property real scaleFactor
         readonly property string fontFamily: Qt.application.font.family
+        readonly property string bodyFace: "Space Grotesk"
+        readonly property string displayFace: "Archivo"
+        readonly property string monoFace: "Space Mono"
         readonly property real unit: scaleFactor
         readonly property int emojiSize: Math.round(28 * unit)
         readonly property int diagnosticSize: Math.round(15 * unit)

@@ -69,3 +69,19 @@ While a video moves, the shell presents a frame every second timer tick, about 3
 - Settings → Device status reads storage, link, time, battery and service state while visible and unlocked. A service can report availability before a physical operation is verified. The status page does not start a scan, move the camera, record or play audio.
 
 Keep Rabbit recovery available. The factory bootloader and slot A remain the recovery path for the trial. Replacing shared userdata needs a separate backup and wipe decision. Never mark slot B successful based on host or guest tests.
+
+## Marathon 2.0 on R1
+
+Open Hub from the launcher or swipe right from the left edge of Home. Hub shows today's local events, recent notes, the next alarm and voice events. The Unread filter tracks missed calls for this session. Opening a missed-call row clears its count. The R1 shell does not ship the Linux notification bus, mail sync or weather service.
+
+Settings uses the existing network, sound, clock, wheel, lock, power, side button and device status controls. The Phone row shows modem status. Use the wheel to select a row and press to activate it. On the lock screen, select Phone or Camera and then unlock within five seconds. The selector does not bypass the existing unlock gesture.
+
+Phone reuses the Marathon Phone icon and Phone.js number formatting. Hold 0 for + and hold Delete to clear. The + button saves a number in People. Selecting a saved or recent number fills the dialer without placing a call. Saved numbers and outgoing attempts are capped at 30 each in the existing shell store. They follow the device's persistence setting. This is local storage, without Q25 address book sync.
+
+### Voice integration status
+
+Stock R1 service is data-only. This checkout does not supply an R1 cellular driver, IMS registration or a two-way call audio route. Phone stays unavailable without a board provider. Do not rely on this build for emergency calling. The dialer accepts 5–15 digits with an optional leading plus. It excludes short codes and USSD.
+
+VoicePort expects a dedicated, permission-restricted, raw character endpoint at `/dev/marathon-voice` on QNX. This is a new board contract. Publish it only with a working duplex voice path, voice-capable SIM, and exclusive modem ownership. No general UART probing. Nonblocking reads return EAGAIN when idle. The endpoint must support CPIN, CREG, CLCC, voice ATD, ATA and CHUP, acknowledge commands within five seconds and release outstanding calls on disconnect. Only the call list confirms active state. The adapter supports a single voice call. Host and capture sessions never open the device.
+
+Run R1Voice on Linux for the pseudo-terminal fixture, R1Controls for the QML cases, and ScreenSession for shell integration. Before claiming live support, record the image ID and carrier, test incoming and outgoing calls with consenting test endpoints, verify audio both ways, verify remote and local release, and test signal loss and reboot. Never use an emergency number as a test endpoint.

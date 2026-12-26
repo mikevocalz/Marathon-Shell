@@ -1,3 +1,4 @@
+#include "VoicePort.h"
 #include "storage/shell-store.h"
 #include <QStyleHints>
 #include <QPalette>
@@ -80,6 +81,24 @@ class Platform final : public QObject {
 #ifdef R1_SAILTUBE
     MarathonPcmPort speaker{audio};
 #endif
+    VoicePort       voice;
+    Q_INVOKABLE int voicePoll() {
+#ifdef Q_OS_QNX
+        if (!test && !QCoreApplication::arguments().contains("--capture"))
+            voice.poll(monotonic());
+#endif
+        return voice.state;
+    }
+    Q_INVOKABLE bool voiceDial(const QString &number) {
+        return voice.dial(number.toStdString());
+    }
+    Q_INVOKABLE void voiceAnswer() {
+        voice.answer();
+    }
+    Q_INVOKABLE void voiceEnd() {
+        voice.end();
+    }
+
     Q_INVOKABLE QString radioReport() const {
         QFile report(QStringLiteral("/dev/shmem/r1-wifi-report"));
         if (!report.open(QIODevice::ReadOnly))

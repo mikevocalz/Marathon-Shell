@@ -306,7 +306,7 @@ Item {
                                 width: R1Theme.constants.appIconSize
                                 height: width
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                source: "../../apps/" + tile.app.toLowerCase() + "/assets/icon.svg"
+                                source: tile.app === "Hub" ? "hub.svg" : "../../apps/" + tile.app.toLowerCase() + "/assets/icon.svg"
                                 sourceSize: Qt.size(width, height)
                                 Accessible.ignored: true
                             }
@@ -314,7 +314,7 @@ Item {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 color: R1Theme.colors.textSecondary
                                 font.pixelSize: R1Theme.typography.sizeBody
-                                text: tile.app === "Gallery" ? qsTr("No photos") : deck.shell.exposing ? qsTr("Capturing…") : qsTr("Open camera")
+                                text: ["Hub", "Phone"].includes(tile.app) ? qsTranslate("R1Apps", tile.app) : tile.app === "Gallery" ? qsTr("No photos") : deck.shell.exposing ? qsTr("Capturing…") : qsTr("Open camera")
                             }
                         }
                     }
@@ -331,7 +331,7 @@ Item {
                     width: R1Theme.constants.iconSizeMedium
                     height: width
                     y: face.height + (deck.footerHeight - height) / 2
-                    source: "../../apps/" + tile.app.toLowerCase() + "/assets/icon.svg"
+                    source: tile.app === "Hub" ? "hub.svg" : "../../apps/" + tile.app.toLowerCase() + "/assets/icon.svg"
                     sourceSize: Qt.size(width, height)
                     Accessible.ignored: true
                 }
