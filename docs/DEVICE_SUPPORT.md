@@ -167,6 +167,7 @@ A companion can use its own firmware or a vendor integration.
 | Meta Muse Charm | Wearable companion | Check whether the vendor provides an authorized interface for third-party hosts. |
 | [Waveshare ESP32-S3-Touch-AMOLED-1.75C](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C) | DIY round wearable with push-to-talk | Test a button press, microphone indicator and spoken reply. |
 | M5Stack CoreS3 | Kitchen or desk assistant inspired by [Nova](https://github.com/SammyJ3000/nova) | Show a timer from the host and acknowledge it by touch. |
+| [Espressif ESP-Mosaico](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp-mosaico/index.html) (ESP32-S31) | Modular 480 × 480 touch companion for timers and quick controls. [Video](https://www.youtube.com/watch?v=ARftlVjtgBQ) | Confirm the CoreBoard revision, pair one unit and check that a tap pauses a host timer exactly once. |
 | ESP32-S3 AI camera | Camera accessory | Identify the board and sensor before testing a user-requested snapshot with a visible capture indicator. |
 | [Waveshare 3.4-inch round DSI touch display](https://www.waveshare.com/product/3.4inch-dsi-lcd-c.htm) with Raspberry Pi | Tabletop companion | Verify panel revision, display output, touch mapping and circular safe areas on the Pi. |
 
