@@ -38,7 +38,15 @@ static int parse_list(const char *s, char *out, size_t space) {
     return accepted?(int)total:-1;
 }
 
+#ifdef R1_SERVICE_POLICY_ID
+#include "../service-policy.h"
+#endif
+
 int main(void) {
+#ifdef R1_SERVICE_POLICY_ID
+    if (!r1_enter_service_policy("marathon_dns_t"))
+        return 77;
+#endif
     const char *iface=getenv("interface"), *why=getenv("reason");
     if (!iface || !why) return 1;
 #if defined(R1_LEASE_TEST) || defined(R1_LEASE_VM)
