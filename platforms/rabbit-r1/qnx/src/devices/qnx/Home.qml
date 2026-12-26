@@ -112,8 +112,10 @@ Window {
             else
                 open("");
         } else if (page === "Camera") {
-            if (cameraReady && !exposing && !cameraClick.running)
+            if (cameraReady && !exposing && !cameraClick.running && !secondsLeft)
                 frontCamera = (reverse ? -step : step) > 0;
+        } else if (page === "Gallery" && preview) {
+            stepPhoto((reverse ? -step : step) > 0 ? 1 : -1);
         } else if (page === "") {
             selectionUntil = board.monotonic() + 5000;
             wheel.stepped(reverse ? -step : step);
@@ -131,6 +133,22 @@ Window {
     readonly property var appTitles: [QT_TRANSLATE_NOOP("R1Apps", "Notes"), QT_TRANSLATE_NOOP("R1Apps", "Calendar"), QT_TRANSLATE_NOOP("R1Apps", "Calculator"), QT_TRANSLATE_NOOP("R1Apps", "Clock"), QT_TRANSLATE_NOOP("R1Apps", "Settings"), QT_TRANSLATE_NOOP("R1Apps", "Camera"), QT_TRANSLATE_NOOP("R1Apps", "Gallery"), QT_TRANSLATE_NOOP("R1Apps", "Browser"), QT_TRANSLATE_NOOP("R1Apps", "Terminal")]
     property var photos: []
     property int preview: 0
+    readonly property var lastShot: photos.find(entry => entry.album === "Camera")
+    function reviewShot() {
+        if (!lastShot || locked || exposing || page !== "Camera")
+            return;
+        const id = lastShot.id;
+        open("Gallery");
+        if (page === "Gallery")
+            preview = id;
+    }
+    function stepPhoto(delta) {
+        if (locked || page !== "Gallery" || !preview)
+            return;
+        const index = photos.findIndex(entry => entry.id === preview);
+        if (index >= 0 && photos[index + delta])
+            preview = photos[index + delta].id;
+    }
     property int clockView: 0
     property bool alertShown: false
     property bool alarmRinging: false
@@ -397,8 +415,40 @@ Window {
         interval: 340
         onTriggered: root.shutter()
     }
-    onPageChanged: cameraClick.stop()
+    property int timerIndex: 0
+    property int secondsLeft: 0
+    readonly property int shutterDelay: [0, 3, 10, 15][timerIndex]
+    readonly property bool canShoot: !locked && !quickOpen && !alertShown && !(powerState & 15) && page === "Camera" && cameraReady && !exposing && photos.length < 4
+    onCanShootChanged: if (!canShoot) {
+        secondsLeft = 0;
+        cameraClick.stop();
+    }
+    onPageChanged: {
+        cameraClick.stop();
+        timerIndex = 0;
+        secondsLeft = 0;
+    }
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.secondsLeft > 0 && root.canShoot
+        onTriggered: {
+            if (!root.canShoot || !root.secondsLeft)
+                return;
+            root.secondsLeft--;
+            if (!root.secondsLeft)
+                root.captureNow();
+        }
+    }
     function shutter() {
+        if (secondsLeft)
+            secondsLeft = 0;
+        else if (canShoot && shutterDelay)
+            secondsLeft = shutterDelay;
+        else
+            captureNow();
+    }
+    function captureNow() {
         if (locked || quickOpen || alertShown || (powerState & 15) || page !== "Camera" || !cameraReady || exposing || photos.length >= 4)
             return;
         exposing = board.takePhoto(frontCamera);
@@ -1233,7 +1283,7 @@ Window {
                 active: root.page === "Camera"
                 sourceComponent: Column {
                     visible: root.page === "Camera"
-                    spacing: R1Theme.spacing.lg
+                    spacing: R1Theme.spacing.sm
                     Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: lenses.implicitWidth
@@ -1251,7 +1301,7 @@ Window {
                             anchors.centerIn: parent
                             spacing: R1Theme.spacing.sm
                             visible: root.cameraReady
-                            enabled: !root.exposing && !cameraClick.running
+                            enabled: !root.exposing && !cameraClick.running && !root.secondsLeft
                             Action {
                                 width: R1Theme.u(128)
                                 primary: !root.frontCamera
@@ -1281,8 +1331,9 @@ Window {
                     Action {
                         anchors.horizontalCenter: parent.horizontalCenter
                         visible: root.cameraReady
-                        enabled: !root.exposing && root.photos.length < 4
-                        label: root.exposing ? qsTr("Taking photo…") : root.photos.length >= 4 ? qsTr("Gallery full") : qsTr("Take photo")
+                        enabled: root.canShoot
+                        primary: true
+                        label: root.secondsLeft ? qsTr("Cancel · %1 s").arg(root.secondsLeft) : root.exposing ? qsTr("Taking photo…") : root.photos.length >= 4 ? qsTr("Gallery full") : qsTr("Take photo")
                         onClicked: root.shutter()
                     }
                     Text {
@@ -1294,9 +1345,39 @@ Window {
                     }
                     Action {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        label: qsTr("Open Gallery")
-                        primary: true
-                        onClicked: root.open("Gallery")
+                        visible: root.cameraReady
+                        enabled: root.canShoot && !root.secondsLeft && !cameraClick.running
+                        label: root.shutterDelay ? qsTr("Timer · %1 s").arg(root.shutterDelay) : qsTr("Timer off")
+                        onClicked: root.timerIndex = (root.timerIndex + 1) % 4
+                    }
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: R1Theme.spacing.md
+                        enabled: !root.exposing
+                        Image {
+                            objectName: "lastCameraPhoto"
+                            visible: !!root.lastShot
+                            width: R1Theme.constants.touchTargetSmall
+                            height: width
+                            cache: false
+                            fillMode: Image.PreserveAspectCrop
+                            clip: true
+                            source: root.lastShot ? root.lastShot.path : ""
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Open last photo in Gallery")
+                            Accessible.onPressAction: root.reviewShot()
+                            activeFocusOnTab: visible && enabled
+                            Keys.onReturnPressed: root.reviewShot()
+                            Keys.onSpacePressed: root.reviewShot()
+                            TapHandler {
+                                onTapped: root.reviewShot()
+                            }
+                        }
+                        Action {
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: qsTr("Open Gallery")
+                            onClicked: root.open("Gallery")
+                        }
                     }
                 }
             }
@@ -1357,6 +1438,22 @@ Window {
                         fillMode: Image.PreserveAspectFit
                         cache: false
                         source: root.preview ? "image://roll/" + root.preview : ""
+                        onSourceChanged: if (root.preview && !R1Theme.motion.reduceMotion)
+                            revealPhoto.restart()
+                        NumberAnimation on opacity {
+                            id: revealPhoto
+                            running: false
+                            from: 0.55
+                            to: 1
+                            duration: R1Theme.motion.durationFor("tap")
+                            easing.type: Easing.OutCubic
+                        }
+                        DragHandler {
+                            target: null
+                            yAxis.enabled: false
+                            onActiveChanged: if (!active && Math.abs(activeTranslation.x) >= R1Theme.constants.touchTargetMinimum)
+                                root.stepPhoto(activeTranslation.x < 0 ? 1 : -1)
+                        }
                     }
                     Row {
                         id: previewActions
@@ -2607,6 +2704,19 @@ Window {
                 if (root.quickOpen || root.page !== "Camera")
                     throw Error("quick camera");
                 root.cameraReady = true;
+                root.timerIndex = 1;
+                root.shutter();
+                if (root.secondsLeft !== 3 || root.exposing)
+                    throw Error("timer must defer capture");
+                root.shutter();
+                if (root.secondsLeft || root.exposing)
+                    throw Error("timer cancellation");
+                root.shutter();
+                root.showQuick();
+                if (root.secondsLeft)
+                    throw Error("quick settings left a capture pending");
+                root.quickOpen = false;
+                root.timerIndex = 0;
                 root.dial(root.reverse ? -1 : 1);
                 if (!root.frontCamera)
                     throw Error("camera wheel front");
@@ -2975,7 +3085,32 @@ Window {
                     throw Error("MMKV restore");
                 console.log("PASS React Native MMKV shell preferences and readback");
                 const shotId = board.screenshot(root);
-                if (!shotId || board.savedPhotos().length !== 1 || !board.removePhoto(shotId) || board.savedPhotos().length !== 0)
+                const secondId = board.screenshot(root);
+                const images = board.savedPhotos();
+                if (!shotId || !secondId || images.length !== 2)
+                    throw Error("gallery fixture");
+                // Use stored pixels for both entries. A newer screenshot must
+                // never replace the last camera capture in the thumbnail.
+                root.photos = [images[0],
+                    {
+                        album: "Camera",
+                        id: shotId,
+                        path: "image://roll/" + shotId
+                    }
+                ];
+                root.open("Camera");
+                root.reviewShot();
+                if (root.page !== "Gallery" || root.preview !== shotId)
+                    throw Error("last camera photo");
+                root.dial(root.reverse ? 1 : -1);
+                if (root.preview !== secondId)
+                    throw Error("gallery wheel");
+                root.stepPhoto(-1);
+                if (root.preview !== secondId)
+                    throw Error("gallery boundary");
+                root.open("");
+                root.photos = [];
+                if (!board.removePhoto(secondId) || board.savedPhotos().length !== 1 || !board.removePhoto(shotId) || board.savedPhotos().length !== 0)
                     throw Error("MMKV gallery");
                 console.log("PASS MMKV screenshot and deletion");
                 const before = root.storage.getString("state");
