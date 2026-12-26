@@ -192,14 +192,16 @@ Rectangle {
         if (list.count === 0)
             return 0;
         if (selected < 0 || selected >= list.count) {
-            selected = Math.max(0, list.indexAt(list.width / 2, list.contentY + list.height / 4));
-            list.positionViewAtIndex(selected, ListView.Contain);
+            const first = Math.max(0, list.indexAt(list.width / 2, list.contentY + list.height / 4));
+            // Positioning the view can synchronously lay out rows and clear selection.
+            list.positionViewAtIndex(first, ListView.Contain);
+            selected = first < list.count ? first : -1;
             return 0;
         }
         const next = Math.max(0, Math.min(list.count - 1, selected + dy));
         if (next !== selected) {
-            selected = next;
             list.positionViewAtIndex(next, ListView.Contain);
+            selected = next < list.count ? next : -1;
             HapticManager.light();
         }
         return 0;
@@ -490,7 +492,7 @@ Rectangle {
                 flickableDirection: Flickable.HorizontalFlick
                 boundsBehavior: Flickable.DragAndOvershootBounds
                 clip: true
-                visible: !hub.showRail && (hub.sources.length > 0 || hub.hasRead || hub.unreadOnly)
+                visible: !hub.showRail && (hub.sources.length > 1 || hub.hasRead || hub.unreadOnly)
 
                 Row {
                     id: chips
@@ -537,6 +539,7 @@ Rectangle {
                             }
                             MUnreadBadge {
                                 id: badge
+                                objectName: "hubSourceUnreadBadge"
                                 anchors.verticalCenter: chip.verticalCenter
                                 count: sourceRow.source?.unread ?? 0
                                 TapHandler {
