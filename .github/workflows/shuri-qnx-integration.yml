@@ -4,6 +4,12 @@ on:
   pull_request:
     paths:
       - "apps/browser/**"
+      - "platforms/rabbit-r1/qnx/src/devices/qnx/browser/**"
+      - "platforms/rabbit-r1/qnx/src/devices/qnx/Home.qml"
+      - "platforms/rabbit-r1/qnx/src/devices/qnx/main.cpp"
+      - "platforms/rabbit-r1/qnx/src/devices/qnx/CMakeLists.txt"
+      - "platforms/rabbit-r1/qnx/tests/check-browser.py"
+      - "platforms/rabbit-r1/qnx/tools/prepare-page-runtime.sh"
       - "docs/shuri/**"
       - ".github/workflows/shuri-qnx-integration.yml"
 
@@ -77,3 +83,43 @@ jobs:
             echo "- Scope: dependency graph, mounted component tests, Metro QNX resolution and Hermes bytecode only"
             echo "- Not established: QNX compilation, Qt plugin mount or physical-device behavior"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  renderer:
+    name: Shuri on Linux (${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [QuickJS, WebEngine]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
+        with:
+          version: '6.10.2'
+          modules: ${{ matrix.engine == 'WebEngine' && 'qtwebengine qtwebchannel qtpositioning' || '' }}
+      - name: Configure the R1 shell with a document renderer
+        working-directory: platforms/rabbit-r1/qnx
+        run: |
+          set -euo pipefail
+          if [[ "${{ matrix.engine }}" == WebEngine ]]; then
+            engine=-DR1_WEBENGINE=ON
+          else
+            bash tools/prepare-page-runtime.sh "$RUNNER_TEMP/page"
+            engine="-DR1_JS_ROOT=$RUNNER_TEMP/page"
+          fi
+          cmake -S . -B "$RUNNER_TEMP/r1" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMARATHON_HOST_TEST=ON "$engine"
+          cmake --build "$RUNNER_TEMP/r1" --parallel 3
+      - name: Exercise generated pages, navigation and the R1 wheel over loopback
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r1"
+          for suite in BrowserSession ShuriJourneys; do
+            ctest --no-tests=error --output-on-failure -R "^${suite}$"
+          done
+          if [[ "${{ matrix.engine }}" == QuickJS ]]; then
+            ctest --no-tests=error --output-on-failure -R '^Page(Scripts|Interaction|Limits)$'
+          fi
