@@ -86,6 +86,10 @@ answer is a runtime probe or a `DeviceProfile` field.
 
 ## DeviceProfile (the shell seam)
 
+The [resource tier proposal](DEVICE_ROADMAP.md#deviceprofile-and-marathon-home)
+keeps memory limits separate from form factor. Use the existing keys below
+when generating a profile. Pairing an accessory does not require a new host overlay.
+
 `crates/marathon-shell-native/src/device.rs` — read once, early in `main()`
 (before `QGuiApplication`, so it can decide the default `QSurfaceFormat`);
 C++ calls `marathon::device::profile()`. QML sees the keys it needs as the
