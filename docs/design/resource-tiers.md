@@ -53,3 +53,15 @@ Publish immutable snapshots on one owner queue. Deliver changes in order, skip r
 | api-design | Separate cached reads from change subscriptions. |
 | build-nitro-modules | Verify the generated Nitro v1 C++ signatures before implementing the adapter. Keep wire types private. |
 | cpp | Publish immutable values from one owner queue. |
+
+## Integration and regression plan
+
+Replay the same idle, scrolling and voice-interruption trace on both resource tiers. Count React commits while the host publishes unchanged snapshots. Expect no additional renders for unchanged selected values. Keep per-frame animation state out of the profile store. Stop hidden animations and preserve a static status indicator in reduced motion.
+
+Compare release builds on the same image and refresh rate. Record peak resident memory, missed presentations and audio interruptions. Report unavailable display timing explicitly when running offscreen.
+
+### Review sources
+
+- [Callstack React Native performance](https://github.com/callstackincubator/agent-skills/tree/59e9d17446a248b21d86f078fcd0bd2d36db1ca4/skills/react-native-best-practices)
+- [Software Mansion animation performance](https://github.com/software-mansion-labs/skills/blob/main/skills/react-native-best-practices/references/animations/animations-performance.md) (blob `5fb4ccba6035e09d3b0b7684070912777ca0f9fd`)
+- [QNX platform validation](https://github.com/mikevocalz/react-native-qnx/blob/main/.agents/skills/qnx-platform-validation/SKILL.md) (blob `17f2204ef7559db79421daef61a5e110050d99b7`)
