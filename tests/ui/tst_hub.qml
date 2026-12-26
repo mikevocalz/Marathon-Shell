@@ -127,7 +127,10 @@ TestCase {
         addNotification(3, "mail");
         tryVerify(() => hub.sources[0].unread === 2);
         verify(chips.itemAt(0) === mail);
-        verify(mail.text.endsWith(" 2"));
+        const badge = findChild(mail, "hubSourceUnreadBadge");
+        verify(badge);
+        tryCompare(badge, "displayCount", "2");
+        compare(badge.count, 2);
     }
 
     function test_filterNarrowsToOneApp() {

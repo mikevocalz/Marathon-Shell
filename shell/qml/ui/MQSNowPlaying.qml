@@ -160,6 +160,7 @@ Item {
             width: parent.width
             text: root.label
             color: Silica.Theme.primaryColor
+            font.family: MTypography.fontFamily
             font.pixelSize: root.labelSize
             truncationMode: Silica.TruncationMode.Fade
         }
@@ -169,6 +170,7 @@ Item {
             visible: text !== ""
             text: root.sublabel
             color: Silica.Theme.secondaryColor
+            font.family: MTypography.fontFamily
             font.pixelSize: root.sublabelSize
             truncationMode: Silica.TruncationMode.Fade
         }
@@ -180,6 +182,7 @@ Item {
             //: Quick settings now playing: the app and "Paused", e.g. "Music · Paused"
             text: root.playing ? root.source : root.source !== "" ? qsTr("%1 · Paused").arg(root.source) : qsTr("Paused")
             color: root.playing ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
+            font.family: MTypography.fontFamily
             font.pixelSize: root.sublabelSize
             truncationMode: Silica.TruncationMode.Fade
         }
@@ -211,6 +214,7 @@ Item {
                 visible: root.length > 0
                 text: root.clock(scrubber.down ? scrubber.value : root.position)
                 color: Silica.Theme.secondaryColor
+                font.family: MTypography.monoFamily
                 font.pixelSize: root.sublabelSize
                 font.features: ({
                         "tnum": 1
@@ -248,6 +252,7 @@ Item {
                 visible: root.length > 0
                 text: "-" + root.clock(root.length - (scrubber.down ? scrubber.value : root.position))
                 color: Silica.Theme.secondaryColor
+                font.family: MTypography.monoFamily
                 font.pixelSize: root.sublabelSize
                 font.features: ({
                         "tnum": 1
@@ -256,7 +261,7 @@ Item {
             FontMetrics {
                 id: timeMetrics
 
-                font.family: Silica.Theme.fontFamily
+                font.family: MTypography.monoFamily
                 font.pixelSize: root.sublabelSize
             }
         }

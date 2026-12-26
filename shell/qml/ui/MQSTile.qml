@@ -124,6 +124,7 @@ Item {
             width: parent.width
             text: tile.label
             color: Silica.Theme.primaryColor
+            font.family: MTypography.fontFamily
             font.pixelSize: tile.labelSize
             truncationMode: Silica.TruncationMode.Fade
         }
@@ -134,6 +135,7 @@ Item {
             text: tile.status
             // Silica's highlight for what is on, as Settings shows a chosen value.
             color: disc.lit ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
+            font.family: MTypography.fontFamily
             font.pixelSize: tile.statusSize
             truncationMode: Silica.TruncationMode.Fade
 

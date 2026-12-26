@@ -107,6 +107,10 @@ Rectangle {
 
     Connections {
         target: NotificationService
+        // Reading a notification can change its source count without removing a row.
+        function onDataChanged() {
+            Qt.callLater(hub.refreshSources);
+        }
         function onRowsInserted() {
             Qt.callLater(hub.refreshSources);
         }
@@ -173,6 +177,10 @@ Rectangle {
 
     signal closed
 
+    // A changed result set must never transfer an activation to another row.
+    onFilterAppChanged: selected = -1
+    onUnreadOnlyChanged: selected = -1
+
     // The trackpad's selection: a row, -1 for none.
     property int selected: -1
 
@@ -184,14 +192,16 @@ Rectangle {
         if (list.count === 0)
             return 0;
         if (selected < 0 || selected >= list.count) {
-            selected = Math.max(0, list.indexAt(list.width / 2, list.contentY + list.height / 4));
-            list.positionViewAtIndex(selected, ListView.Contain);
+            const first = Math.max(0, list.indexAt(list.width / 2, list.contentY + list.height / 4));
+            // Positioning the view can synchronously lay out rows and clear selection.
+            list.positionViewAtIndex(first, ListView.Contain);
+            selected = first < list.count ? first : -1;
             return 0;
         }
         const next = Math.max(0, Math.min(list.count - 1, selected + dy));
         if (next !== selected) {
-            selected = next;
             list.positionViewAtIndex(next, ListView.Contain);
+            selected = next < list.count ? next : -1;
             HapticManager.light();
         }
         return 0;
@@ -268,17 +278,13 @@ Rectangle {
             truncationMode: Silica.TruncationMode.Fade
             color: railItem.chosen ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
         }
-        Silica.Label {
+        MUnreadBadge {
             id: railCount
-            font.family: MTypography.monoFamily
+            count: railItem.unread
 
             anchors.right: parent.right
             anchors.rightMargin: Silica.Theme.horizontalPageMargin
             anchors.verticalCenter: parent.verticalCenter
-            visible: railItem.unread > 0
-            text: railItem.unread
-            font.pixelSize: Silica.Theme.fontSizeSmall
-            color: Silica.Theme.highlightColor
         }
     }
 
@@ -337,6 +343,7 @@ Rectangle {
         anchors.leftMargin: rail.width
         clip: true
         model: shownNotifications
+        onCountChanged: hub.selected = -1
         spacing: 0
         // cacheBuffer must be non-negative — the height transition
         // through 0 during peek expand briefly produces an
@@ -511,15 +518,34 @@ Rectangle {
                         objectName: "hubChips"
                         model: hub.sources.length
 
-                        Silica.FilterChip {
+                        Row {
+                            id: sourceRow
                             required property int index
                             // Gone a moment before the chip is, as an app leaves.
                             readonly property var source: hub.sources[index]
 
-                            text: source?.unread > 0 ? source.label + " " + source.unread : source?.label ?? ""
-                            checked: hub.filterApp === source?.app
-                            automaticCheck: false
-                            onClicked: hub.filterApp = checked ? "" : source.app
+                            function toggle() {
+                                if (source)
+                                    hub.filterApp = hub.filterApp === source.app ? "" : source.app;
+                            }
+
+                            Silica.FilterChip {
+                                id: chip
+                                text: sourceRow.source?.label ?? ""
+                                Accessible.name: badge.count > 0 ? text + " " + badge.count : text
+                                checked: hub.filterApp === sourceRow.source?.app
+                                automaticCheck: false
+                                onClicked: sourceRow.toggle()
+                            }
+                            MUnreadBadge {
+                                id: badge
+                                objectName: "hubSourceUnreadBadge"
+                                anchors.verticalCenter: chip.verticalCenter
+                                count: sourceRow.source?.unread ?? 0
+                                TapHandler {
+                                    onTapped: sourceRow.toggle()
+                                }
+                            }
                         }
                     }
                 }
@@ -530,6 +556,7 @@ Rectangle {
                 width: parent.width
                 objectName: "hubEmpty"
                 visible: list.count === 0 && (hub.unreadOnly || hub.agenda.length === 0)
+                font.family: MTypography.fontFamily
                 text: hub.unreadOnly ? qsTr("Nothing unread") : qsTr("Nothing new")
                 color: Silica.Theme.secondaryColor
                 font.pixelSize: Silica.Theme.fontSizeSmall

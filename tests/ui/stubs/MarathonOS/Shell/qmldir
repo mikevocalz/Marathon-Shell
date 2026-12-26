@@ -25,6 +25,7 @@ singleton PermissionManager 1.0 PermissionManager.qml
 GlyphIcon 1.0 GlyphIcon.qml
 MCircularIconButton 1.0 ../../../../../shell/qml/ui/MCircularIconButton.qml
 MHubRow 1.0 ../../../../../shell/qml/ui/MHubRow.qml
+MUnreadBadge 1.0 ../../../../../shell/qml/ui/MUnreadBadge.qml
 MGlowLine 1.0 ../../../../../shell/qml/ui/MGlowLine.qml
 MPressHighlight 1.0 ../../../../../shell/qml/ui/MPressHighlight.qml
 NotificationIcon 1.0 ../../../../../shell/qml/ui/NotificationIcon.qml

@@ -119,7 +119,7 @@ Column {
                 visible: card.current !== null
                 text: card.current ? Weather.temperature(card.current.temperature, SettingsManagerCpp.fahrenheit) : ""
                 font.pixelSize: Silica.Theme.fontSizeExtraLarge
-                font.family: Silica.Theme.fontFamilyHeading
+                font.family: MTypography.fontFamily
                 font.weight: Font.Light
             }
             Column {
@@ -132,11 +132,13 @@ Column {
                 Silica.Label {
                     width: parent.width
                     truncationMode: Silica.TruncationMode.Fade
+                    font.family: MTypography.fontFamily
                     text: card.current ? (card.forecast.location || {}).name || "" : qsTr("Weather")
                 }
                 Silica.Label {
                     width: parent.width
                     truncationMode: Silica.TruncationMode.Fade
+                    font.family: MTypography.fontFamily
                     font.pixelSize: Silica.Theme.fontSizeExtraSmall
                     color: Silica.Theme.secondaryColor
                     text: {
@@ -232,6 +234,7 @@ Column {
             Silica.Label {
                 width: parent.width
                 wrapMode: Text.Wrap
+                font.family: MTypography.fontFamily
                 font.pixelSize: Silica.Theme.fontSizeExtraSmall
                 color: Silica.Theme.secondaryHighlightColor
                 text: Weather.outlook(card.forecast.hourly, Date.now() / 1000, card.forecast.timezone_offset, card.twelveHour)

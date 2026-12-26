@@ -96,22 +96,22 @@ Item {
     }
     FontMetrics {
         id: smallMetrics
-        font.family: Silica.Theme.fontFamily
+        font.family: MTypography.fontFamily
         font.pixelSize: Silica.Theme.fontSizeSmall
     }
     FontMetrics {
         id: extraSmallMetrics
-        font.family: Silica.Theme.fontFamily
+        font.family: MTypography.fontFamily
         font.pixelSize: Silica.Theme.fontSizeExtraSmall
     }
     FontMetrics {
         id: labelMetrics
-        font.family: Silica.Theme.fontFamily
+        font.family: MTypography.fontFamily
         font.pixelSize: quickSettings.labelSize
     }
     FontMetrics {
         id: statusMetrics
-        font.family: Silica.Theme.fontFamily
+        font.family: MTypography.fontFamily
         font.pixelSize: quickSettings.statusSize
     }
 
@@ -725,17 +725,20 @@ Item {
                     text: Qt.formatDate(SystemStatusStore.dateString ? new Date() : new Date(), qsTr("dddd, d MMMM"))
                     truncationMode: Silica.TruncationMode.Fade
                     color: Silica.Theme.highlightColor
+                    font.family: MTypography.displayFamily
+                    font.weight: Font.Bold
                     font.pixelSize: quickSettings.labelSize
 
                     Silica.Label {
                         objectName: "batteryLine"
                         // Only while the battery card is not shown.
-                        visible: !infoRow.visible
+                        visible: !infoRow.visible && date.contentWidth + Silica.Theme.paddingSmall + implicitWidth <= date.width
                         anchors.left: parent.left
                         anchors.leftMargin: parent.contentWidth + Silica.Theme.paddingSmall
                         anchors.baseline: parent.baseline
                         text: "· " + quickSettings.batteryText
                         color: Silica.Theme.secondaryColor
+                        font.family: MTypography.monoFamily
                         font.pixelSize: quickSettings.statusSize
                     }
                 }
