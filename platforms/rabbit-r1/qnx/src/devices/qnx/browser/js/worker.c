@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <time.h>
 #include <unistd.h>
+#include "worker-identity.h"
 #include "page.inc"
 
 enum { record_limit = 4 * 1024 * 1024, heap_limit = 32 * 1024 * 1024 };
@@ -115,7 +116,10 @@ static int run(JSRuntime *rt, JSContext *ctx, int test) {
 }
 int main(int argc, char **argv) {
     const int test = argc == 2 && !strcmp(argv[1],"--self-test");
-    if (!geteuid() && (setgid(65534) || setuid(65534) || !geteuid())) return 10;
+    if (!r1_js_unprivileged()) {
+        fputs("marathon-js: refusing to start with an unsafe process identity\n", stderr);
+        return 10;
+    }
     const JSMallocFunctions allocator = {zero,allocate,release,resize,allocated};
     JSRuntime *rt = JS_NewRuntime2(&allocator, NULL);
     if (!rt) return 1;

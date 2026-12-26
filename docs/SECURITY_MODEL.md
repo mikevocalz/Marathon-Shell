@@ -139,8 +139,9 @@ of `main()`, before Qt, any thread or any app code
 `marathon::runner::confine`). A pool spare does it at start-up, with the
 spare's paths. The runner does this only when the shell's bwrap set
 `MARATHON_SANDBOX_WRITABLE`, so `MARATHON_DISABLE_SANDBOX=1` runs apps
-without either. Both are best effort: a failure is logged in the app's
-journal under `sandbox` and the app still starts.
+without either. Landlock remains best effort. If seccomp fails in the Linux app runner,
+it logs the failure and exits with status 77 before loading app code.
+This Linux runner is not the native Rabbit R1/QNX app boundary.
 
 **seccomp** (the `seccompiler` crate, no libseccomp). A deny list in the
 style of Flatpak's, every other syscall allowed. The BPF program checks

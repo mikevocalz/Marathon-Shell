@@ -1,5 +1,7 @@
 # Marathon QNX for Rabbit R1
 
+See [security acceptance](SECURITY_ACCEPTANCE.md) for native image and device release evidence.
+
 This directory builds the portrait Marathon shell and native R1 components. It uses the apps and shell resources from this checkout through the relative links under `src`. The development build is separate from the installed trial. It contains no flashing, slot selection or formatting commands.
 
 ## Desktop verification
