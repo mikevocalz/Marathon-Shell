@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-shell
 pkgver=1.0.0
-pkgrel=531
+pkgrel=532
 pkgdesc="Marathon Shell - Modern Wayland compositor with Qt6/QML"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -102,7 +102,7 @@ makedepends="
 	"
 install="$pkgname.post-install"
 subpackages="$pkgname-doc marathon-icon-theme:icontheme:noarch marathon-silica:silica:noarch $pkgname-browser:browser
-	$pkgname-test-app:testapp"
+	$pkgname-test-app:testapp $pkgname-rn-apps:rnapps:noarch"
 # The shell source is this repo. scripts/qemu/lib/build-marathon-shell-apk.sh
 # stages the working tree into /var/cache/distfiles as
 # marathon-shell-$pkgver.tar.gz and re-runs `abuild -F checksum`, so the URL
@@ -181,6 +181,7 @@ build() {
 		-DCMAKE_CXX_FLAGS_RELEASE="$_opt_flags" \
 		-DCMAKE_INSTALL_PREFIX=/usr \
 		-DMARATHON_APPS_DIR=/usr/share/marathon-apps \
+		-DMARATHON_RN_BUNDLE_DIR="$builddir/apps/rn-bundles" \
 		-DCMAKE_SKIP_BUILD_RPATH=TRUE \
 		-DCMAKE_BUILD_WITH_INSTALL_RPATH=TRUE \
 		-DCMAKE_INSTALL_RPATH=\$ORIGIN \
@@ -366,6 +367,19 @@ testapp() {
 	pkgdesc="Marathon's service test app, for development"
 	depends="$pkgname=$pkgver-r$pkgrel"
 	amove usr/share/marathon-apps/test usr/share/marathon-apps/MarathonApp/Test
+}
+
+# Photos and Camera, the React Native apps. Their Hermes bundles come from
+# scripts/build-rn-bundles.sh: build-marathon-shell-apk.sh copies them into
+# apps/rn-bundles of the source tarball, and apps/CMakeLists.txt installs an
+# app only when its bundle is there. The host that runs them is
+# react-native-qnx-host; react-native-apps.yml checks the bundles are its
+# bytecode version.
+rnapps() {
+	pkgdesc="Marathon's React Native Photos and Camera apps"
+	depends="$pkgname=$pkgver-r$pkgrel react-native-qnx-host"
+	install_if="$pkgname=$pkgver-r$pkgrel"
+	amove usr/share/marathon-apps/photos-rn usr/share/marathon-apps/camera-rn
 }
 
 # sha512sums regenerate with `abuild checksum` on build host.

@@ -124,3 +124,48 @@ jobs:
           name: react-native-apps-evidence
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: warn
+
+  # The shell apk built from this tree with those bundles: marathon-shell-rn-apps
+  # must hold both apps, each with its manifest, bundle and icon. release.yml
+  # builds the same apk itself, so this runs for pull requests only.
+  shell-apk:
+    if: github.event_name == 'pull_request'
+    needs: bundles
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: marathon-rn-bundles
+          path: ${{ runner.temp }}/rn-bundles
+      - name: Install podman
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq podman
+      - name: Build the shell apks with the bundles
+        env:
+          MARATHON_SHELL_SRC: ${{ github.workspace }}
+          MARATHON_RN_BUNDLE_DIR: ${{ runner.temp }}/rn-bundles
+        run: |
+          mkdir -p "$HOME/.cache/marathon-build/duranium/mkosi.packages"
+          bash scripts/qemu/lib/build-keel-silica-apk.sh
+          bash scripts/qemu/lib/build-marathon-shell-apk.sh
+      - name: marathon-shell-rn-apps ships Photos and Camera
+        run: |
+          set -eu
+          pkg_dir="$HOME/.cache/marathon-build/duranium/mkosi.packages"
+          version=$(set +u; . packaging/packages/marathon-shell/APKBUILD; printf '%s-r%s' "$pkgver" "$pkgrel")
+          apk="$pkg_dir/marathon-shell-rn-apps-$version.apk"
+          tar -tzf "$apk" 2>/dev/null | sort | tee "$RUNNER_TEMP/rn-apps.txt"
+          for file in photos-rn/manifest.json photos-rn/MarathonPhotos.hbc photos-rn/assets/icon.svg \
+                      camera-rn/manifest.json camera-rn/MarathonCamera.hbc camera-rn/assets/icon.svg; do
+            grep -qx "usr/share/marathon-apps/$file" "$RUNNER_TEMP/rn-apps.txt"
+          done
+          tar -xzOf "$apk" .PKGINFO | grep -x 'depend = react-native-qnx-host'
+          mkdir -p "$RUNNER_TEMP/shipped"
+          tar -xzf "$apk" -C "$RUNNER_TEMP/shipped" usr/share/marathon-apps 2>/dev/null
+          cmp "$RUNNER_TEMP/shipped/usr/share/marathon-apps/photos-rn/MarathonPhotos.hbc" "$MARATHON_RN_BUNDLE_DIR/MarathonPhotos.hbc"
+          cmp "$RUNNER_TEMP/shipped/usr/share/marathon-apps/camera-rn/MarathonCamera.hbc" "$MARATHON_RN_BUNDLE_DIR/MarathonCamera.hbc"
+        env:
+          MARATHON_RN_BUNDLE_DIR: ${{ runner.temp }}/rn-bundles

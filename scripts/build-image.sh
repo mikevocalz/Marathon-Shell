@@ -258,8 +258,11 @@ if [ "$DEVICE" = zinwa-q25 ]; then
     APORT=mesa build_if_missing "mesa" 'mesa-[0-9]*.apk' \
         "$LIB/build-aport-apk.sh" "$APORTS_DIR/mesa/APKBUILD"
 fi
+# The React Native host Photos and Camera run in (marathon-shell-rn-apps
+# depends on it). The builder runs a container without the pmaports key.
+build_if_missing "react-native-qnx-host"     'react-native-qnx-host-*.apk'    "$LIB/build-react-native-qnx-host-apk.sh"     "$APORTS_DIR/react-native-qnx-host/APKBUILD"
 build_if_missing "marathon-shell"            'marathon-shell-*.apk'           "$LIB/build-marathon-shell-apk.sh"            "$APORTS_DIR/marathon-shell/APKBUILD" \
-    "marathon-icon-theme marathon-silica marathon-shell-browser marathon-shell-test-app"
+    "marathon-icon-theme marathon-silica marathon-shell-browser marathon-shell-test-app marathon-shell-rn-apps"
 build_if_missing "postmarketos-ui-marathon"  'postmarketos-ui-marathon-*.apk' "$LIB/build-postmarketos-ui-marathon-apk.sh"  "$APORTS_DIR/postmarketos-ui-marathon/APKBUILD"
 
 # Device-specific Marathon overlay (pulls the upstream pmaports

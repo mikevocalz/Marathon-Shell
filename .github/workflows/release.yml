@@ -33,7 +33,13 @@ on:
 # script means the tag you push is the tree that ships.
 
 jobs:
+  # Photos and Camera: their Hermes bundles, the react-native-qnx-host apk,
+  # and the run of both apps on that host in a clean alpine:3.25.
+  react-native:
+    uses: ./.github/workflows/react-native-apps.yml
+
   apk:
+    needs: react-native
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: write
@@ -48,9 +54,22 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq podman
 
+      - name: Restore the Photos and Camera bundles
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: marathon-rn-bundles
+          path: ${{ runner.temp }}/rn-bundles
+
+      - name: Restore the React Native host apk
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: react-native-qnx-host-apk
+          path: ${{ runner.temp }}/rn-host
+
       - name: Build shell and UI runtime apks (aarch64)
         env:
           MARATHON_SHELL_SRC: ${{ github.workspace }}
+          MARATHON_RN_BUNDLE_DIR: ${{ runner.temp }}/rn-bundles
         run: |
           mkdir -p "$HOME/.cache/marathon-build/duranium/mkosi.packages"
           bash scripts/qemu/lib/build-keel-silica-apk.sh
@@ -73,6 +92,8 @@ jobs:
           for package in keel-silica keel-silica-dev; do
             cp "$pkg_dir/$package-$keel_version.apk" artifacts/
           done
+          cp "$pkg_dir/marathon-shell-rn-apps-$shell_version.apk" artifacts/
+          cp "$RUNNER_TEMP"/rn-host/react-native-qnx-host-*.apk artifacts/
           ls -la artifacts/
 
       - uses: actions/upload-artifact@v4
