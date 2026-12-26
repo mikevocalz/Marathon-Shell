@@ -1,6 +1,5 @@
 //! The runner's own confinement inside the shell's bwrap, before it starts a
-//! thread or loads app code: a seccomp deny list and Landlock. Both are best
-//! effort; a kernel without one still runs the app.
+//! thread or loads app code. Seccomp is mandatory; Landlock is best effort.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +18,9 @@ use seccompiler::{
 // The generic ioctl numbers, which all of seccompiler's architectures use.
 const TIOCSTI: u64 = 0x5412;
 const TIOCLINUX: u64 = 0x541C;
+
+/// The runner exits before app code if the filter cannot be installed.
+const NO_SECCOMP: i32 = 77;
 
 /// Confines the runner of `app_id`, empty for a spare. WebEngine apps keep
 /// namespaces and every path: Chromium nests its own namespace sandbox and
@@ -43,7 +45,11 @@ pub fn confine(app_id: &QString) {
         Err(e) => log::warn("sandbox", format_args!("no Landlock: {e}")),
     }
     if let Err(e) = seccomp(webengine || camera) {
-        log::warn("sandbox", format_args!("no seccomp filter: {e}"));
+        log::warn(
+            "sandbox",
+            format_args!("not starting, no seccomp filter: {e}"),
+        );
+        std::process::exit(NO_SECCOMP);
     }
 }
 
