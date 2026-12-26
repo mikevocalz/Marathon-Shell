@@ -2687,19 +2687,57 @@ Window {
         interval: 12
         repeat: true
         property int cycle: 0
-        property int baseline: 0
+        property int baseline: -1
+        readonly property var apps: ["Clock", "Settings", "Calculator", "Gallery", "Camera"]
+        readonly property var views: [clockViewLoader, settingsView, calculatorView, galleryView, cameraView]
+        function atHome() {
+            return !root.page && !root.locked && !root.alertShown
+                && views.every(view => !view.item);
+        }
         onTriggered: {
-            if (cycle === 12)
-                baseline = board.itemCount(root);
-            if (cycle === 112) {
-                const end = board.itemCount(root);
-                console.log("Home objects, before and after 100 cycles", baseline, end);
+            // Compare the same point in a complete five-app round. Loader
+            // teardown uses deferred deletion; count only after the event loop
+            // has had the same quiet period at both checkpoints.
+            if ((cycle === 15 && baseline < 0) || cycle === 115) {
                 stop();
-                Qt.exit(end > baseline + 2 ? 10 : 0);
+                churnCheckpoint.start();
                 return;
             }
-            root.open(["Clock", "Settings", "Calculator", "Gallery", "Camera"][cycle++ % 5]);
+            const index = cycle % apps.length;
+            root.open(apps[index]);
+            if (root.page !== apps[index] || !views[index].item) {
+                console.error("Home churn failed to mount", apps[index], cycle);
+                stop();
+                Qt.exit(10);
+                return;
+            }
             root.goHome();
+            if (!atHome()) {
+                console.error("Home churn failed to unload", apps[index], cycle);
+                stop();
+                Qt.exit(10);
+                return;
+            }
+            ++cycle;
+        }
+    }
+    Timer {
+        id: churnCheckpoint
+        interval: 100
+        onTriggered: {
+            if (!churn.atHome()) {
+                console.error("Home churn checkpoint is not on an unloaded Home", churn.cycle);
+                Qt.exit(10);
+                return;
+            }
+            const count = board.itemCount(root);
+            if (churn.baseline < 0) {
+                churn.baseline = count;
+                churn.start();
+                return;
+            }
+            console.log("Home objects, before and after 100 cycles", churn.baseline, count);
+            Qt.exit(count > churn.baseline + 2 ? 10 : 0);
         }
     }
     // The self-test taps controls where the layout put them.
