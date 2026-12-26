@@ -287,3 +287,26 @@ already declared; `--locked` refused the old lockfile before this change.
 | probe, SDP SQLite | `a4d1268f4bd4c2d44b89fb3cd585008cd1ec3f74dba3e9f736311694813a1c9a` |
 
 The record-store probe was not run on QNX, under QEMU or on a device.
+
+## Record store version 2 (2026-12-25)
+
+`record.rs` now writes store version 2 and mounts and upgrades version 1 in
+place (`RecordStore::upgrade`): a second superblock copy in the last sector,
+trash state in separate `MRTNSTA1` sectors instead of rewriting headers,
+`Mount::{Ready, Erased, Forming, Foreign, Corrupt, Unsupported}` with only
+`Erased` and `Forming` safe to format, damaged headers counted and their
+sectors set aside, and `Library::import` evicting trash until the photo
+fits in at most 16 extents. A sector the walk lands on that is no header
+is set aside too, and ids count continuation and state headers, so a
+photo cut off before its record header never lends its id. `record_v1.rs` is the shipped version 1 code,
+kept for the upgrade tests.
+
+`scripts/qnx/build-media-core.sh sdp` (container `qnx805-build`, SDP at
+`/work/qnx800`): both steps compiled and the probe linked.
+
+| File | SHA-256 |
+| --- | --- |
+| media-core rlib, `release-unwind` | `b4eaeb0db7a779eafd63c8cb9681a0ea2a295b0edff30d528cfec5ebdc073304` |
+| probe, SDP SQLite | `46bfb52c9e6fb88b23e63e5e77bdf4e8493fa9f0e6ba0d23306fd6a3d62f1d0d` |
+
+Not run on QNX, under QEMU or on a device.
