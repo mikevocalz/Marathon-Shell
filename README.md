@@ -172,6 +172,10 @@ Flatpaks from Flathub through `marathon-store-handler`.
 
 ## Devices
 
+The table covers Linux builds. See the [Marathon 2.0 device roadmap](docs/DEVICE_ROADMAP.md)
+for QNX board work, the lightweight DeviceProfile proposal, Marathon Home and
+companion devices. For the Rabbit R1, start with the [host preview](devices/rabbit/r1/BRINGUP.md).
+
 | Device | Build | Status |
 |---|---|---|
 | Zinwa Q25 | `scripts/build-zinwa-q25-image.sh` | Released: flashable images on [Releases](https://github.com/patrickjquinn/Marathon-Shell/releases), over-the-air updates from [marathon-updates](https://github.com/patrickjquinn/marathon-updates/releases). MediaTek Helio G99 (MT6789), 720x720 panel, QWERTY keyboard. Install with [docs/install/ZINWA_Q25.md](docs/install/ZINWA_Q25.md). |

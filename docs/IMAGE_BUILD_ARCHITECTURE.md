@@ -6,7 +6,10 @@ boot path looks the way it does. For a step-by-step build, see
 
 ## Summary
 
-Every Marathon image is built by **one pipeline**: postmarketOS duranium
+This pipeline builds Linux images. See the [release checks](DEVICE_ROADMAP.md#implementation-and-release-checks)
+for proposed QNX image selection and recovery tests.
+
+Linux builds use **one pipeline**: postmarketOS duranium
 (mkosi) with Marathon's patch series applied, driven by
 `scripts/build-image.sh`. Each device differs only in how its boot ROM
 finds a kernel, which is handled after mkosi by duranium's

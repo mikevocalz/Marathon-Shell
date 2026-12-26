@@ -4,6 +4,10 @@ This is a Qt host fixture and an opt-in Marathon Linux QEMU profile.
 There is no R1 boot image, Android APK or QNX BSP here. Keep the factory
 bootloader locked. The emulator disk belongs to QEMU only.
 
+For the separate QNX project, see the [device roadmap](../../../docs/DEVICE_ROADMAP.md#where-to-start).
+A successful preview verifies layout and input handling only. Physical startup
+requires a serial log from the R1 and the matching image revision.
+
 ![Landscape input fixture](preview.png)
 
 ![Portrait input fixture](portrait.png)

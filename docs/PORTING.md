@@ -5,6 +5,10 @@ Everything else comes from the layers below it, chosen by what the manifest
 says the device is and has, so a fix there reaches every device at once.
 The full checklist is in [DEVICE_OVERLAYS.md](DEVICE_OVERLAYS.md).
 
+Use this checklist for Linux hosts. For QNX board work or an accessory with
+its own firmware, first check the [device roadmap](DEVICE_ROADMAP.md). A companion
+that only pairs with a host does not need a Linux image manifest.
+
 ## Start one
 
 ```sh

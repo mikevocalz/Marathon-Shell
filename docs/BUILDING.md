@@ -1,6 +1,6 @@
 # Building a Marathon OS image
 
-Every image is built by one orchestrator, `scripts/build-image.sh <target>`.
+For Linux images, the build entry point is `scripts/build-image.sh <target>`.
 The `scripts/build-<device>-image.sh` wrappers call it with the right target
 and do the device's own packing (U-Boot, the `userdata` carrier, boot
 images). Never run mkosi or duranium's `build-image.py` by hand: the
