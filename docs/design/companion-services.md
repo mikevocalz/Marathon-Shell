@@ -55,3 +55,14 @@ Give each session a native generation and a single owner queue. Revocation inval
 | api-design | Use an async connection factory and independently removable listeners. |
 | build-nitro-modules | Verify the generated Nitro v1 C++ signatures before implementing the adapter. Keep wire types private. |
 | cpp | Invalidate stale callbacks before releasing owned resources. |
+
+## Integration and regression plan
+
+Route to a paired accessory by opaque ID. Keep credentials, grants, session objects and audio outside route parameters. Recheck authorization on every entry, including restored links. Unsubscribe the view on blur and leave a shared connection alive for other clients.
+
+Test a disconnect during navigation followed by a stale deep link. Bound connection attempts by a documented timeout. Reject the pending operation once, release its resources and ignore late replies. A revoked accessory must return to pairing without activating capture.
+
+### Review sources
+
+- [Expo Router](https://github.com/expo/skills/blob/main/plugins/expo/skills/expo-router/SKILL.md) (blob `37e6df8e7d046b2cd0ef0c29addf1ffe3e762704`)
+- [QNX native API](https://github.com/mikevocalz/react-native-qnx/blob/main/.agents/skills/qnx-native-api/SKILL.md) (blob `10d3580c3554b3871deb35f1dd077f2ed8231767`)
