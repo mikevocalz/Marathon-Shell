@@ -574,6 +574,16 @@ impl<D: BlockDevice> RecordStore<D> {
         let mut p = 0;
         while p < self.end {
             self.read_log(p, &mut s)?;
+            // A power cut during upgrade can leave the start of copy 1
+            // where the final v1 free header was. Only skip an isolated
+            // tail sector with this store's exact backup identity. Never
+            // shorten a quarantine that began at an earlier header.
+            if self.version == 1 && p == self.log && open.is_none() {
+                let backup = superblock_sector(self.log + 2, self.epoch, 1, READY);
+                if s[..26] == backup[..26] {
+                    break;
+                }
+            }
             let step = match self.parse(p, &s) {
                 Some(Header::Record(r, sectors)) => {
                     next_id = next_id.max(r.id.saturating_add(1));

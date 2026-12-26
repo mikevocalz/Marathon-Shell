@@ -206,6 +206,34 @@ fn an_upgrade_cut_off_at_either_write_still_mounts_every_record() {
 }
 
 #[test]
+fn a_torn_backup_over_the_last_free_header_allows_retry() {
+    let mut old = record_v1::RecordStore::format(MemoryDevice::new(40), EPOCH).unwrap();
+    let m = record_v1::Meta {
+        kind: record_v1::RecordKind::Camera,
+        taken_ms: 1,
+        width: 1,
+        height: 1,
+    };
+    let photo = bytes(37 * SECTOR, 1, 1);
+    let id = old.put(&photo, &[], m).unwrap();
+    let base = old.into_device();
+    for cut in (64..SECTOR).step_by(64).chain([SECTOR - 1]) {
+        let mut dev = TornSector {
+            inner: base.clone(),
+            left: 0,
+            cut,
+        };
+        assert!(ready(&mut dev).upgrade().is_err());
+        let mut s = ready(dev.inner);
+        assert_eq!(s.read(id).unwrap(), photo);
+        assert!(s.upgrade().unwrap());
+        let mut s = remount(s);
+        assert_eq!(s.version(), VERSION);
+        assert_eq!(s.read(id).unwrap(), photo);
+    }
+}
+
+#[test]
 fn an_upgrade_waits_while_a_v1_photo_holds_the_last_sector() {
     // A v1 store filled to its last sector by the old code.
     let mut s = record_v1::RecordStore::format(MemoryDevice::new(40), EPOCH).unwrap();
