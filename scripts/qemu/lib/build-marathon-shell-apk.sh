@@ -3,7 +3,7 @@
 #
 # Builds the shell from THIS repo by default: the aport and the source
 # live in one tree now, so what you build is what you are standing in.
-# Runs abuild in an alpine:edge podman container, signs with a throwaway
+# Runs abuild in an alpine:3.25 podman container, signs with a throwaway
 # key, copies the resulting .apk into mkosi.packages/.
 #
 # Set MARATHON_SHELL_SRC=/some/checkout to build a different tree, or
@@ -11,7 +11,10 @@
 # MARATHON_SHELL_GIT at MARATHON_SHELL_REF.
 #
 # ALPINE_MIRROR=https://mirrors.edge.kernel.org/alpine (for example) builds
-# against that mirror instead of the CDN, for when edge is mid-rebuild.
+# against that mirror instead of the CDN. ALPINE_IMAGE and ALPINE_BRANCH pick
+# the release (default alpine:3.25 / v3.25): edge's GCC 16 cannot link Qt's
+# LTO-only static libraries, which edge still ships from GCC 15, and
+# keel-silica must come from the same release (build-keel-silica-apk.sh).
 #
 # The APKBUILD's source= URL is a floating branch tarball and is NOT what
 # gets built here — the tree below is staged into /var/cache/distfiles
@@ -103,19 +106,20 @@ podman run --rm -i \
     -e PKGREL="$PKGREL" \
     -e TARGET="$TARGET" \
     -e ALPINE_MIRROR="${ALPINE_MIRROR:-}" \
+    -e ALPINE_BRANCH="${ALPINE_BRANCH:-v3.25}" \
     "${JOB_ENV_ARGS[@]}" \
     -v "$APORTS_SRC:/aports-src:z,ro" \
     -v "$RN_BUNDLE_DIR:/rn-bundles:z,ro" \
     -v "$MKOSI_PKG_DIR:/out:z" \
     -v "$MKOSI_PKG_DIR:/local-apks:z,ro" \
     "${SHELL_MOUNT_ARGS[@]}" \
-    alpine:edge sh -s <<'CSCRIPT'
+    "${ALPINE_IMAGE:-docker.io/library/alpine:3.25}" sh -s <<'CSCRIPT'
 set -euo pipefail
 # edge is sometimes caught mid-rebuild on the CDN (a library bumped before
 # its dependents are rebuilt), which makes the dependency set unsatisfiable.
 # ALPINE_MIRROR points at a mirror that hasn't synced the half-done state yet.
 if [ -n "$ALPINE_MIRROR" ]; then
-    printf '%s/edge/main\n%s/edge/community\n' "$ALPINE_MIRROR" "$ALPINE_MIRROR" \
+    printf '%s/%s/main\n%s/%s/community\n' "$ALPINE_MIRROR" "$ALPINE_BRANCH" "$ALPINE_MIRROR" "$ALPINE_BRANCH" \
         > /etc/apk/repositories
 fi
 apk add --no-cache --quiet \

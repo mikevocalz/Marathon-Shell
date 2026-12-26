@@ -47,7 +47,7 @@ podman run --rm -i \
     -e CARGO_HOME=/work/cargo \
     -e CARGO_BUILD_JOBS=4 \
     -e CMAKE_BUILD_PARALLEL_LEVEL=4 \
-    alpine:edge sh -s <<'CSCRIPT'
+    "${ALPINE_IMAGE:-docker.io/library/alpine:3.25}" sh -s <<'CSCRIPT'
 set -euo pipefail
 
 apk add --no-cache --quiet \
