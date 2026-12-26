@@ -1,4 +1,5 @@
 import QtQuick
+import "../../shell/qml/ui/PhosphorGlyphs.js" as Icons
 import "Alarms.js" as Schedule
 import "storage/rn/createMMKV.mjs" as Storage
 import "storage/rn/platform.mjs" as StoragePlatform
@@ -42,8 +43,8 @@ Window {
             return;
         }
         if (locked) {
-            if (!step)
-                locked = false;
+            if (!step && lockLoader.item)
+                lockLoader.item.unlock();
             return;
         }
         autoLock.restartIfEnabled();
@@ -54,6 +55,14 @@ Window {
                 quickOpen = false;
             else
                 setVolume(volume + (reverse ? -step : step) * 5);
+            return;
+        }
+        if (page === "Phone" && phoneView.item) {
+            phoneView.item.step(reverse ? -step : step);
+            return;
+        }
+        if (page === "Hub" && hubView.item) {
+            hubView.item.step(reverse ? -step : step);
             return;
         }
         if (page === "Clock" && clockView === 3 && alarmsView.item) {
@@ -73,6 +82,14 @@ Window {
                 settingsView.item.moveNetwork(reverse ? -step : step);
             else
                 settingsView.item.networks = false;
+            return;
+        }
+        if (page === "Settings" && settingsView.item) {
+            if (settingsView.item.controls) {
+                if (!step)
+                    settingsView.item.controls = false;
+            } else
+                settingsView.item.menu.step(reverse ? -step : step);
             return;
         }
         if (step && page === "Browser" && browserView.item && browserView.item.preview) {
@@ -133,9 +150,9 @@ Window {
     readonly property int headerY: R1Theme.constants.touchTargetMinimum - margin
     readonly property int headerHeight: R1Theme.constants.touchTargetMinimum
     readonly property int pageTop: headerY + headerHeight + R1Theme.spacing.sm
-    readonly property var apps: ["Notes", "Calendar", "Calculator", "Clock", "Settings", "Camera", "Gallery", "Browser"].concat(board.hasSailTube ? ["SailTube"] : [], board.hasTerminal ? ["Terminal"] : [])
+    readonly property var apps: ["Notes", "Calendar", "Calculator", "Clock", "Settings", "Camera", "Gallery", "Browser", "Phone", "Hub"].concat(board.hasSailTube ? ["SailTube"] : [], board.hasTerminal ? ["Terminal"] : [])
     // App names are identifiers in code and shown through qsTranslate("R1Apps").
-    readonly property var appTitles: [QT_TRANSLATE_NOOP("R1Apps", "Notes"), QT_TRANSLATE_NOOP("R1Apps", "Calendar"), QT_TRANSLATE_NOOP("R1Apps", "Calculator"), QT_TRANSLATE_NOOP("R1Apps", "Clock"), QT_TRANSLATE_NOOP("R1Apps", "Settings"), QT_TRANSLATE_NOOP("R1Apps", "Camera"), QT_TRANSLATE_NOOP("R1Apps", "Gallery"), QT_TRANSLATE_NOOP("R1Apps", "Browser"), QT_TRANSLATE_NOOP("R1Apps", "SailTube"), QT_TRANSLATE_NOOP("R1Apps", "Terminal")]
+    readonly property var appTitles: [QT_TRANSLATE_NOOP("R1Apps", "Notes"), QT_TRANSLATE_NOOP("R1Apps", "Calendar"), QT_TRANSLATE_NOOP("R1Apps", "Calculator"), QT_TRANSLATE_NOOP("R1Apps", "Clock"), QT_TRANSLATE_NOOP("R1Apps", "Settings"), QT_TRANSLATE_NOOP("R1Apps", "Camera"), QT_TRANSLATE_NOOP("R1Apps", "Gallery"), QT_TRANSLATE_NOOP("R1Apps", "Browser"), QT_TRANSLATE_NOOP("R1Apps", "Phone"), QT_TRANSLATE_NOOP("R1Apps", "Hub"), QT_TRANSLATE_NOOP("R1Apps", "SailTube"), QT_TRANSLATE_NOOP("R1Apps", "Terminal")]
     property var photos: []
     property int preview: 0
     readonly property var lastShot: photos.find(entry => entry.album === "Camera")
@@ -259,6 +276,54 @@ Window {
             ].concat(photos);
         notice = n ? qsTr("Saved to Gallery") : qsTr("Gallery full. Remove an image first.");
         clearNotice.restart();
+    }
+    readonly property bool persistentStorage: board.persistent
+    // VoicePort::State. A successful dial request alone never indicates connection.
+    property int lineState: 0
+    readonly property string voiceLabel: [qsTr("Voice unavailable"), qsTr("Checking SIM"), qsTr("No voice service"), qsTr("Ready"), qsTr("Dialing…"), qsTr("Ringing…"), qsTr("Incoming call"), qsTr("In call"), qsTr("Ending…"), qsTr("Call failed"), qsTr("On hold")][lineState]
+    property string callNumber: ""
+    property int missed: 0
+    readonly property bool callPresent: (lineState >= 4 && lineState <= 8) || lineState === 10
+    function pollLine() {
+        const next = board.voicePoll();
+        if (lineState === 6 && [1, 2, 3, 9].includes(next))
+            missed++;
+        lineState = next;
+        if (!callPresent || lineState === 6)
+            callNumber = "";
+    }
+    function startPhone(number) {
+        if (locked || quickOpen || alertShown || page !== "Phone" || (powerState & 15) || !board.voiceDial(number))
+            return false;
+        callNumber = number;
+        pollLine();
+        return lineState === 4;
+    }
+    function answerPhone() {
+        if (!locked && !quickOpen && !alertShown && !(powerState & 15) && page === "Phone") {
+            board.voiceAnswer();
+            pollLine();
+        }
+    }
+    function endPhone() {
+        board.voiceEnd();
+        pollLine();
+    }
+    Timer {
+        repeat: true
+        running: !board.testing
+        interval: root.lineState === 0 ? 5000 : 150
+        triggeredOnStart: true
+        onTriggered: root.pollLine()
+    }
+    Action {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: R1Theme.constants.statusBarHeight
+        z: 89
+        visible: root.callPresent && root.page !== "Phone" && !root.locked && !root.quickOpen && !root.alertShown && !(root.powerState & 15)
+        primary: true
+        label: root.lineState === 6 ? qsTr("Incoming call") : qsTr("Return to call")
+        onClicked: root.open("Phone")
     }
     property string page: ""
     property var browserSession: null
@@ -732,6 +797,29 @@ Window {
         anchors.fill: parent
         color: root.repaintFill
     }
+    Rectangle {
+        anchors.fill: parent
+        visible: ["Phone", "Hub", "Settings"].includes(root.page)
+        gradient: Gradient {
+            GradientStop {
+                position: 0
+                color: "#0a1110"
+            }
+            GradientStop {
+                position: 1
+                color: "#031710"
+            }
+        }
+    }
+    FontLoader {
+        source: "fonts/Archivo-Variable.ttf"
+    }
+    FontLoader {
+        source: "fonts/SpaceGrotesk-Variable.ttf"
+    }
+    FontLoader {
+        source: "fonts/SpaceMono-Regular.ttf"
+    }
     FontLoader {
         id: statusFont
         source: "../../shell/qml/ui/fonts/Phosphor-Bold.ttf"
@@ -845,7 +933,7 @@ Window {
             anchors.right: parent.right
             label: qsTr("Screenshot")
             Accessible.name: qsTr("Save screenshot to Gallery")
-            visible: !!root.page && !root.fullPage && root.page !== "Camera" && root.page !== "Gallery"
+            visible: !!root.page && !root.fullPage && !["Camera", "Gallery", "Phone", "Hub", "Settings"].includes(root.page)
             onClicked: root.saveScreen()
         }
         Action {
@@ -903,7 +991,7 @@ Window {
                             height: width
                             anchors.horizontalCenter: parent.horizontalCenter
                             y: (parent.height - height - label.height - label.anchors.topMargin) / 2
-                            source: "../../apps/" + parent.modelData.toLowerCase() + "/assets/icon.svg"
+                            source: parent.modelData === "Hub" ? "hub.svg" : "../../apps/" + parent.modelData.toLowerCase() + "/assets/icon.svg"
                             sourceSize: Qt.size(R1Theme.u(100), R1Theme.u(100))
                             Accessible.ignored: true
                         }
@@ -937,6 +1025,26 @@ Window {
                     shell: root
                     calculator: calc
                     timer: countdown
+                }
+            }
+            Loader {
+                id: phoneView
+                anchors.fill: parent
+                active: root.page === "Phone"
+                enabled: !root.locked && !root.quickOpen && !root.alertShown && !(root.powerState & 15)
+                sourceComponent: Phone {
+                    shell: root
+                    iconFont: statusFont.name
+                }
+            }
+            Loader {
+                id: hubView
+                anchors.fill: parent
+                active: root.page === "Hub"
+                enabled: !root.locked && !root.quickOpen && !root.alertShown && !(root.powerState & 15)
+                sourceComponent: Hub {
+                    shell: root
+                    iconFont: statusFont.name
                 }
             }
             Loader {
@@ -1507,6 +1615,7 @@ Window {
                 active: root.page === "Settings"
                 sourceComponent: Column {
                     id: settingsColumn
+                    property alias menu: settingsMenu
                     property bool controls: false
                     property bool networks: false
                     property bool statusOpen: false
@@ -1528,114 +1637,14 @@ Window {
                     spacing: R1Theme.spacing.sm
                     // Two buttons side by side share the row less one gap.
                     readonly property real halfWidth: (width - R1Theme.spacing.sm) / 2
-                    Column {
+                    SettingsList {
+                        id: settingsMenu
+                        shell: root
+                        panel: settingsColumn
+                        iconFont: statusFont.name
                         width: parent.width
-                        spacing: R1Theme.spacing.xs
+                        height: settingsView.height
                         visible: !settingsColumn.controls && !settingsColumn.networks && !settingsColumn.statusOpen
-                        Row {
-                            spacing: R1Theme.spacing.sm
-                            Text {
-                                width: settingsColumn.width - soundButton.width - parent.spacing
-                                height: soundButton.height
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
-                                text: qsTr("Display and controls")
-                                color: R1Theme.colors.textPrimary
-                                font.pixelSize: R1Theme.typography.sizeTitle3
-                                fontSizeMode: Text.HorizontalFit
-                                minimumPixelSize: R1Theme.typography.sizeBody
-                                Accessible.role: Accessible.Heading
-                            }
-                            Action {
-                                id: soundButton
-                                width: settingsColumn.halfWidth
-                                label: root.volume ? qsTr("Sound") + "    " + qsTr("%1%").arg(root.volume) : qsTr("Sound") + "    " + qsTr("Muted")
-                                Accessible.name: root.volume ? qsTr("Sound, %1 percent").arg(root.volume) : qsTr("Sound, muted")
-                                onClicked: root.showQuick()
-                            }
-                        }
-                        Text {
-                            text: [qsTr("Power status unavailable"), qsTr("On battery"), qsTr("Power connected")][root.cable] + (root.batteryMv ? "    " + qsTr("%1 mV").arg(root.batteryMv) : "")
-                            color: R1Theme.colors.textSecondary
-                            font.pixelSize: R1Theme.typography.sizeFootnote
-                        }
-                        Action {
-                            width: parent.width
-                            label: qsTr("Date and time")
-                            onClicked: root.open("Clock")
-                        }
-                        Action {
-                            width: parent.width
-                            label: qsTr("Clock format") + "    " + (root.dataStore && root.dataStore.format === "12h" ? qsTr("12 hour") : qsTr("24 hour"))
-                            Accessible.name: qsTr("Clock format, %1").arg(root.dataStore && root.dataStore.format === "12h" ? qsTr("12 hour") : qsTr("24 hour"))
-                            enabled: !!root.dataStore
-                            onClicked: root.commit({
-                                format: root.dataStore.format === "12h" ? "24h" : "12h"
-                            })
-                        }
-                        Action {
-                            width: parent.width
-                            label: qsTr("Reverse wheel")
-                            primary: root.reverse
-                            checkable: true
-                            checked: root.reverse
-                            onClicked: {
-                                if (root.commit({
-                                    reverse: !root.reverse
-                                }))
-                                    root.reverse = root.dataStore.reverse;
-                            }
-                        }
-                        Action {
-                            readonly property string delay: [qsTr("1 minute"), qsTr("15 seconds"), qsTr("30 seconds"), qsTr("2 minutes"), qsTr("Never")][root.delayIndex]
-                            width: parent.width
-                            label: qsTr("Lock after") + "    " + delay
-                            Accessible.name: qsTr("Lock after, %1").arg(delay)
-                            onClicked: {
-                                if (root.commit({
-                                    delayIndex: (root.delayIndex + 1) % 5
-                                }))
-                                    root.delayIndex = root.dataStore.delayIndex;
-                            }
-                        }
-                        Row {
-                            spacing: R1Theme.spacing.sm
-                            Action {
-                                width: settingsColumn.halfWidth
-                                label: qsTr("Power")
-                                onClicked: root.showPower = true
-                            }
-                            Action {
-                                width: settingsColumn.halfWidth
-                                label: qsTr("Lock now")
-                                onClicked: root.locked = true
-                            }
-                        }
-                        Row {
-                            spacing: R1Theme.spacing.sm
-                            Action {
-                                width: settingsColumn.halfWidth
-                                label: qsTr("Side button and dock")
-                                onClicked: settingsColumn.controls = true
-                            }
-                            Action {
-                                width: settingsColumn.halfWidth
-                                label: qsTr("Device status")
-                                onClicked: settingsColumn.statusOpen = true
-                            }
-                        }
-                        Action {
-                            width: parent.width
-                            label: root.wifiLabel
-                            onClicked: settingsColumn.networks = true
-                        }
-                        Text {
-                            width: parent.width
-                            wrapMode: Text.Wrap
-                            text: board.persistent ? qsTr("Saved on this device") : qsTr("Notes, photos and settings clear on restart.")
-                            color: R1Theme.colors.textSecondary
-                            font.pixelSize: R1Theme.typography.sizeFootnote
-                        }
                     }
                     Column {
                         visible: settingsColumn.statusOpen
@@ -1917,6 +1926,17 @@ Window {
             Accessible.role: Accessible.AlertMessage
         }
     }
+    Item {
+        width: R1Theme.spacing.md
+        height: parent.height
+        enabled: !root.page && !root.locked && !root.alertShown && !root.quickOpen && !(root.powerState & 15)
+        DragHandler {
+            target: null
+            yAxis.enabled: false
+            onActiveChanged: if (!active && activeTranslation.x > root.width / 4 && parent.enabled)
+                root.open("Hub")
+        }
+    }
     MouseArea {
         id: homeEdge
         enabled: !root.locked && !!root.page && !root.alertShown && !(root.powerState & 15)
@@ -1964,6 +1984,23 @@ Window {
         }
     }
     component QuickAction: Action {
+        property string glyph: ""
+        flat: true
+        Rectangle {
+            visible: parent.glyph !== "" && parent.width >= R1Theme.u(172)
+            width: R1Theme.constants.iconSizeMedium
+            height: width
+            radius: width / 2
+            anchors.verticalCenter: parent.verticalCenter
+            color: parent.primary ? "#125639" : R1Theme.colors.onContent(0.1)
+            Text {
+                anchors.centerIn: parent
+                text: Icons.Glyphs[parent.parent.glyph] || ""
+                color: R1Theme.colors.textPrimary
+                font.family: statusFont.name
+                font.pixelSize: R1Theme.constants.iconSizeSmall
+            }
+        }
         useTapHandler: false
         width: (root.width - 2 * root.margin - R1Theme.spacing.sm) / 2
         height: R1Theme.constants.touchTargetSmall
@@ -1993,7 +2030,7 @@ Window {
                 id: sheet
                 width: parent.width
                 height: quickContent.y + quickContent.height + R1Theme.spacing.lg
-                color: R1Theme.elevation.getSurface(3)
+                color: "#091711"
                 QuickAction {
                     id: quickShot
                     anchors.right: parent.right
@@ -2023,7 +2060,8 @@ Window {
                         verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
                         text: root.clockSet ? Qt.formatDate(root.now, "dddd, MMMM d") : qsTr("Quick settings")
-                        color: R1Theme.colors.textPrimary
+                        color: R1Theme.colors.accent
+                        font.family: R1Theme.typography.bodyFace
                         font.pixelSize: R1Theme.typography.sizeTitle3
                         // Long dates shrink to body size before they elide.
                         fontSizeMode: Text.HorizontalFit
@@ -2034,11 +2072,13 @@ Window {
                         spacing: R1Theme.spacing.sm
                         QuickAction {
                             id: lockNow
+                            glyph: "lock"
                             label: qsTr("Lock now")
                             primary: true
                             onClicked: root.locked = true
                         }
                         QuickAction {
+                            glyph: "gear"
                             label: qsTr("Settings")
                             onClicked: {
                                 root.quickOpen = false;
@@ -2049,6 +2089,7 @@ Window {
                     Row {
                         spacing: R1Theme.spacing.sm
                         QuickAction {
+                            glyph: "notepad"
                             label: qsTr("New note")
                             onClicked: {
                                 root.quickOpen = false;
@@ -2058,6 +2099,7 @@ Window {
                             }
                         }
                         QuickAction {
+                            glyph: "power"
                             label: qsTr("Power")
                             onClicked: {
                                 root.quickOpen = false;
@@ -2070,6 +2112,7 @@ Window {
                         QuickAction {
                             id: quickCamera
                             height: R1Theme.constants.touchTargetMinimum
+                            glyph: "camera"
                             label: qsTr("Camera")
                             onClicked: {
                                 root.quickOpen = false;
@@ -2078,6 +2121,7 @@ Window {
                         }
                         QuickAction {
                             height: R1Theme.constants.touchTargetMinimum
+                            glyph: "check"
                             label: qsTr("Done")
                             onClicked: root.quickOpen = false
                         }
@@ -2097,6 +2141,7 @@ Window {
                             id: mute
                             width: quickContent.width - 2 * (R1Theme.u(72) + parent.spacing)
                             height: R1Theme.constants.touchTargetMinimum
+                            glyph: "speaker-slash"
                             label: qsTr("Mute")
                             primary: root.volume === 0
                             checkable: true
@@ -2121,22 +2166,23 @@ Window {
                             readonly property real maximumValue: 100
                             anchors.verticalCenter: parent.verticalCenter
                             width: quickContent.width - level.width - parent.spacing
-                            height: R1Theme.spacing.xs
+                            height: R1Theme.spacing.lg
                             radius: height / 2
                             // The rest of the track carries the scale, so it
                             // keeps 3:1 against the sheet.
-                            color: R1Theme.colors.onContent(0.4)
+                            color: R1Theme.colors.onContent(0.12)
                             Accessible.role: Accessible.ProgressBar
                             Accessible.name: qsTr("Volume")
                             Rectangle {
                                 height: parent.height
                                 radius: parent.radius
-                                color: R1Theme.colors.accent
+                                color: "#146043"
                                 width: parent.width * root.volume / 100
                             }
                         }
                         Text {
                             id: level
+                            font.family: R1Theme.typography.monoFace
                             width: R1Theme.u(64)
                             horizontalAlignment: Text.AlignRight
                             text: root.volume ? qsTr("%1%").arg(root.volume) : qsTr("Muted")
@@ -2172,78 +2218,126 @@ Window {
         }
     }
     Loader {
+        id: lockLoader
         anchors.fill: parent
         z: 93
         active: root.locked
         sourceComponent: Rectangle {
-            color: root.repaintFill
+            id: lockFace
+            property string pendingApp: ""
+            function unlock() {
+                if (root.alertShown || (root.powerState & 15))
+                    return;
+                const target = pendingApp;
+                root.locked = false;
+                if (target)
+                    root.open(target);
+            }
+            gradient: Gradient {
+                GradientStop {
+                    position: 0
+                    color: root.repaintPhase ? "#1d222b" : "#1e232c"
+                }
+                GradientStop {
+                    position: 0.6
+                    color: "#12342e"
+                }
+                GradientStop {
+                    position: 1
+                    color: "#020706"
+                }
+            }
             Column {
-                y: R1Theme.u(168)
+                y: R1Theme.constants.statusBarHeight + R1Theme.spacing.md
                 width: parent.width
                 spacing: R1Theme.spacing.sm
-                Accessible.role: Accessible.StaticText
-                Accessible.name: lockDate.text + ", " + lockTime.text
                 Text {
-                    id: lockDate
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    text: root.clockSet ? Qt.formatDate(root.now, "dddd, MMMM d") : qsTr("Set the time in Clock")
-                    color: R1Theme.colors.textSecondary
-                    font.pixelSize: R1Theme.typography.sizeTitle3
-                    Accessible.ignored: true
-                }
-                Text {
-                    id: lockTime
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: root.clockSet ? root.timeText : "–:––"
                     color: R1Theme.colors.textPrimary
-                    font.pixelSize: root.twelveHour ? R1Theme.typography.sizeTitle1 * 2 : R1Theme.typography.sizeTitle1 * 2.5
-                    font.weight: Font.DemiBold
+                    font.family: R1Theme.typography.displayFace
+                    font.pixelSize: Math.min(lockFace.height * 0.15, R1Theme.typography.sizeTitle1 * 2.5)
+                    font.variableAxes: ({
+                            "wght": 150,
+                            "wdth": 92
+                        })
                     fontSizeMode: Text.HorizontalFit
                     minimumPixelSize: R1Theme.typography.sizeTitle1
-                    Accessible.ignored: true
                 }
                 Text {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    visible: root.clockSet && root.nextAlarm > 0
-                    text: root.nextAlarm ? qsTr("Alarm") + "    " + Qt.formatDate(new Date(root.nextAlarm), "ddd") + "    " + root.formatTime(new Date(root.nextAlarm)) : ""
-                    color: R1Theme.colors.textSecondary
+                    text: root.clockSet ? Qt.formatDate(root.now, "dddd") + "\n" + Qt.formatDate(root.now, "d MMMM") : qsTr("Set the time in Clock")
+                    color: R1Theme.colors.textPrimary
+                    font.family: R1Theme.typography.bodyFace
+                    font.pixelSize: R1Theme.typography.sizeTitle3
+                    lineHeight: 1.25
+                }
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.callPresent ? root.voiceLabel : root.missed ? qsTr("Missed calls: %1").arg(root.missed) : root.clockSet && root.nextAlarm ? qsTr("Alarm") + "   " + root.formatTime(new Date(root.nextAlarm)) : ""
+                    font.family: R1Theme.typography.bodyFace
+                    color: R1Theme.colors.accent
                     font.pixelSize: R1Theme.typography.sizeBody
                 }
                 Text {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: root.cable === 2 ? qsTr("Power connected") : root.cable === 1 ? qsTr("On battery") : ""
-                    color: R1Theme.colors.accent
-                    font.pixelSize: R1Theme.typography.sizeBody
+                    color: R1Theme.colors.textSecondary
+                    font.family: R1Theme.typography.bodyFace
+                    font.pixelSize: R1Theme.typography.sizeFootnote
                 }
             }
-            Column {
-                anchors.horizontalCenter: parent.horizontalCenter
+            Text {
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: R1Theme.spacing.xl
-                spacing: R1Theme.spacing.sm
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: qsTr("Swipe up to unlock")
-                    color: R1Theme.colors.textPrimary
-                    font.pixelSize: R1Theme.typography.sizeTitle3
+                anchors.bottomMargin: R1Theme.spacing.lg
+                width: parent.width - 2 * (R1Theme.constants.touchTargetSmall + root.margin)
+                anchors.horizontalCenter: parent.horizontalCenter
+                horizontalAlignment: Text.AlignHCenter
+                text: lockFace.pendingApp ? qsTr("Swipe up for %1").arg(qsTranslate("R1Apps", lockFace.pendingApp)) : qsTr("Swipe up to unlock")
+                font.family: R1Theme.typography.bodyFace
+                font.pixelSize: R1Theme.typography.sizeBody
+                wrapMode: Text.WordWrap
+                color: R1Theme.colors.textPrimary
+            }
+            Repeater {
+                model: ["Phone", "Camera"]
+                delegate: Rectangle {
+                    required property string modelData
+                    required property int index
+                    width: R1Theme.constants.touchTargetSmall
+                    height: width
+                    radius: width / 2
+                    x: index ? lockFace.width - width - root.margin : root.margin
+                    y: lockFace.height - height - root.margin
+                    z: 1
+                    color: lockFace.pendingApp === modelData ? R1Theme.colors.tealHalo : R1Theme.colors.onContent(0.09)
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTranslate("R1Apps", modelData)
+                    function selectApp() {
+                        lockFace.pendingApp = lockFace.pendingApp === modelData ? "" : modelData;
+                        shortcutExpiry.restart();
+                    }
+                    Accessible.onPressAction: selectApp()
+                    TapHandler {
+                        onTapped: parent.selectApp()
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        text: Icons.Glyphs[parent.index ? "camera" : "phone"]
+                        font.family: statusFont.name
+                        font.pixelSize: R1Theme.constants.iconSizeSmall
+                        color: R1Theme.colors.textPrimary
+                    }
                 }
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: qsTr("Or press the side button")
-                    color: R1Theme.colors.textSecondary
-                    font.pixelSize: R1Theme.typography.sizeBody
-                }
-                Rectangle {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: R1Theme.u(90)
-                    height: R1Theme.spacing.xs
-                    radius: height / 2
-                    color: R1Theme.colors.accent
-                }
+            }
+            Timer {
+                id: shortcutExpiry
+                interval: 5000
+                onTriggered: lockFace.pendingApp = ""
             }
             MouseArea {
                 anchors.fill: parent
@@ -2252,8 +2346,7 @@ Window {
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Unlock")
                 Accessible.description: qsTr("Swipe up, or press the side button")
-                Accessible.onPressAction: if (!root.alertShown && !(root.powerState & 15))
-                    root.locked = false
+                Accessible.onPressAction: lockFace.unlock()
                 property real startX
                 property real startY
                 property bool lifted: false
@@ -2269,7 +2362,7 @@ Window {
                 }
                 onReleased: mouse => {
                     if (lifted && contains(Qt.point(mouse.x, mouse.y)) && !root.alertShown && !(root.powerState & 15))
-                        root.locked = false;
+                        lockFace.unlock();
                 }
             }
         }
@@ -3169,6 +3262,19 @@ Window {
                 const cells = grid.children.filter(c => c.Accessible.role === Accessible.Button && c.Accessible.name);
                 if (cells.length !== root.apps.length || cells.some(c => c.Accessible.name === "Shuri Browser"))
                     throw Error("grid names");
+                root.open("Phone");
+                if (!phoneView.item || root.lineState !== 0)
+                    throw Error("Phone must be offline in the host test");
+                root.dial(root.reverse ? -1 : 1);
+                root.dial(0);
+                if (phoneView.item.digits !== "1")
+                    throw Error("Phone wheel");
+                root.dismiss("Phone");
+                root.open("Hub");
+                if (!hubView.item)
+                    throw Error("Hub mount");
+                root.dismiss("Hub");
+                root.open("");
                 console.log("PASS R1Theme scale, 3:1 control edges and accessible Home grid");
                 churn.start();
             } catch (e) {

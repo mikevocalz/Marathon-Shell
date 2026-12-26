@@ -4,3 +4,7 @@ Alarms 1.0 Alarms.qml
 Intervals 1.0 Intervals.qml
 Keyboard 1.0 Keyboard.qml
 TaskTiles 1.0 TaskTiles.qml
+Hub 1.0 Hub.qml
+Phone 1.0 Phone.qml
+ShellList 1.0 ShellList.qml
+SettingsList 1.0 SettingsList.qml

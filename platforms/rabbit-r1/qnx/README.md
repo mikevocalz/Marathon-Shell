@@ -69,3 +69,35 @@ While a video moves, the shell presents a frame every second timer tick, about 3
 - Settings → Device status reads storage, link, time, battery and service state while visible and unlocked. A service can report availability before a physical operation is verified. The status page does not start a scan, move the camera, record or play audio.
 
 Keep Rabbit recovery available. The factory bootloader and slot A remain the recovery path for the trial. Replacing shared userdata needs a separate backup and wipe decision. Never mark slot B successful based on host or guest tests.
+
+## Marathon 2.0 on R1
+
+Open Hub from the launcher or swipe right from the left edge of Home. Hub shows today's local events, recent notes, the next alarm and voice events. The Unread filter tracks missed calls for this session. Opening a missed-call row clears its count. The R1 shell does not ship the Linux notification bus, mail sync or weather service.
+
+Settings uses the existing network, sound, clock, wheel, lock, power, side button and device status controls. The Phone row shows modem status. Use the wheel to select a row and press to activate it. On the lock screen, select Phone or Camera and then unlock within five seconds. The selector does not bypass the existing unlock gesture.
+
+Phone reuses the Marathon Phone icon and Phone.js number formatting. Hold 0 for + and hold Delete to clear. The + button saves a number in People. Selecting a saved or recent number fills the dialer without placing a call. Saved numbers and outgoing attempts are capped at 30 each in the existing shell store. They follow the device's persistence setting. This is local storage, without Q25 address book sync.
+
+### Voice integration status
+
+Stock R1 service is data-only. This checkout supplies a single-call AT client and an optional duplex PCM bridge. The local board kit must supply the cellular driver, registration including IMS where required, and audio endpoints. No R1 carrier or audio route has been verified. Phone stays unavailable without a board provider. Do not rely on this build for emergency calling. The dialer accepts 5–15 digits with an optional leading plus. It excludes short codes and USSD.
+
+VoicePort expects a dedicated, permission-restricted, raw character endpoint at `/dev/marathon-voice` on QNX. This is a new board contract. Publish it only with a working duplex voice path, voice-capable SIM, and exclusive modem ownership. No general UART probing. Nonblocking reads return EAGAIN when idle. The endpoint must support CPIN, CREG, CLCC, voice ATD, ATA and CHUP, acknowledge commands within five seconds and release outstanding calls on disconnect. Only the call list confirms active state. The adapter supports a single voice call. Host and capture sessions never open the device.
+
+#### Using a local QNX board kit
+
+The default build expects the board to route audio itself. For software routing, add the following flags to the QNX ARM64 configure command above. Set each variable to a distinct device path documented by the local board owner. Do not use a console, diagnostic port or shared modem.
+
+```sh
+-DR1_VOICE_AT="${VOICE_AT:?}" \
+-DR1_VOICE_RADIO="${VOICE_RADIO:?}" \
+-DR1_VOICE_HANDSET="${VOICE_HANDSET:?}"
+```
+
+The AT path must implement the same disconnect and registration contract described above. All three endpoints must be access-restricted character devices under /dev. On the R1, run `r1-voice-preflight` under the shell identity before opening Phone. It checks permissions and file types without opening any device. A zero exit code cannot confirm audio format or network service.
+
+Both audio drivers must implement nonblocking, full-duplex, clock-matched 16 kHz mono signed 16-bit little-endian streams. Reads from the handset supply microphone samples. Writes play the downlink. Reads from the modem supply downlink samples. Writes send the uplink. The board owns gain, echo cancellation, safe output levels, clocking and exclusive routing. It must discard queued frames on close. The app playback worker alone cannot provide this interface.
+
+The bridge opens only after a local dial or answer and matching active call status. Hold and hangup stop streaming. A stalled direction (500 ms), lost shell heartbeat (2 s) or stream error stops forwarding. At the next shell poll a failed stream closes the dedicated control channel. The board must release the call on close and independently enforce a watchdog for shell failure.
+
+Run R1Voice on Linux for the pseudo-terminal fixture, R1Controls for the QML cases, and ScreenSession for shell integration. Before claiming live support, record the image ID and carrier, test incoming and outgoing calls with consenting test endpoints, verify audio both ways, verify remote and local release, and test signal loss and reboot. Never use an emergency number as a test endpoint.
