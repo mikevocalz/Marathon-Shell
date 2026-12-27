@@ -2,6 +2,8 @@
 #include "storage/shell-store.h"
 #include <QStyleHints>
 #include <QPalette>
+#include <QPainter>
+#include <QPainterPath>
 #include <QQmlProperty>
 #include <QDir>
 #include <QElapsedTimer>
@@ -53,6 +55,41 @@ extern "C" {
 QObject *mountMarathonBrowser(QQuickItem *);
 bool     syncMarathonBrowser(QObject *, const QVariantMap &);
 #endif
+
+// Clip the pixels once at display size, including on the software renderer.
+class RollThumbnail final : public QQuickImageProvider {
+    Roll &roll;
+
+  public:
+    explicit RollThumbnail(Roll &source)
+        : QQuickImageProvider(QQuickImageProvider::Image)
+        , roll(source) {}
+    QImage requestImage(const QString &name, QSize *size, const QSize &wanted) override {
+        const auto parts = name.split('/');
+        if (parts.size() != 2 || wanted.isEmpty())
+            return {};
+        const int edge = qMin(640, wanted.width());
+        const int radius = qBound(0, parts[1].toInt(), edge / 2);
+        const auto image = roll.requestImage(parts[0], nullptr, {});
+        if (image.isNull())
+            return {};
+        const int side = qMin(image.width(), image.height());
+        const QRect crop((image.width() - side) / 2, (image.height() - side) / 2, side, side);
+        QImage result(edge, edge, QImage::Format_ARGB32_Premultiplied);
+        result.fill(Qt::transparent);
+        QPainter painter(&result);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(0, 0, edge, edge), radius, radius);
+        painter.setClipPath(clip);
+        painter.drawImage(result.rect(), image, crop);
+        painter.end();
+        if (size)
+            *size = result.size();
+        return result;
+    }
+};
 
 // GUI-thread only. Preview frames never enter Roll or persistent storage.
 class StillPreview final : public QQuickImageProvider {
@@ -182,6 +219,14 @@ class Platform final : public QObject {
         still->frame = QImage();
     }
     Roll           *roll = new Roll;
+    Q_INVOKABLE bool checkThumbnail(int id) {
+        if (!test)
+            return false;
+        RollThumbnail provider(*roll);
+        const auto    tile = provider.requestImage(QString::number(id) + "/16", nullptr, QSize(64, 64));
+        return tile.size() == QSize(64, 64) && tile.pixelColor(0, 0).alpha() == 0 &&
+            tile.pixelColor(32, 32).alpha() == 255;
+    }
     Q_INVOKABLE int screenshot(QQuickWindow *win) {
         return win ? roll->add(win->grabWindow(), true) : 0;
     }
@@ -508,6 +553,7 @@ int main(int argc, char **argv) {
                              state == Qt::ApplicationActive ? "active" : "background");
                      });
     QQmlApplicationEngine engine;
+    engine.addImageProvider("thumbnail", new RollThumbnail(*platform.roll));
     engine.addImageProvider("still", platform.still);
     engine.addImageProvider("roll", platform.roll);
     engine.rootContext()->setContextProperty("board", &platform);

@@ -1548,22 +1548,13 @@ Window {
                             enabled: !root.exposing
                             label: root.lastShot ? qsTr("Open last photo in Gallery") : qsTr("Open Gallery")
                             onClicked: root.lastShot ? root.reviewShot() : root.open("Gallery")
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: parent.width * 0.86
-                                height: width
-                                radius: width / 2
-                                color: "#36597e"
-                                visible: !root.lastShot
-                                z: -1
-                            }
-                            Image {
+                            radius: R1Theme.radius.squircle
+                            plate: root.lastShot ? "transparent" : "#284e64"
+                            MediaThumb {
                                 anchors.fill: parent
-                                anchors.margins: 4
-                                source: root.lastShot ? root.lastShot.path : ""
-                                cache: false
-                                fillMode: Image.PreserveAspectCrop
-                                clip: true
+                                anchors.margins: 2
+                                objectName: "roundedShot"
+                                photoId: root.lastShot ? root.lastShot.id : 0
                             }
                         }
                         MediaKey {
@@ -1592,7 +1583,17 @@ Window {
                             anchors.verticalCenter: parent.verticalCenter
                             enabled: cameraPage.adjustable
                             label: root.frontCamera ? qsTr("Rear camera") : qsTr("Front camera")
-                            glyph: "arrows-clockwise"
+                            objectName: "switchCamera"
+                            glyph: "camera-rotate"
+                            plate: root.frontCamera ? "#284e64" : "#25282e"
+                            rotation: root.frontCamera ? 360 : 0
+                            Behavior on rotation {
+                                enabled: !R1Theme.motion.reduceMotion
+                                NumberAnimation {
+                                    duration: R1Theme.motion.durationFor("tap")
+                                    easing.type: Easing.OutCubic
+                                }
+                            }
                             onClicked: root.frontCamera = !root.frontCamera
                         }
                     }
@@ -1659,15 +1660,14 @@ Window {
                                 Rectangle {
                                     id: cover
                                     x: folder.height * 1.06
-                                    width: folder.height
+                                    width: folder.height - R1Theme.spacing.sm
                                     height: width
-                                    color: "#173049"
-                                    clip: true
-                                    Image {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    radius: R1Theme.radius.squircle
+                                    color: folder.items.length ? "transparent" : "#173049"
+                                    MediaThumb {
                                         anchors.fill: parent
-                                        source: folder.items.length ? folder.items[0].path : ""
-                                        cache: false
-                                        fillMode: Image.PreserveAspectCrop
+                                        photoId: folder.items.length ? folder.items[0].id : 0
                                     }
                                     Text {
                                         anchors.centerIn: parent
@@ -1704,9 +1704,11 @@ Window {
                     }
                     GridView {
                         id: thumbs
+                        x: R1Theme.spacing.sm
+                        anchors.topMargin: R1Theme.spacing.sm / 2
                         anchors.top: bar.bottom
                         anchors.bottom: parent.bottom
-                        width: parent.width
+                        width: parent.width - 2 * x
                         visible: !root.preview && !!galleryPage.album
                         clip: true
                         cellWidth: width / (galleryPage.width > galleryPage.height ? 5 : 3)
@@ -1716,16 +1718,13 @@ Window {
                             required property var modelData
                             width: thumbs.cellWidth
                             height: thumbs.cellHeight
-                            radius: 0
+                            radius: R1Theme.radius.squircle
                             label: modelData.album === "Camera" ? qsTr("Photo") : qsTr("Screenshot")
                             onClicked: root.preview = modelData.id
-                            Image {
+                            MediaThumb {
                                 anchors.fill: parent
-                                anchors.margins: parent.activeFocus ? 3 : 0
-                                source: parent.modelData.path
-                                cache: false
-                                fillMode: Image.PreserveAspectCrop
-                                clip: true
+                                anchors.margins: R1Theme.spacing.sm / 2
+                                photoId: parent.modelData.id
                             }
                         }
                         Text {
@@ -2188,15 +2187,23 @@ Window {
             Accessible.role: Accessible.AlertMessage
         }
     }
+    component MediaThumb: Image {
+        required property int photoId
+        readonly property int corner: Math.min(R1Theme.radius.squircle, Math.round(width * 0.24))
+        sourceSize: Qt.size(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)))
+        source: photoId ? "image://thumbnail/" + photoId + "/" + corner : ""
+        cache: false
+    }
     component MediaKey: Rectangle {
         id: key
         required property string label
         property string glyph: ""
+        property color plate: "transparent"
         signal clicked
         width: Math.max(R1Theme.constants.touchTargetMinimum, Math.round(Math.min(root.width, root.height) * 0.14))
         height: width
         radius: width / 2
-        color: press.pressed || activeFocus ? "#554ea1ce" : "transparent"
+        color: press.pressed || activeFocus ? "#554ea1ce" : plate
         opacity: enabled ? 1 : 0.42
         Accessible.name: label
         Accessible.role: Accessible.Button
@@ -3152,6 +3159,15 @@ Window {
                 if (root.quickOpen || root.page !== "Camera")
                     throw Error("quick camera");
                 root.cameraReady = true;
+                const flip = root.findNamed(cameraView.item, "switchCamera");
+                if (!flip || flip.width < R1Theme.constants.touchTargetMinimum)
+                    throw Error("camera switch size");
+                root.tapCenter(flip);
+                if (!root.frontCamera)
+                    throw Error("camera switch front");
+                root.tapCenter(flip);
+                if (root.frontCamera)
+                    throw Error("camera switch rear");
                 root.timerIndex = 1;
                 root.shutter();
                 if (root.secondsLeft !== 3 || root.exposing)
@@ -3549,6 +3565,9 @@ Window {
                 root.open("Camera");
                 if (!cameraView.item || cameraView.width !== root.width || navigationButton.visible)
                     throw Error("camera viewport");
+                const thumbnail = root.findNamed(cameraView.item, "roundedShot");
+                if (!thumbnail || thumbnail.photoId !== shotId || thumbnail.status !== Image.Ready || !board.checkThumbnail(shotId))
+                    throw Error("rounded camera thumbnail");
                 root.reviewShot();
                 if (root.page !== "Gallery" || root.preview !== shotId)
                     throw Error("last camera photo");
