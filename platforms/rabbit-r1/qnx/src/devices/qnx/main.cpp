@@ -68,14 +68,14 @@ class RollThumbnail final : public QQuickImageProvider {
         const auto parts = name.split('/');
         if (parts.size() != 2 || wanted.isEmpty())
             return {};
-        const int edge = qMin(640, wanted.width());
-        const int radius = qBound(0, parts[1].toInt(), edge / 2);
-        const auto image = roll.requestImage(parts[0], nullptr, {});
+        const int  edge   = qMin(640, wanted.width());
+        const int  radius = qBound(0, parts[1].toInt(), edge / 2);
+        const auto image  = roll.requestImage(parts[0], nullptr, {});
         if (image.isNull())
             return {};
-        const int side = qMin(image.width(), image.height());
+        const int   side = qMin(image.width(), image.height());
         const QRect crop((image.width() - side) / 2, (image.height() - side) / 2, side, side);
-        QImage result(edge, edge, QImage::Format_ARGB32_Premultiplied);
+        QImage      result(edge, edge, QImage::Format_ARGB32_Premultiplied);
         result.fill(Qt::transparent);
         QPainter painter(&result);
         painter.setRenderHint(QPainter::Antialiasing);
@@ -218,12 +218,13 @@ class Platform final : public QObject {
     Q_INVOKABLE void clearStill() {
         still->frame = QImage();
     }
-    Roll           *roll = new Roll;
+    Roll            *roll = new Roll;
     Q_INVOKABLE bool checkThumbnail(int id) {
         if (!test)
             return false;
         RollThumbnail provider(*roll);
-        const auto    tile = provider.requestImage(QString::number(id) + "/16", nullptr, QSize(64, 64));
+        const auto    tile =
+            provider.requestImage(QString::number(id) + "/16", nullptr, QSize(64, 64));
         return tile.size() == QSize(64, 64) && tile.pixelColor(0, 0).alpha() == 0 &&
             tile.pixelColor(32, 32).alpha() == 255;
     }
