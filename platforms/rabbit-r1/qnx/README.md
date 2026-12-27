@@ -103,3 +103,27 @@ Both audio drivers must implement nonblocking, full-duplex, clock-matched 16 kHz
 The bridge opens only after a local dial or answer and matching active call status. Hold and hangup stop streaming. A stalled direction (500 ms), lost shell heartbeat (2 s) or stream error stops forwarding. At the next shell poll a failed stream closes the dedicated control channel. The board must release the call on close and independently enforce a watchdog for shell failure.
 
 Run R1Voice on Linux for the pseudo-terminal fixture, R1Controls for the QML cases, and ScreenSession for shell integration. Before claiming live support, record the image ID and carrier, test incoming and outgoing calls with consenting test endpoints, verify audio both ways, verify remote and local release, and test signal loss and reboot. Never use an emergency number as a test endpoint.
+
+### Wheel input
+
+The wheel is the OCH1970 magnetic sensor, not a mouse wheel. CipherOS maps
+the sensor's two directional events to D-pad navigation
+([key layout](https://github.com/techyminati/android_device_rabbit_r1/blob/a012580bc5fe1781d7718d0567ce8fea753d9595/configs/keylayout/och1970_holl_key.kl)).
+R1 Escape's GSI instead maps them to volume
+([key layout](https://github.com/RabbitHoleEscapeR1/device_rabbit_r1/blob/a555219d570002df5e68c1d0e9358a64b87d7adf/keylayout/och1970_holl_key.kl)).
+The [haretic driver](https://github.com/haretic/android-kernel-mt6765-rabbitr1/blob/e42080cd962bd07dab4475663e35740c281505d6/drivers/input/misc/och1970.c)
+keeps partial turns, reports each completed step and polls faster while moving.
+
+Marathon borrows the behavior rather than porting an Android driver. The QNX
+reader keeps 30° steps, polls every 50 ms at rest and 20 ms while turning,
+and delivers bounded bursts one detent at a time. It leaves sensor mode and
+the side-button paths unchanged. Gallery uses the wheel to select albums and
+thumbnails, then turn through the open album. Notes and Calendar scroll only
+their content viewport; the active keyboard keeps its cursor behavior and
+Quick Settings keeps its volume control.
+
+Host CTest `R1Wheel` covers both directions, fast and slow turns, wraparound,
+invalid reports, and pause/reversal behavior. The shell self-test exercises
+Gallery wheel focus and selection. On-device validation should include quick
+turns, reversals, a pause mid-turn, and Gallery, Notes and Calendar. Host
+success does not establish R1 sensor or display timing.

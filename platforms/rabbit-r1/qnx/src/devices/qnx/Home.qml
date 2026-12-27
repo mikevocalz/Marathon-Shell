@@ -31,8 +31,16 @@ Window {
         selectionUntil = -1;
         if (tileLoader.item)
             tileLoader.item.cursor = -1;
+        if (galleryView.item)
+            galleryView.item.clearWheelSelection();
         if (!locked && !(powerState & 15))
             autoLock.restartIfEnabled();
+    }
+    function scrollDial(view, step) {
+        view.cancelFlick();
+        const first = view.originY - view.topMargin;
+        const last = Math.max(first, view.originY + view.contentHeight + view.bottomMargin - view.height);
+        view.contentY = Math.max(first, Math.min(last, view.contentY + step * R1Theme.typography.sizeBody * 2));
     }
     function dial(step) {
         if (powerState & 15)
@@ -111,6 +119,16 @@ Window {
             sailView.item.input(step ? "wheel" : "action", reverse ? -step : step);
             return;
         }
+        if (page === "Gallery" && galleryView.item && galleryView.item.moveWheel(reverse ? -step : step))
+            return;
+        if (step && page === "Notes" && notesView.item) {
+            scrollDial(notesView.item.viewport, reverse ? -step : step);
+            return;
+        }
+        if (step && page === "Calendar" && calendarView.item) {
+            scrollDial(calendarView.item.viewport, reverse ? -step : step);
+            return;
+        }
         if (step === 0) {
             if (page === "") {
                 if (board.monotonic() < selectionUntil) {
@@ -136,8 +154,6 @@ Window {
         } else if (page === "Camera") {
             if (cameraReady && !exposing && !cameraClick.running && !secondsLeft)
                 frontCamera = (reverse ? -step : step) > 0;
-        } else if (page === "Gallery" && preview) {
-            stepPhoto((reverse ? -step : step) > 0 ? 1 : -1);
         } else if (page === "") {
             selectionUntil = board.monotonic() + 5000;
             wheel.stepped(reverse ? -step : step);
@@ -1107,6 +1123,7 @@ Window {
                 active: root.page === "Notes"
                 sourceComponent: Item {
                     property alias input: editor
+                    readonly property var viewport: root.editing ? scroll : notesList
                     anchors.fill: parent
                     visible: root.page === "Notes" && !!root.dataStore
                     Action {
@@ -1116,6 +1133,7 @@ Window {
                         onClicked: root.editing ? root.saveNote() : root.edit(null)
                     }
                     ListView {
+                        id: notesList
                         anchors.fill: parent
                         anchors.topMargin: noteAction.height + R1Theme.spacing.sm
                         clip: true
@@ -1176,6 +1194,7 @@ Window {
                 active: root.page === "Calendar"
                 sourceComponent: Item {
                     property alias input: eventName
+                    property alias viewport: dayEvents
                     anchors.fill: parent
                     visible: root.page === "Calendar" && !!root.dataStore
                     Action {
@@ -1241,6 +1260,7 @@ Window {
                         }
                     }
                     ListView {
+                        id: dayEvents
                         anchors.fill: parent
                         anchors.topMargin: add.y + add.height + R1Theme.spacing.sm
                         clip: true
@@ -1606,11 +1626,52 @@ Window {
                 sourceComponent: Rectangle {
                     id: galleryPage
                     property string album: ""
+                    readonly property var folders: ["Camera", "Screenshots"]
+                    property int folderWheelIndex: -1
+                    property int thumbWheelIndex: -1
+                    onAlbumChanged: thumbWheelIndex = -1
                     property bool chrome: true
                     property int pendingRemoval: 0
                     readonly property real unit: Math.min(width, height)
                     readonly property var entries: album ? root.photos.filter(p => p.album === album) : root.photos
                     readonly property int position: entries.findIndex(p => p.id === root.preview)
+                    function clearWheelSelection() {
+                        folderWheelIndex = -1;
+                        thumbWheelIndex = -1;
+                    }
+                    function nextWheelIndex(index, count, step) {
+                        if (index < 0)
+                            return step > 0 ? 0 : count - 1;
+                        return Math.max(0, Math.min(count - 1, index + step));
+                    }
+                    function moveWheel(step) {
+                        if (root.preview) {
+                            if (!step)
+                                return false;
+                            root.stepPhoto(step);
+                            return true;
+                        }
+                        if (!album) {
+                            if (step)
+                                folderWheelIndex = nextWheelIndex(folderWheelIndex, folders.length, step);
+                            else if (folderWheelIndex >= 0)
+                                album = folders[folderWheelIndex];
+                            else
+                                return false;
+                            return true;
+                        }
+                        if (step) {
+                            if (thumbs.count) {
+                                thumbWheelIndex = nextWheelIndex(thumbWheelIndex, thumbs.count, step);
+                                thumbs.positionViewAtIndex(thumbWheelIndex, GridView.Contain);
+                            }
+                            return true;
+                        }
+                        if (thumbWheelIndex < 0 || thumbWheelIndex >= entries.length)
+                            return false;
+                        root.preview = entries[thumbWheelIndex].id;
+                        return true;
+                    }
                     gradient: Gradient {
                         GradientStop {
                             position: 0
@@ -1637,10 +1698,13 @@ Window {
                         width: parent.width
                         visible: !root.preview && !galleryPage.album
                         Repeater {
-                            model: ["Camera", "Screenshots"]
+                            model: galleryPage.folders
                             MediaKey {
                                 id: folder
                                 required property string modelData
+                                required property int index
+                                plate: index === galleryPage.folderWheelIndex ? "#554ea1ce" : "transparent"
+                                Accessible.selected: index === galleryPage.folderWheelIndex
                                 readonly property var items: root.photos.filter(p => p.album === modelData)
                                 readonly property string title: modelData === "Camera" ? qsTr("Photos") : qsTr("Screenshots")
                                 width: galleryPage.width
@@ -1716,9 +1780,12 @@ Window {
                         model: galleryPage.album ? galleryPage.entries : []
                         delegate: MediaKey {
                             required property var modelData
+                            required property int index
                             width: thumbs.cellWidth
                             height: thumbs.cellHeight
                             radius: R1Theme.radius.squircle
+                            plate: index === galleryPage.thumbWheelIndex ? "#554ea1ce" : "transparent"
+                            Accessible.selected: index === galleryPage.thumbWheelIndex
                             label: modelData.album === "Camera" ? qsTr("Photo") : qsTr("Screenshot")
                             onClicked: root.preview = modelData.id
                             MediaThumb {
@@ -3586,10 +3653,21 @@ Window {
                 galleryView.item.showGrid();
                 if (root.preview || galleryView.item.album !== "Screenshots" || galleryView.item.entries.length !== 1)
                     throw Error("gallery album grid");
-                root.preview = secondId;
+                // Inverted physical direction still selects and opens a thumbnail.
+                root.dial(root.reverse ? -1 : 1);
+                root.dial(0);
+                if (root.preview !== secondId)
+                    throw Error("gallery grid wheel selection");
                 root.stepPhoto(1);
                 if (root.preview !== secondId)
                     throw Error("gallery crossed album boundary");
+                galleryView.item.showGrid();
+                galleryView.item.album = "";
+                galleryView.item.clearWheelSelection();
+                root.dial(root.reverse ? -1 : 1);
+                root.dial(0);
+                if (galleryView.item.album !== "Camera" || root.preview)
+                    throw Error("gallery album wheel selection");
                 root.open("");
                 root.photos = [];
                 if (!board.removePhoto(secondId) || board.savedPhotos().length !== 1 || !board.removePhoto(shotId) || board.savedPhotos().length !== 0)
