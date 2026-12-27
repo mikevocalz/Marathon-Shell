@@ -76,7 +76,7 @@ pub fn entry_matches(entry_url: &str, origin: &str) -> bool {
 
 /// The Shoal Keys autofill client (session bus).
 pub struct KeysClient {
-    conn: zbus::blocking::Connection,
+    conn: zbus::Connection,
 }
 
 impl std::fmt::Debug for KeysClient {
@@ -106,31 +106,32 @@ fn map_err(e: &zbus::Error) -> Error {
 impl KeysClient {
     pub fn session() -> Result<Self> {
         Ok(Self {
-            conn: zbus::blocking::Connection::session().map_err(|e| map_err(&e))?,
+            conn: zbus::block_on(zbus::Connection::session()).map_err(|e| map_err(&e))?,
         })
     }
 
-    pub fn with_connection(conn: zbus::blocking::Connection) -> Self {
+    pub fn with_connection(conn: zbus::Connection) -> Self {
         Self { conn }
     }
 
     fn running(&self) -> Result<bool> {
-        let dbus = zbus::blocking::fdo::DBusProxy::new(&self.conn).map_err(|e| map_err(&e))?;
+        let dbus = zbus::block_on(zbus::fdo::DBusProxy::new(&self.conn)).map_err(|e| map_err(&e))?;
         let name =
             zbus::names::BusName::try_from(BUS_NAME).map_err(|e| Error::Keys(e.to_string()))?;
-        dbus.name_has_owner(name)
+        zbus::block_on(dbus.name_has_owner(name))
             .map_err(|e| Error::Keys(e.to_string()))
     }
 
     fn call(
         &self,
         method: &str,
-        body: &(impl serde::Serialize + zbus::zvariant::DynamicType),
+        body: &(impl serde::Serialize + zbus::DynamicType),
     ) -> Result<String> {
-        let reply = self
-            .conn
-            .call_method(Some(BUS_NAME), OBJECT_PATH, Some(INTERFACE), method, body)
-            .map_err(|e| map_err(&e))?;
+        let reply = zbus::block_on(
+            self.conn
+                .call_method(Some(BUS_NAME), OBJECT_PATH, Some(INTERFACE), method, body),
+        )
+        .map_err(|e| map_err(&e))?;
         reply
             .body()
             .deserialize::<String>()
