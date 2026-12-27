@@ -20,6 +20,17 @@ TestCase {
         onActivated: launches++
     }
 
+    function test_activationGate() {
+        const before = wheel.launches;
+        wheel.activationEnabled = false;
+        keyClick(Qt.Key_Down);
+        keyClick(Qt.Key_Return);
+        compare(wheel.position, 1);
+        compare(wheel.launches, before);
+        keyClick(Qt.Key_Up);
+        wheel.activationEnabled = true;
+    }
+
     function test_sources() {
         wheel.inputMode = "angle";
         mouseWheel(wheel, 20, 20, 0, -120);

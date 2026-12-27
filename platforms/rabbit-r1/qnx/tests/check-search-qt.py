@@ -21,9 +21,9 @@ def check_webengine_privacy_profiles():
     assert 'storageName = "shuri-r1"' in profiles
     assert 'offTheRecord = false' in profiles
     assert 'persistentCookiesPolicy = WebEngineProfile.AllowPersistentCookies' in profiles
-    assert 'offTheRecord = true' in profiles
-    assert 'httpCacheType = WebEngineProfile.MemoryHttpCache' in profiles
-    assert 'persistentCookiesPolicy = WebEngineProfile.NoPersistentCookies' in profiles
+    assert 'offTheRecord: true' in profiles
+    assert 'httpCacheType: WebEngineProfile.MemoryHttpCache' in profiles
+    assert 'persistentCookiesPolicy: WebEngineProfile.NoPersistentCookies' in profiles
     assert profiles.count('deleteAllCookies()') == 1
     assert profiles.count('clearHttpCache()') == 1
     assert 'function clearPrivateData()' in profiles

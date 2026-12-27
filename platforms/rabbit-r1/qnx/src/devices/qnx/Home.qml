@@ -156,7 +156,7 @@ Window {
                 frontCamera = (reverse ? -step : step) > 0;
         } else if (page === "") {
             selectionUntil = board.monotonic() + 5000;
-            wheel.stepped(reverse ? -step : step);
+            wheel.moveLauncher(reverse ? -step : step);
         }
     }
     title: "Marathon"
@@ -819,8 +819,12 @@ Window {
     }
     Shell.WheelNavigation {
         id: wheel
-        enabled: !root.locked && !root.quickOpen && !root.alertShown && !(root.powerState & 15) && !root.page
-        onStepped: direction => {
+        // Keep key detents on the board dial path. Editors own their arrow keys.
+        readonly property bool pageHandlesDial: root.page === "Browser" ? !!browserView.item && !browserView.item.editTarget : root.page !== "Terminal"
+        enabled: !root.locked && !root.alertShown && !(root.powerState & 15) && (root.quickOpen || (!keyboard.visible && pageHandlesDial))
+        activationEnabled: !root.quickOpen && !root.page
+        onStepped: direction => root.dial(direction)
+        function moveLauncher(direction) {
             if (tileLoader.item) {
                 tileLoader.item.step(direction);
                 return;
@@ -3395,8 +3399,8 @@ Window {
                 navigationButton.clicked();
                 if (root.showTiles || !grid.visible)
                     throw Error("return from tile switch");
-                wheel.stepped(1);
-                wheel.stepped(1);
+                wheel.stepped(root.reverse ? -1 : 1);
+                wheel.stepped(root.reverse ? -1 : 1);
                 wheel.activated();
                 if (root.page !== "Calculator")
                     throw Error("wheel");

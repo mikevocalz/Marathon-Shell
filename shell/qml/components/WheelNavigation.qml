@@ -4,6 +4,7 @@ import QtQuick
 Item {
     id: wheel
 
+    property bool activationEnabled: true
     property string inputMode: "keys"
     readonly property bool supported: inputMode === "keys" || inputMode === "angle" || inputMode === "screen"
     property real remainder: 0
@@ -58,7 +59,7 @@ Item {
         onActivated: wheel.stepped(1)
     }
     Shortcut {
-        enabled: wheel.enabled && wheel.visible && wheel.supported
+        enabled: wheel.enabled && wheel.visible && wheel.supported && wheel.activationEnabled
         sequences: ["Return", "Enter"]
         autoRepeat: false
         onActivated: wheel.activated()
