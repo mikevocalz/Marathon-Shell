@@ -4196,10 +4196,13 @@ Item {
         readonly property bool homeActive: shell.state === "home" && SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !shell.showPinScreen && !UIStore.appWindowOpen
         readonly property bool overlayActive: shell.promptActive || UIStore.searchOpen || UIStore.quickSettingsOpen || UIStore.clipboardManagerOpen || virtualKeyboard.active || confirmDialog.shown || powerMenu.showing || shareSheet.shown || appChooser.shown || filePicker.shown || keelDialogs.count > 0 || peekFlow.peekProgress > 0
 
-        enabled: pageView.compactLauncher && homeActive && !overlayActive && pageView.homeReady && pageView.currentIndex >= 2 && pageView.trackpadNavigates && !pageView.isGestureActive
+        anchors.fill: parent
+        z: 10000
+        inputMode: typeof DeviceProfile !== "undefined" ? (DeviceProfile.wheelInput || "off") : "off"
+        enabled: supported && homeActive && !overlayActive && pageView.homeReady && pageView.currentIndex >= 2 && pageView.trackpadNavigates && !pageView.isGestureActive && pageView.searchPullProgress === 0 && !UIStore.settingsOpen && !AlarmManagerCpp.hasActiveAlarm
         onStepped: direction => pageView.wheelStep(direction)
         onActivated: pageView.trackpadActivate()
-        onEnabledChanged: if (!enabled && pageView && pageView.compactLauncher)
+        onEnabledChanged: if (!enabled && pageView && supported)
             pageView.selected = -1
     }
 
