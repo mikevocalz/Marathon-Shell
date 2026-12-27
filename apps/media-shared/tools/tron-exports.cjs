@@ -9,6 +9,7 @@ const USED = [
   ['core', ['theme', 'presets/tron']],
   ['ui', [
     'components/Button',
+    'components/IconButton',
     'components/Toolbar',
     'components/theme/TronThemeProvider',
   ]],

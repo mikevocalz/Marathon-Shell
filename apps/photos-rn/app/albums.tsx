@@ -29,6 +29,7 @@ import {useAlbums} from '../src/albums';
 interface Row {
   key: string;
   title: string;
+  count?: number;
   line?: string;
   coverUri?: string;
   href: string;
@@ -37,6 +38,7 @@ interface Row {
 const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
 export default function Albums() {
+  const {target} = useMediaLayout();
   const status = useAlbums(s => s.status);
   const albums = useAlbums(s => s.albums);
   const load = useAlbums(s => s.load);
@@ -74,6 +76,7 @@ export default function Albums() {
     ...albums.map(album => ({
       key: 'album:' + album.id,
       title: album.title,
+      count: album.assetCount,
       line: copy.albums.countLine(album.assetCount),
       coverUri: album.coverThumbnailUri,
       href: `/album/${encodeURIComponent(album.id)}`,
@@ -85,7 +88,7 @@ export default function Albums() {
       <LegendList<Row>
         data={rows}
         keyExtractor={row => row.key}
-        estimatedItemSize={88}
+        estimatedItemSize={Math.max(64, target) + 16}
         recycleItems
         renderItem={({item}) => <AlbumRow row={item} />}
       />
@@ -95,24 +98,31 @@ export default function Albums() {
 }
 
 function AlbumRow({row}: {row: Row}) {
-  const {colors} = useTheme();
-  const {target} = useMediaLayout();
+  const {colors, shape} = useTheme();
+  const {target, width} = useMediaLayout();
   const cover = Math.max(64, target);
+  const radius = Math.max(shape.cardRadius, Math.round(cover / 5));
+  const countWidth = Math.round(Math.min(88, width * 0.17));
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={row.line ? `${row.title}, ${row.line}` : row.title}
       onPress={() => router.push(row.href)}
-      style={{flexDirection: 'row', alignItems: 'center', minHeight: target, padding: 12, gap: 12}}
+      style={{flexDirection: 'row', alignItems: 'center', minHeight: target, paddingHorizontal: 12, paddingVertical: 8, gap: 12}}
     >
-      <View style={{width: cover, height: cover, backgroundColor: colors.surfaceRaised}}>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{width: countWidth, color: colors.textMuted, textAlign: 'right', fontSize: 18}}>
+        {row.count?.toLocaleString() ?? ''}
+      </Text>
+      <View style={{width: cover, height: cover, borderRadius: radius, overflow: 'hidden', backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'}}>
         {row.coverUri ? (
-          <Image source={{uri: row.coverUri, width: cover, height: cover}} style={{width: cover, height: cover}} resizeMode="cover" />
-        ) : null}
+          <Image source={{uri: row.coverUri, width: cover, height: cover}} style={{width: cover, height: cover, borderRadius: radius}} resizeMode="cover" />
+        ) : (
+          <Text style={{color: colors.primary, fontSize: 26}}>{row.title.slice(0, 1)}</Text>
+        )}
       </View>
       <View style={{flex: 1}}>
-        <Text style={{color: colors.text, fontSize: 20}}>{row.title}</Text>
-        {row.line ? <Text style={{color: colors.textMuted, fontSize: 16}}>{row.line}</Text> : null}
+        <Text style={{color: colors.text, fontSize: width >= 400 ? 22 : 18}}>{row.title}</Text>
+        {row.count === undefined && row.line ? <Text style={{color: colors.textMuted, fontSize: 16}}>{row.line}</Text> : null}
       </View>
     </Pressable>
   );
