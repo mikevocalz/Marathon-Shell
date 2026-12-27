@@ -770,12 +770,15 @@ int main(int argc, char *argv[]) {
 
     auto      *screenMetrics = createObject<ScreenMetrics>(ctx, "ScreenMetricsCpp", &app);
 
-    const auto device  = marathon::device::profile();
-    const bool rabbit  = device.device_id == QStringLiteral("rabbit-r1");
+    const auto device     = marathon::device::profile();
+    const bool rabbit     = device.device_id == QStringLiteral("rabbit-r1");
+    const auto wheelInput = qEnvironmentVariable(
+        "MARATHON_WHEEL_INPUT", rabbit ? QStringLiteral("keys") : QStringLiteral("off"));
     const bool compact = rabbit || device.device_id == QStringLiteral("compact");
     ctx->setContextProperty(QStringLiteral("DeviceProfile"),
                             QVariantMap{{QStringLiteral("rabbitR1"), rabbit},
                                         {QStringLiteral("compact"), compact},
+                                        {QStringLiteral("wheelInput"), wheelInput},
                                         {QStringLiteral("panelDither"), device.panel_dither},
                                         {QStringLiteral("panelDepth"), device.panel_depth}});
     ctx->setContextProperty(QStringLiteral("Platform"),
