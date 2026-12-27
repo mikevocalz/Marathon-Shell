@@ -167,9 +167,10 @@ Window {
     function stepPhoto(delta) {
         if (locked || page !== "Gallery" || !preview)
             return;
-        const index = photos.findIndex(entry => entry.id === preview);
-        if (index >= 0 && photos[index + delta])
-            preview = photos[index + delta].id;
+        const entries = galleryView.item ? galleryView.item.entries : photos;
+        const index = entries.findIndex(entry => entry.id === preview);
+        if (index >= 0 && entries[index + delta])
+            preview = entries[index + delta].id;
     }
     property int clockView: 0
     property bool alertShown: false
@@ -221,6 +222,23 @@ Window {
     property bool frontCamera: false
     property bool cameraReady: false
     property bool exposing: false
+    property bool framing: false
+    property int stillNumber: 0
+    function discardStill() {
+        if (framing) {
+            framing = false;
+            exposing = false;
+            board.releaseCamera();
+        }
+        if (stillNumber) {
+            stillNumber = 0;
+            board.clearStill();
+        }
+    }
+    onFrontCameraChanged: discardStill()
+    readonly property bool previewAllowed: page === "Camera" && cameraReady && !locked && !quickOpen && !alertShown && !(powerState & 15)
+    onPreviewAllowedChanged: if (!previewAllowed)
+        discardStill()
     Timer {
         interval: 1000
         repeat: true
@@ -232,6 +250,20 @@ Window {
         interval: 80
         repeat: true
         onTriggered: {
+            if (root.framing) {
+                const result = board.readStill();
+                if (!result)
+                    return;
+                root.framing = false;
+                root.exposing = false;
+                if (result > 0)
+                    root.stillNumber++;
+                else {
+                    root.notice = qsTr("Preview unavailable");
+                    clearNotice.restart();
+                }
+                return;
+            }
             const id = board.readPhoto();
             if (!id)
                 return;
@@ -330,7 +362,8 @@ Window {
     property var browserDrafts: ({})
     readonly property bool browserOpen: page === "Browser"
     // These apps draw their own header and use the whole screen.
-    readonly property bool fullPage: browserOpen || page === "SailTube"
+    readonly property bool mediaPage: page === "Gallery" || page === "Camera"
+    readonly property bool fullPage: mediaPage || browserOpen || page === "SailTube"
     readonly property bool keyRepeating: keyboard.repeating
     function typeAddress(key) {
         if (keyboard.urlMode)
@@ -524,10 +557,13 @@ Window {
         else
             captureNow();
     }
-    function captureNow() {
+    function captureNow(previewOnly = false) {
         if (locked || quickOpen || alertShown || (powerState & 15) || page !== "Camera" || !cameraReady || exposing || photos.length >= 4)
             return;
+        if (previewOnly && (secondsLeft || cameraClick.running))
+            return;
         exposing = board.takePhoto(frontCamera);
+        framing = exposing && previewOnly;
         if (!exposing) {
             notice = qsTr("Camera busy");
             clearNotice.restart();
@@ -956,7 +992,7 @@ Window {
             anchors.topMargin: root.fullPage ? -root.margin : grid.visible ? root.headerY : root.pageTop
             anchors.leftMargin: root.fullPage ? -root.margin : 0
             anchors.rightMargin: root.fullPage ? -root.margin : 0
-            anchors.bottomMargin: (grid.visible && navigationButton.visible ? root.headerHeight + R1Theme.spacing.sm : 0) + (root.error ? errorLine.height + R1Theme.spacing.sm : 0) + (keyboard.visible ? keyboard.height + R1Theme.spacing.xs : root.browserOpen ? -root.margin : 0)
+            anchors.bottomMargin: (grid.visible && navigationButton.visible ? root.headerHeight + R1Theme.spacing.sm : 0) + (root.error ? errorLine.height + R1Theme.spacing.sm : 0) + (keyboard.visible ? keyboard.height + R1Theme.spacing.xs : (root.browserOpen || root.mediaPage) && !root.error ? -root.margin : 0)
             Grid {
                 id: grid
                 visible: !root.page && !root.showTiles
@@ -1409,104 +1445,155 @@ Window {
             }
             Loader {
                 id: cameraView
-                anchors.centerIn: parent
+                anchors.fill: parent
                 active: root.page === "Camera"
-                sourceComponent: Column {
-                    visible: root.page === "Camera"
-                    spacing: R1Theme.spacing.sm
-                    Item {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: lenses.implicitWidth
-                        height: R1Theme.constants.touchTargetLarge
-                        Image {
-                            visible: !root.cameraReady
-                            anchors.centerIn: parent
-                            width: R1Theme.constants.touchTargetLarge
-                            height: width
-                            source: "../../apps/camera/assets/icon.svg"
-                            Accessible.ignored: true
-                        }
-                        Row {
-                            id: lenses
-                            anchors.centerIn: parent
-                            spacing: R1Theme.spacing.sm
-                            visible: root.cameraReady
-                            enabled: !root.exposing && !cameraClick.running && !root.secondsLeft
-                            Action {
-                                width: R1Theme.u(128)
-                                primary: !root.frontCamera
-                                checkable: true
-                                checked: primary
-                                label: qsTr("Rear")
-                                Accessible.name: qsTr("Rear camera")
-                                onClicked: root.frontCamera = false
-                            }
-                            Action {
-                                width: R1Theme.u(128)
-                                primary: root.frontCamera
-                                checkable: true
-                                checked: primary
-                                label: qsTr("Front")
-                                Accessible.name: qsTr("Front camera")
-                                onClicked: root.frontCamera = true
-                            }
-                        }
+                sourceComponent: Rectangle {
+                    id: cameraPage
+                    color: "black"
+                    readonly property real unit: Math.min(width, height)
+                    readonly property bool adjustable: root.cameraReady && !root.exposing && !cameraClick.running && !root.secondsLeft
+                    MediaKey {
+                        id: exitCamera
+                        label: qsTr("Home")
+                        glyph: "caret-left"
+                        onClicked: root.toggleHome()
                     }
-                    Text {
-                        text: root.cameraReady ? (root.frontCamera ? qsTr("Front camera") : qsTr("Rear camera")) : qsTr("Camera unavailable")
-                        color: R1Theme.colors.textPrimary
-                        font.pixelSize: R1Theme.typography.sizeTitle3
+                    MediaKey {
                         anchors.horizontalCenter: parent.horizontalCenter
-                    }
-                    Action {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        visible: root.cameraReady
-                        enabled: root.canShoot
-                        primary: true
-                        label: root.secondsLeft ? qsTr("Cancel · %1 s").arg(root.secondsLeft) : root.exposing ? qsTr("Taking photo…") : root.photos.length >= 4 ? qsTr("Gallery full") : qsTr("Take photo")
-                        onClicked: root.shutter()
-                    }
-                    Text {
-                        visible: !root.cameraReady
-                        text: qsTr("The camera service is offline.")
-                        color: R1Theme.colors.textSecondary
-                        font.pixelSize: R1Theme.typography.sizeBody
-                        anchors.horizontalCenter: parent.horizontalCenter
-                    }
-                    Action {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        visible: root.cameraReady
-                        enabled: root.canShoot && !root.secondsLeft && !cameraClick.running
+                        enabled: cameraPage.adjustable && root.canShoot
+                        glyph: "timer"
                         label: root.shutterDelay ? qsTr("Timer · %1 s").arg(root.shutterDelay) : qsTr("Timer off")
                         onClicked: root.timerIndex = (root.timerIndex + 1) % 4
+                        Text {
+                            anchors.left: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "#92deff"
+                            font.pixelSize: parent.height * 0.34
+                            text: root.shutterDelay ? qsTr("%1 s").arg(root.shutterDelay) : ""
+                        }
                     }
-                    Row {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: R1Theme.spacing.md
+                    MediaKey {
+                        anchors.right: parent.right
+                        glyph: "images"
                         enabled: !root.exposing
+                        label: qsTr("Open Gallery")
+                        onClicked: root.open("Gallery")
+                    }
+                    Rectangle {
+                        anchors.top: exitCamera.bottom
+                        anchors.bottom: controls.top
+                        width: parent.width
+                        color: "#101215"
                         Image {
-                            objectName: "lastCameraPhoto"
-                            visible: !!root.lastShot
-                            width: R1Theme.constants.touchTargetSmall
-                            height: width
+                            anchors.fill: parent
+                            source: root.stillNumber ? "image://still/" + root.stillNumber : ""
                             cache: false
-                            fillMode: Image.PreserveAspectCrop
-                            clip: true
-                            source: root.lastShot ? root.lastShot.path : ""
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Open last photo in Gallery")
-                            Accessible.onPressAction: root.reviewShot()
-                            activeFocusOnTab: visible && enabled
-                            Keys.onReturnPressed: root.reviewShot()
-                            Keys.onSpacePressed: root.reviewShot()
-                            TapHandler {
-                                onTapped: root.reviewShot()
+                            fillMode: Image.PreserveAspectFit
+                        }
+                        MediaKey {
+                            anchors.centerIn: parent
+                            width: parent.width
+                            height: parent.height
+                            radius: 0
+                            enabled: cameraPage.adjustable && root.canShoot
+                            label: qsTr("Take a still preview")
+                            onClicked: root.captureNow(true)
+                            Column {
+                                anchors.centerIn: parent
+                                visible: !root.stillNumber || root.exposing || !!root.secondsLeft
+                                spacing: cameraPage.unit * 0.035
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    font.family: root.secondsLeft ? Qt.application.font.family : statusFont.name
+                                    font.pixelSize: cameraPage.unit * 0.15
+                                    text: root.secondsLeft || Icons.Glyphs[root.cameraReady ? "camera" : "camera-slash"]
+                                    color: "white"
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    color: "white"
+                                    font.pixelSize: cameraPage.unit * 0.05
+                                    text: !root.cameraReady ? qsTr("Camera unavailable") : root.exposing ? qsTr("Capturing…") : root.photos.length >= 4 ? qsTr("Gallery full") : root.secondsLeft ? qsTr("Tap shutter to cancel") : qsTr("Tap for still preview")
+                                }
                             }
                         }
-                        Action {
+                        Text {
+                            anchors.bottom: parent.bottom
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            bottomPadding: cameraPage.unit * 0.025
+                            font.pixelSize: cameraPage.unit * 0.043
+                            color: "white"
+                            style: Text.Outline
+                            styleColor: "black"
+                            text: (root.stillNumber ? qsTr("Still preview · ") : "") + (root.frontCamera ? qsTr("Front") : qsTr("Rear"))
+                            visible: root.cameraReady
+                        }
+                        DragHandler {
+                            target: null
+                            yAxis.enabled: false
+                            onActiveChanged: if (!active && activeTranslation.x >= R1Theme.constants.touchTargetMinimum)
+                                root.reviewShot()
+                        }
+                    }
+                    Item {
+                        id: controls
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        height: cameraPage.unit * 0.29
+                        MediaKey {
+                            objectName: "lastCameraPhoto"
                             anchors.verticalCenter: parent.verticalCenter
-                            label: qsTr("Open Gallery")
-                            onClicked: root.open("Gallery")
+                            x: parent.width * 0.14 - width / 2
+                            glyph: root.lastShot ? "" : "camera"
+                            enabled: !root.exposing
+                            label: root.lastShot ? qsTr("Open last photo in Gallery") : qsTr("Open Gallery")
+                            onClicked: root.lastShot ? root.reviewShot() : root.open("Gallery")
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: parent.width * 0.86
+                                height: width
+                                radius: width / 2
+                                color: "#36597e"
+                                visible: !root.lastShot
+                                z: -1
+                            }
+                            Image {
+                                anchors.fill: parent
+                                anchors.margins: 4
+                                source: root.lastShot ? root.lastShot.path : ""
+                                cache: false
+                                fillMode: Image.PreserveAspectCrop
+                                clip: true
+                            }
+                        }
+                        MediaKey {
+                            anchors.centerIn: parent
+                            width: cameraPage.unit * 0.19
+                            enabled: root.canShoot
+                            label: root.secondsLeft ? qsTr("Cancel timer") : qsTr("Take photo")
+                            onClicked: root.shutter()
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: parent.width * 0.88
+                                height: width
+                                radius: width / 2
+                                color: "white"
+                                Text {
+                                    anchors.centerIn: parent
+                                    font.family: statusFont.name
+                                    font.pixelSize: parent.width * 0.9
+                                    text: Icons.Glyphs[root.secondsLeft ? "x" : "aperture"]
+                                    color: "#191919"
+                                }
+                            }
+                        }
+                        MediaKey {
+                            x: parent.width * 0.86 - width / 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            enabled: cameraPage.adjustable
+                            label: root.frontCamera ? qsTr("Rear camera") : qsTr("Front camera")
+                            glyph: "arrows-clockwise"
+                            onClicked: root.frontCamera = !root.frontCamera
                         }
                     }
                 }
@@ -1515,90 +1602,265 @@ Window {
                 id: galleryView
                 anchors.fill: parent
                 active: root.page === "Gallery"
-                sourceComponent: Item {
-                    visible: root.page === "Gallery"
-                    anchors.fill: parent
+                sourceComponent: Rectangle {
+                    id: galleryPage
+                    property string album: ""
+                    property bool chrome: true
+                    property int pendingRemoval: 0
+                    readonly property real unit: Math.min(width, height)
+                    readonly property var entries: album ? root.photos.filter(p => p.album === album) : root.photos
+                    readonly property int position: entries.findIndex(p => p.id === root.preview)
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0
+                            color: "#040e27"
+                        }
+                        GradientStop {
+                            position: 0.58
+                            color: "#091c34"
+                        }
+                        GradientStop {
+                            position: 1
+                            color: "#193947"
+                        }
+                    }
+                    Connections {
+                        target: root
+                        function onPreviewChanged() {
+                            galleryPage.chrome = true;
+                            galleryPage.pendingRemoval = 0;
+                        }
+                    }
                     Column {
-                        id: galleryList
-                        visible: !root.preview
+                        anchors.top: bar.bottom
                         width: parent.width
-                        spacing: R1Theme.spacing.sm
-                        Text {
-                            color: R1Theme.colors.accent
-                            font.pixelSize: R1Theme.typography.sizeTitle3
-                            text: qsTr("Images   ·   %1 / 4").arg(root.photos.length)
-                            Accessible.role: Accessible.Heading
-                            Accessible.name: qsTr("Images, %1 of 4").arg(root.photos.length)
-                        }
-                        Text {
-                            color: R1Theme.colors.textSecondary
-                            width: parent.width
-                            wrapMode: Text.Wrap
-                            font.pixelSize: R1Theme.typography.sizeBody
-                            text: board.persistent ? qsTr("Open Quick settings and tap Screenshot to save one.") : qsTr("Images clear when the device restarts.")
-                        }
-                        Grid {
-                            id: thumbs
-                            columns: 2
-                            spacing: R1Theme.spacing.sm
-                            Repeater {
-                                model: root.photos
-                                Image {
-                                    required property var modelData
-                                    width: (galleryList.width - thumbs.spacing) / 2
-                                    height: Math.min(Math.round(width * 199 / 210), Math.floor((galleryView.height - thumbs.y - thumbs.spacing) / 2))
-                                    fillMode: Image.PreserveAspectFit
-                                    cache: false
-                                    source: modelData.path
-                                    Accessible.role: Accessible.Button
-                                    Accessible.name: modelData.album === "Screenshots" ? qsTr("Screenshot") : qsTr("Photo")
-                                    Accessible.onPressAction: root.preview = modelData.id
-                                    TapHandler {
-                                        gesturePolicy: TapHandler.WithinBounds
-                                        onTapped: root.preview = parent.modelData.id
+                        visible: !root.preview && !galleryPage.album
+                        Repeater {
+                            model: ["Camera", "Screenshots"]
+                            MediaKey {
+                                id: folder
+                                required property string modelData
+                                readonly property var items: root.photos.filter(p => p.album === modelData)
+                                readonly property string title: modelData === "Camera" ? qsTr("Photos") : qsTr("Screenshots")
+                                width: galleryPage.width
+                                height: Math.round(galleryPage.unit * 0.22)
+                                radius: 0
+                                label: title + ", " + items.length
+                                onClicked: galleryPage.album = modelData
+                                Text {
+                                    anchors.right: cover.left
+                                    anchors.rightMargin: folder.height * 0.16
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: folder.items.length
+                                    font.pixelSize: folder.height * 0.28
+                                    font.weight: Font.Light
+                                    color: "#8e9eaf"
+                                }
+                                Rectangle {
+                                    id: cover
+                                    x: folder.height * 1.06
+                                    width: folder.height
+                                    height: width
+                                    color: "#173049"
+                                    clip: true
+                                    Image {
+                                        anchors.fill: parent
+                                        source: folder.items.length ? folder.items[0].path : ""
+                                        cache: false
+                                        fillMode: Image.PreserveAspectCrop
                                     }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        visible: !folder.items.length
+                                        font.family: statusFont.name
+                                        font.pixelSize: parent.height * 0.37
+                                        color: "#9ab8cc"
+                                        text: Icons.Glyphs[folder.modelData === "Camera" ? "camera" : "image"]
+                                    }
+                                }
+                                Text {
+                                    anchors.left: cover.right
+                                    anchors.leftMargin: folder.height * 0.16
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: folder.title
+                                    elide: Text.ElideRight
+                                    font.pixelSize: folder.height * 0.28
+                                    font.weight: Font.Light
+                                    color: "white"
                                 }
                             }
                         }
                     }
-                    Image {
-                        visible: root.preview > 0
+                    Text {
+                        visible: !board.persistent && !root.preview && !galleryPage.album
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        padding: galleryPage.unit * 0.04
+                        wrapMode: Text.Wrap
+                        color: "white"
+                        font.pixelSize: galleryPage.unit * 0.046
+                        text: qsTr("Images clear when the device restarts.")
+                    }
+                    GridView {
+                        id: thumbs
+                        anchors.top: bar.bottom
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        visible: !root.preview && !!galleryPage.album
+                        clip: true
+                        cellWidth: width / (galleryPage.width > galleryPage.height ? 5 : 3)
+                        cellHeight: cellWidth
+                        model: galleryPage.album ? galleryPage.entries : []
+                        delegate: MediaKey {
+                            required property var modelData
+                            width: thumbs.cellWidth
+                            height: thumbs.cellHeight
+                            radius: 0
+                            label: modelData.album === "Camera" ? qsTr("Photo") : qsTr("Screenshot")
+                            onClicked: root.preview = modelData.id
+                            Image {
+                                anchors.fill: parent
+                                anchors.margins: parent.activeFocus ? 3 : 0
+                                source: parent.modelData.path
+                                cache: false
+                                fillMode: Image.PreserveAspectCrop
+                                clip: true
+                            }
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            visible: !thumbs.count
+                            text: galleryPage.album === "Camera" ? qsTr("No photos") : qsTr("No screenshots")
+                            font.pixelSize: galleryPage.unit * 0.06
+                            color: "#adc5d7"
+                        }
+                    }
+                    Rectangle {
                         anchors.fill: parent
-                        anchors.bottomMargin: previewActions.height + R1Theme.spacing.md
-                        fillMode: Image.PreserveAspectFit
-                        cache: false
-                        source: root.preview ? "image://roll/" + root.preview : ""
-                        onSourceChanged: if (root.preview && !R1Theme.motion.reduceMotion)
-                            revealPhoto.restart()
-                        NumberAnimation on opacity {
-                            id: revealPhoto
-                            running: false
-                            from: 0.55
-                            to: 1
-                            duration: R1Theme.motion.durationFor("tap")
-                            easing.type: Easing.OutCubic
+                        visible: root.preview > 0
+                        color: "black"
+                        Image {
+                            anchors.fill: parent
+                            cache: false
+                            source: root.preview ? "image://roll/" + root.preview : ""
+                            fillMode: Image.PreserveAspectFit
+                            onSourceChanged: if (root.preview && !R1Theme.motion.reduceMotion)
+                                revealPhoto.restart()
+                            NumberAnimation on opacity {
+                                id: revealPhoto
+                                running: false
+                                from: 0.55
+                                to: 1
+                                duration: R1Theme.motion.durationFor("tap")
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                        TapHandler {
+                            onTapped: {
+                                galleryPage.pendingRemoval = 0;
+                                galleryPage.chrome = !galleryPage.chrome;
+                            }
                         }
                         DragHandler {
                             target: null
-                            yAxis.enabled: false
-                            onActiveChanged: if (!active && Math.abs(activeTranslation.x) >= R1Theme.constants.touchTargetMinimum)
-                                root.stepPhoto(activeTranslation.x < 0 ? 1 : -1)
+                            onActiveChanged: {
+                                if (active || Math.max(Math.abs(activeTranslation.x), Math.abs(activeTranslation.y)) < R1Theme.constants.touchTargetMinimum)
+                                    return;
+                                if (Math.abs(activeTranslation.x) > Math.abs(activeTranslation.y))
+                                    root.stepPhoto(activeTranslation.x < 0 ? 1 : -1);
+                                else
+                                    galleryPage.showGrid();
+                            }
                         }
                     }
-                    Row {
-                        id: previewActions
-                        visible: root.preview > 0
-                        anchors.bottom: parent.bottom
-                        spacing: R1Theme.spacing.sm
-                        Action {
-                            label: qsTr("All images")
-                            onClicked: root.preview = 0
+                    function showGrid() {
+                        if (!album && position >= 0)
+                            album = entries[position].album;
+                        root.preview = 0;
+                    }
+                    Rectangle {
+                        id: bar
+                        width: parent.width
+                        height: back.height
+                        visible: !root.preview || galleryPage.chrome
+                        color: root.preview ? "#99000000" : "transparent"
+                        Rectangle {
+                            width: parent.width
+                            height: 3
+                            visible: !root.preview && !!galleryPage.album
+                            color: "#00c3db"
                         }
-                        Action {
-                            label: qsTr("Remove")
+                        MediaKey {
+                            id: back
+                            label: root.preview ? qsTr("Show thumbnails") : galleryPage.album ? qsTr("Gallery") : qsTr("Home")
+                            glyph: "caret-left"
                             onClicked: {
+                                if (root.preview)
+                                    galleryPage.showGrid();
+                                else if (galleryPage.album)
+                                    galleryPage.album = "";
+                                else
+                                    root.toggleHome();
+                            }
+                        }
+                        Text {
+                            anchors.right: parent.right
+                            anchors.rightMargin: galleryPage.unit * 0.045
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - back.width - anchors.rightMargin
+                            horizontalAlignment: Text.AlignRight
+                            elide: Text.ElideRight
+                            font.pixelSize: galleryPage.unit * 0.06
+                            font.weight: Font.Light
+                            color: "#8be3f4"
+                            text: root.preview ? qsTr("%1 of %2").arg(galleryPage.position + 1).arg(galleryPage.entries.length) : !galleryPage.album ? qsTr("Gallery") : galleryPage.album === "Camera" ? qsTr("Photos") : qsTr("Screenshots")
+                            Accessible.role: Accessible.Heading
+                        }
+                    }
+                    Rectangle {
+                        visible: root.preview > 0 && galleryPage.chrome
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        height: back.height
+                        color: "#ad000000"
+                        MediaKey {
+                            x: parent.width * 0.16 - width / 2
+                            glyph: galleryPage.pendingRemoval ? "x" : "grid-four"
+                            label: galleryPage.pendingRemoval ? qsTr("Cancel") : qsTr("Show thumbnails")
+                            onClicked: {
+                                if (galleryPage.pendingRemoval)
+                                    galleryPage.pendingRemoval = 0;
+                                else
+                                    galleryPage.showGrid();
+                            }
+                        }
+                        MediaKey {
+                            anchors.centerIn: parent
+                            visible: !galleryPage.pendingRemoval
+                            glyph: "camera"
+                            label: qsTr("Camera")
+                            onClicked: root.open("Camera")
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            visible: !!galleryPage.pendingRemoval
+                            text: qsTr("Delete image?")
+                            color: "white"
+                            font.pixelSize: galleryPage.unit * 0.05
+                        }
+                        MediaKey {
+                            x: parent.width * 0.84 - width / 2
+                            label: galleryPage.pendingRemoval ? qsTr("Confirm deletion") : qsTr("Remove")
+                            glyph: galleryPage.pendingRemoval ? "check" : "trash"
+                            onClicked: {
+                                if (galleryPage.pendingRemoval !== root.preview) {
+                                    galleryPage.pendingRemoval = root.preview;
+                                    return;
+                                }
+                                galleryPage.pendingRemoval = 0;
                                 if (board.removePhoto(root.preview)) {
-                                    root.preview = 0;
+                                    galleryPage.showGrid();
                                     root.photos = board.savedPhotos();
                                 } else {
                                     root.notice = qsTr("Could not remove image");
@@ -1924,6 +2186,35 @@ Window {
             font.pixelSize: R1Theme.typography.sizeBody
             wrapMode: Text.Wrap
             Accessible.role: Accessible.AlertMessage
+        }
+    }
+    component MediaKey: Rectangle {
+        id: key
+        required property string label
+        property string glyph: ""
+        signal clicked
+        width: Math.max(R1Theme.constants.touchTargetMinimum, Math.round(Math.min(root.width, root.height) * 0.14))
+        height: width
+        radius: width / 2
+        color: press.pressed || activeFocus ? "#554ea1ce" : "transparent"
+        opacity: enabled ? 1 : 0.42
+        Accessible.name: label
+        Accessible.role: Accessible.Button
+        Accessible.onPressAction: if (enabled && visible)
+            clicked()
+        activeFocusOnTab: enabled && visible
+        Keys.onSpacePressed: clicked()
+        Keys.onReturnPressed: clicked()
+        TapHandler {
+            id: press
+            onTapped: key.clicked()
+        }
+        Text {
+            anchors.centerIn: parent
+            text: Icons.Glyphs[key.glyph] || ""
+            font.family: statusFont.name
+            font.pixelSize: Math.round(key.height * 0.52)
+            color: "white"
         }
     }
     Item {
@@ -3256,6 +3547,8 @@ Window {
                     }
                 ];
                 root.open("Camera");
+                if (!cameraView.item || cameraView.width !== root.width || navigationButton.visible)
+                    throw Error("camera viewport");
                 root.reviewShot();
                 if (root.page !== "Gallery" || root.preview !== shotId)
                     throw Error("last camera photo");
@@ -3265,6 +3558,13 @@ Window {
                 root.stepPhoto(-1);
                 if (root.preview !== secondId)
                     throw Error("gallery boundary");
+                galleryView.item.showGrid();
+                if (root.preview || galleryView.item.album !== "Screenshots" || galleryView.item.entries.length !== 1)
+                    throw Error("gallery album grid");
+                root.preview = secondId;
+                root.stepPhoto(1);
+                if (root.preview !== secondId)
+                    throw Error("gallery crossed album boundary");
                 root.open("");
                 root.photos = [];
                 if (!board.removePhoto(secondId) || board.savedPhotos().length !== 1 || !board.removePhoto(shotId) || board.savedPhotos().length !== 0)

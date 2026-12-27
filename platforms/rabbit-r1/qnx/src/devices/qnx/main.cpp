@@ -54,6 +54,19 @@ QObject *mountMarathonBrowser(QQuickItem *);
 bool     syncMarathonBrowser(QObject *, const QVariantMap &);
 #endif
 
+// GUI-thread only. Preview frames never enter Roll or persistent storage.
+class StillPreview final : public QQuickImageProvider {
+  public:
+    StillPreview()
+        : QQuickImageProvider(QQuickImageProvider::Image) {}
+    QImage frame;
+    QImage requestImage(const QString &, QSize *size, const QSize &) override {
+        if (size)
+            *size = frame.size();
+        return frame;
+    }
+};
+
 class Platform final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QStringList keyRows READ keyRows CONSTANT)
@@ -156,6 +169,17 @@ class Platform final : public QObject {
         QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
         QCoreApplication::sendEvent(window, &press);
         QCoreApplication::sendEvent(window, &release);
+    }
+    StillPreview   *still = new StillPreview;
+    Q_INVOKABLE int readStill() {
+        QImage    image;
+        const int result = camera.poll(image);
+        if (result > 0)
+            still->frame = image;
+        return result;
+    }
+    Q_INVOKABLE void clearStill() {
+        still->frame = QImage();
     }
     Roll           *roll = new Roll;
     Q_INVOKABLE int screenshot(QQuickWindow *win) {
@@ -484,6 +508,7 @@ int main(int argc, char **argv) {
                              state == Qt::ApplicationActive ? "active" : "background");
                      });
     QQmlApplicationEngine engine;
+    engine.addImageProvider("still", platform.still);
     engine.addImageProvider("roll", platform.roll);
     engine.rootContext()->setContextProperty("board", &platform);
     // --capture can pin the wall clock so repeated captures render the same
