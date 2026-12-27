@@ -22,7 +22,10 @@ Item {
         readonly property bool homeActive: shell.state === "home" && SettingsManagerCpp.firstRunComplete && Display.screenOn && !SessionStore.isLocked && !SessionStore.showLockScreen && !shell.showPinScreen && !UIStore.appWindowOpen && !UIStore.settingsOpen
         readonly property bool overlayActive: PermissionManager.promptActive || UIStore.searchOpen || UIStore.quickSettingsOpen || UIStore.clipboardManagerOpen || virtualKeyboard.active || confirmDialog.shown || powerMenu.showing || shareSheet.shown || filePicker.shown || keelDialogs.count > 0 || peekFlow.peekProgress > 0 || AlarmManagerCpp.hasActiveAlarm
 
-        enabled: typeof DeviceProfile !== "undefined" && !!DeviceProfile.rabbitR1 && homeActive && !overlayActive && pageView.wheelReady
+        anchors.fill: parent
+        z: 10000
+        inputMode: typeof DeviceProfile !== "undefined" ? (DeviceProfile.wheelInput || "off") : "off"
+        enabled: supported && homeActive && !overlayActive && pageView.wheelReady
         onStepped: direction => pageView.wheelStep(direction)
         onActivated: pageView.wheelActivate()
         onEnabledChanged: if (!enabled && pageView)

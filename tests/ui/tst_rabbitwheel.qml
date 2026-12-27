@@ -13,10 +13,40 @@ TestCase {
 
     Components.WheelNavigation {
         id: wheel
+        anchors.fill: parent
         property int position: 0
         property int launches: 0
         onStepped: direction => position += direction
         onActivated: launches++
+    }
+
+    function test_sources() {
+        wheel.inputMode = "angle";
+        mouseWheel(wheel, 20, 20, 0, -120);
+        compare(wheel.position, 1);
+        mouseWheel(wheel, 20, 20, 0, 120);
+        keyClick(Qt.Key_Down);
+        wheel.turn(-60);
+        compare(wheel.position, 0);
+        wheel.turn(-60);
+        compare(wheel.position, 1);
+        wheel.turn(-90);
+        wheel.turn(120);
+        compare(wheel.position, 0);
+        wheel.turn(-60);
+        wheel.enabled = false;
+        wheel.enabled = true;
+        wheel.turn(-60);
+        compare(wheel.position, 0);
+        wheel.inputMode = "screen";
+        wheel.turn(-20);
+        compare(wheel.position, 2);
+        wheel.turn(20);
+        wheel.inputMode = "off";
+        wheel.turn(-120);
+        keyClick(Qt.Key_Down);
+        compare(wheel.position, 0);
+        wheel.inputMode = "keys";
     }
 
     function test_keys() {

@@ -15,7 +15,7 @@ Item {
     property int selected: -1
     property string selectedId: ""
     property int selectedPage: -1
-    readonly property bool wheelReady: compactLauncher && initialPageSet && currentIndex >= 2 && !appEditing && !hubOverlayOpen && !isGestureActive && !pageView.dragging && searchPullProgress === 0
+    readonly property bool wheelReady: initialPageSet && currentIndex >= 2 && !appEditing && !hubOverlayOpen && !isGestureActive && !pageView.dragging && searchPullProgress === 0
 
     function clearSelection() {
         selected = -1;
