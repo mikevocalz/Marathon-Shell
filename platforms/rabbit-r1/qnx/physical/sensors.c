@@ -35,12 +35,12 @@ static struct sensor_state {
   struct r1_wheel angle;
   struct r1_column_stats column;
   struct r1_observation observed;
-  uint64_t wheel_ms, anchor_ms;
+  uint64_t wheel_ms;
 #ifdef R1_WHEEL_STARTUP
   enum { CHECK_PIN, RELEASE_PIN, IDENTIFY, CHECK_ID, READ_MODE, STANDBY, CONTINUOUS, VERIFY_MODE, RUN } phase;
   uint8_t mode, wia, initial_latch;
 #endif
-  int sampled, armed;
+  int sampled, armed, wheel_pending;
   unsigned edges;
 } state;
 
@@ -646,11 +646,13 @@ int r1_sensors(uint64_t ms, struct r1_touch *touch, int *steps) {
     return -1;
 #if defined(R1_PHYSICAL) || defined(R1_SENSOR_TEST)
   int result = sample_touch(touch);
-  /* Passive sampling is the default. */
-  if (!state.sampled || ms < state.wheel_ms || ms - state.wheel_ms >= 50) {
+  int detected = 0;
+  if (!state.angle.valid || ms < state.wheel_ms || ms - state.wheel_ms >= 100)
+    state.wheel_pending = 0;
+  /* Leave setup and the sensor's measurement mode unchanged. Poll more often while turning. */
+  unsigned interval = r1_wheel_interval_ms(&state.angle, ms);
+  if (!state.sampled || ms < state.wheel_ms || ms - state.wheel_ms >= interval) {
     uint8_t xyz[8];
-    if (ms < state.wheel_ms || ms < state.anchor_ms || ms - state.anchor_ms >= 3000)
-      state.angle.valid = 0;
     state.sampled = 1;
     state.wheel_ms = ms;
 #ifdef R1_WHEEL_STARTUP
@@ -660,15 +662,15 @@ int r1_sensors(uint64_t ms, struct r1_touch *touch, int *steps) {
     }
 #endif
     if (transfer(XYZ, xyz)) {
-      int anchored = state.angle.valid;
-      *steps = r1_och1970(&state.angle, xyz, sizeof xyz);
+      detected = r1_och1970(&state.angle, ms, xyz, sizeof xyz);
       if (state.angle.valid) ++state.observed.samples;
-      if (*steps > 0) ++state.observed.forward;
-      if (*steps < 0) ++state.observed.backward;
-      if (!anchored || *steps) state.anchor_ms = ms;
     } else
       state.angle.valid = 0;
   }
+  if (!state.angle.valid) state.wheel_pending = 0;
+  *steps = r1_wheel_dispatch(&state.wheel_pending, detected);
+  if (*steps > 0) ++state.observed.forward;
+  if (*steps < 0) ++state.observed.backward;
   return result;
 #else
   (void)ms;
