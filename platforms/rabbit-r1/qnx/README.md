@@ -15,6 +15,9 @@ ctest --test-dir build/host --output-on-failure
 bash tests/check-power.sh build/power
 ```
 
+See [R1 display pacing](DISPLAY_PACING.md) for board timing counters.
+
+
 When Qt's `qmltestrunner` is installed, CTest includes `R1Controls`. It checks the shell and browser buttons, both keyboard orientations, rapid layout changes, focus changes, canceled touches and Backspace. The power fixture exercises the board polling loop with simulated input and counts reset calls without resetting a device.
 
 To check the display handoff offline, run `python3 tests/check-display.py "$STOCK_LK_IMG"` with an unmodified R1 v0.8.293 LK image. The test builds both raster bit orders in a temporary directory. After QNX presents its first nonblank frame, the physical display worker checks for the live 480 × 640 framebuffer and one inherited layer above it in the loader display reservation. If this exact composition is stable, it clears only the secondary source enable bit. On other layouts it checks for the complete known text raster in auxiliary display memory. A match clears only the printed cells, using the unobstructed margin as the transparent value. The tests use mock display registers, real font data, two pitches and both opaque and transparent character backgrounds. The bootloader warning during startup and the device's unlock state stay unchanged.
