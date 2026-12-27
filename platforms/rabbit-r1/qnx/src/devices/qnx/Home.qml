@@ -558,7 +558,7 @@ Window {
             captureNow();
     }
     function captureNow(previewOnly = false) {
-        if (locked || quickOpen || alertShown || (powerState & 15) || page !== "Camera" || !cameraReady || exposing || photos.length >= 4)
+        if (locked || quickOpen || alertShown || (powerState & 15) || page !== "Camera" || !cameraReady || exposing || (!previewOnly && photos.length >= 4))
             return;
         if (previewOnly && (secondsLeft || cameraClick.running))
             return;
@@ -1495,7 +1495,7 @@ Window {
                             width: parent.width
                             height: parent.height
                             radius: 0
-                            enabled: cameraPage.adjustable && root.canShoot
+                            enabled: cameraPage.adjustable && root.previewAllowed
                             label: qsTr("Take a still preview")
                             onClicked: root.captureNow(true)
                             Column {
@@ -1513,7 +1513,7 @@ Window {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     color: "white"
                                     font.pixelSize: cameraPage.unit * 0.05
-                                    text: !root.cameraReady ? qsTr("Camera unavailable") : root.exposing ? qsTr("Capturing…") : root.photos.length >= 4 ? qsTr("Gallery full") : root.secondsLeft ? qsTr("Tap shutter to cancel") : qsTr("Tap for still preview")
+                                    text: !root.cameraReady ? qsTr("Camera unavailable") : root.exposing ? qsTr("Capturing…") : root.secondsLeft ? qsTr("Tap shutter to cancel") : qsTr("Tap for still preview")
                                 }
                             }
                         }
@@ -2210,8 +2210,14 @@ Window {
         Accessible.onPressAction: if (enabled && visible)
             clicked()
         activeFocusOnTab: enabled && visible
-        Keys.onSpacePressed: clicked()
-        Keys.onReturnPressed: clicked()
+        Keys.onSpacePressed: event => {
+            if (!event.isAutoRepeat)
+                clicked();
+        }
+        Keys.onReturnPressed: event => {
+            if (!event.isAutoRepeat)
+                clicked();
+        }
         TapHandler {
             id: press
             onTapped: key.clicked()

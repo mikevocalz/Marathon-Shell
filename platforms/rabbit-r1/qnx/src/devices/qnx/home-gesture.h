@@ -67,7 +67,10 @@ public:
             // Keep the larger swipe area over Calculator's bottom keys.
             // The rotated keyboard ends 16 px from the edge. Its keys need
             // the original press immediately for hold-to-delete and cancellation.
-            const qreal bottom = !landscape && page == "Browser" ? 16 : 96;
+            // In a full-screen photo, reserve only the Home strip so photo drags reach Gallery.
+            const bool galleryPhoto = page == "Gallery" && window->property("preview").toInt() > 0;
+            const qreal bottom = galleryPhoto ? qMax(16, window->property("margin").toInt())
+                                 : !landscape && page == "Browser" ? 16 : 96;
             if (!top && edge > bottom && page == "Browser") {
                 auto *view = window->property("browserDocument").value<QQuickItem *>();
                 if (view && view->isVisible() && view->contains(view->mapFromScene(pos)))
