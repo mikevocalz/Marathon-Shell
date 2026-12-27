@@ -1,0 +1,20 @@
+[workspace]
+
+[package]
+name = "marathon-qnx-service-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+tokio = { version = "=1.54.1", features = ["rt", "time", "net", "io-util", "sync"] }
+memmap2 = "=0.9.12"
+libloading = "=0.9.0"
+
+[patch.crates-io]
+libloading = { git = "https://github.com/qnx-ports/rust_libloading", rev = "24d92e43746c9a2c8888faee3b16262e04bcfffa" }
+memmap2 = { git = "https://github.com/qnx-ports/memmap2-rs", rev = "f70e76235c699d23361d4b83fa244e55935343da" }
+mio = { git = "https://github.com/qnx-ports/mio", rev = "536a247a22428c19ed69eb9a4dd511e26e41b681" }
+socket2 = { git = "https://github.com/qnx-ports/socket2-rs", rev = "d63220be5ef0e4633f2f5a9246ba4d29f70d8337" }
+tokio = { git = "https://github.com/qnx-ports/tokio", rev = "14c55a1ee8c2e6f44b370206a61e3656cd18124e" }
+libc = { git = "https://github.com/qnx-ports/libc-rs", rev = "0a64510a034d7e91e7fa53deb27d198b10844078" }
