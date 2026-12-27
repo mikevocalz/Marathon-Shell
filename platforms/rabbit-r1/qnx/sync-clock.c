@@ -38,7 +38,15 @@ static void publish(unsigned state,uint64_t sec) {
         close(fd);
     }
 }
+#ifdef R1_SERVICE_POLICY_ID
+#include "service-policy.h"
+#endif
+
 int main(void) {
+#ifdef R1_SERVICE_POLICY_ID
+    if (!r1_enter_service_policy("marathon_clock_t"))
+        return 77;
+#endif
     struct clock_policy p={0};
     pid_t child=-1;
     uint64_t expires=0;

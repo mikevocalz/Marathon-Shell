@@ -394,7 +394,7 @@ class Platform final : public QObject {
         return QString::fromLocal8Bit(u.sysname) + " " + u.release + "  /  " + u.machine;
     }
     bool hasTerminal() const {
-#ifdef Q_OS_QNX
+#if defined(Q_OS_QNX) && !defined(R1_SERVICE_POLICY_ID)
         return QFileInfo("/system/bin/st").isExecutable();
 #else
         return false;
@@ -496,7 +496,15 @@ class Platform final : public QObject {
 
 #include "render.h"
 #include "home-gesture.h"
+#ifdef R1_SERVICE_POLICY_ID
+#include "../../../service-policy.h"
+#endif
+
 int main(int argc, char **argv) {
+#ifdef R1_SERVICE_POLICY_ID
+    if (!r1_enter_service_policy("marathon_shell_t"))
+        return 77;
+#endif
 #ifdef R1_WEBENGINE
     QtWebEngineQuick::initialize();
 #endif
