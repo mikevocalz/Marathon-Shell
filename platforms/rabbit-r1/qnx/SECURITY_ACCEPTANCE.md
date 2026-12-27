@@ -18,6 +18,30 @@ uses the policy and process controls supplied with the QNX board image.
   such as [clearing supplementary groups](https://qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/s/setgroups.html).
   A missing ability causes refusal, never execution with the inherited identity.
 
+## QuickJS worker policy
+
+When building the QNX marathon-js target, set `-DR1_WORKER_POLICY_ID=`
+to the reviewed immutable ID from the image build (0x and eight hexadecimal
+digits). Never derive this setting from a running device. A fresh build
+without an ID refuses configuration. The explicit development setting
+`R1_ALLOW_UNCONFINED_JS_DEV=ON` is for isolated experiments only. Reject
+that setting in production and use a fresh build directory.
+
+The [preflight](tools/r1-policy-preflight.md) remains a separate diagnostic.
+After the UID and group checks, marathon-js verifies the active policy and
+requests the dedicated `marathon_js_t` type before creating QuickJS, including
+during self-test. Failure exits with status 11. The board policy must define
+that restricted type and allow the launch identity to transition to it
+after dropping credentials. Review the actual type permissions and protect
+the policy file and executable in the trusted image. Never grant unrestricted
+type switching to make startup pass.
+
+Run R1WorkerPolicy and R1WorkerIdentity on the host. On a test board check
+the self-test with the approved policy, a mismatched build ID and a denied
+transition. Confirm the resulting type and denied access independently.
+This change covers the page worker only. It does not install a policy,
+authorize other applications or verify boot firmware.
+
 ## Release blockers for the native image
 
 Record the board, QNX SDP/build, image digest, source commits, loaded policy
