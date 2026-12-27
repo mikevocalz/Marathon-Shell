@@ -5,6 +5,7 @@
 // daemon's pre-sized thumbnail with React Native Image. `synchronous` is
 // never passed: its adapter is not available on QNX (check-app lint rule).
 import {Image, Pressable, Text, View} from 'react-native';
+import {IconButton} from '@nyc-tron/ui/components/IconButton';
 import {LegendList} from '@legendapp/list/react-native';
 import type {MediaAsset} from '../native/media-library';
 import {copy, dateHeader} from './copy';
@@ -99,14 +100,10 @@ function GridCell(props: PhotoGridProps & {asset: MediaAsset; size: number; inde
   const label = props.cellLabel?.(asset);
   const date = new Date(asset.createdAtMs).toLocaleDateString();
   const name = asset.kind === 'video' ? copy.library.video(date) : copy.library.cell(index + 1, props.totalCount, date);
-  return (
-    <Pressable
-      accessibilityRole={selected ? 'checkbox' : 'imagebutton'}
-      accessibilityLabel={label ? `${name}. ${label}` : name}
-      accessibilityState={selected ? {checked: isSelected} : undefined}
-      onPress={() => (selected && props.onToggle ? props.onToggle(asset) : props.onOpen(asset, index))}
-      style={{width: size, height: size, borderRadius: radius, overflow: 'hidden', backgroundColor: colors.surfaceRaised}}
-    >
+  const accessibleName = label ? `${name}. ${label}` : name;
+  const tile = {width: size, height: size, borderRadius: radius, overflow: 'hidden', backgroundColor: colors.surfaceRaised} as const;
+  const thumbnail = (
+    <View pointerEvents="none" style={tile}>
       {asset.thumbnailUri ? (
         <Image source={{uri: asset.thumbnailUri, width: size, height: size}} style={{width: size, height: size, borderRadius: radius}} resizeMode="cover" />
       ) : null}
@@ -125,6 +122,30 @@ function GridCell(props: PhotoGridProps & {asset: MediaAsset; size: number; inde
           {label}
         </Text>
       ) : null}
+    </View>
+  );
+
+  if (!selected) {
+    return (
+      <IconButton
+        aria-label={accessibleName}
+        icon={thumbnail}
+        unstyled
+        cornerRadius={radius}
+        style={tile}
+        onPress={() => props.onOpen(asset, index)}
+      />
+    );
+  }
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={accessibleName}
+      accessibilityState={{checked: isSelected}}
+      onPress={() => (props.onToggle ? props.onToggle(asset) : props.onOpen(asset, index))}
+      style={tile}
+    >
+      {thumbnail}
     </Pressable>
   );
 }
