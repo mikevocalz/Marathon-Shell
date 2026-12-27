@@ -24,6 +24,7 @@
  */
 import {useEffect} from 'react';
 import {Image, Pressable, Text, View} from 'react-native';
+import {IconButton} from '@nyc-tron/ui/components/IconButton';
 import {router} from 'expo-router';
 import {hardwareHints} from '../../media-shared/src/native/media-input';
 import {r1StatusIfR1} from '../../media-shared/src/native/r1-camera-status';
@@ -78,8 +79,10 @@ export default function Viewfinder() {
   const newest = useAssetList(LIBRARY, s => s.assets[0]);
   const libraryStatus = useAssetList(LIBRARY, s => s.status);
   const secondsLeft = useTimer(s => s.left);
-  const {colors} = useTheme();
-  const {compact, target} = useMediaLayout();
+  const {colors, shape} = useTheme();
+  const {compact, target, width, height} = useMediaLayout();
+  const side = Math.max(target, Math.min(80, Math.round(Math.min(width, height) / 6)));
+  const radius = Math.min(side / 3, Math.max(shape.cardRadius, Math.round(side / 5)));
 
   useEffect(startCamera, []);
 
@@ -89,7 +92,7 @@ export default function Viewfinder() {
 
   return (
     <View style={{flex: 1, backgroundColor: CANVAS}}>
-      <View style={{flex: 1, maxHeight: compact ? 480 : undefined, backgroundColor: CANVAS, justifyContent: 'center'}}>
+      <View style={{flex: 1, backgroundColor: CANVAS, justifyContent: 'center'}}>
         {blocked ? (
           <Blocked code={state.code} />
         ) : state.status === 'interrupted' ? (
@@ -102,9 +105,9 @@ export default function Viewfinder() {
               accessibilityLabel={copy.camera.lastPhotoLabel}
               source={{uri: newest.uri}}
               resizeMode="cover"
-              style={{flex: 1, opacity: 0.4}}
+              style={{flex: 1}}
             />
-            <Text style={{position: 'absolute', top: 12, left: 12, color: colors.text, backgroundColor: SCRIM, fontSize: 16, padding: 6}}>
+            <Text style={{position: 'absolute', top: 12, right: 12, color: colors.text, backgroundColor: SCRIM, fontSize: 16, paddingHorizontal: 12, paddingVertical: 6, borderRadius: shape.controlRadius, overflow: 'hidden'}}>
               {copy.camera.lastPhoto}
             </Text>
           </View>
@@ -118,7 +121,7 @@ export default function Viewfinder() {
         ) : null}
       </View>
 
-      <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, minHeight: target}}>
+      <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, minHeight: target, backgroundColor: colors.surfaceSunken}}>
         <View style={{flex: 1}}>
           <Text accessibilityLiveRegion="polite" style={{color: colors.text, fontSize: 18}}>
             {secondsLeft !== undefined ? copy.camera.cancelTimer(secondsLeft) : line}
@@ -128,26 +131,54 @@ export default function Viewfinder() {
         <BarButton title={copy.camera.settings} disabled={busyWithShot} onPress={() => router.push('/settings')} />
       </View>
 
-      <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingVertical: 8}}>
+      <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly', paddingVertical: compact ? 12 : 8, backgroundColor: colors.surfaceSunken}}>
         <Pressable
           accessibilityRole="imagebutton"
           accessibilityLabel={newest ? copy.camera.lastPhotoButton(shortDateTime(newest.createdAtMs)) : copy.camera.noPhotos}
           disabled={!newest}
           onPress={() => newest && router.push(`/photo/${encodeURIComponent(newest.id)}`)}
-          style={{width: target, height: target, minHeight: target, borderWidth: 2, borderColor: colors.textMuted}}
+          style={{width: side, height: side, minHeight: target, borderRadius: radius, overflow: 'hidden', backgroundColor: colors.surfaceRaised, borderWidth: 2, borderColor: colors.border}}
         >
           {newest?.thumbnailUri ? (
-            <Image source={{uri: newest.thumbnailUri, width: target, height: target}} style={{width: target - 4, height: target - 4}} resizeMode="cover" />
+            <Image source={{uri: newest.thumbnailUri, width: side - 4, height: side - 4}} style={{width: side - 4, height: side - 4, borderRadius: radius - 2}} resizeMode="cover" />
           ) : null}
         </Pressable>
         <Shutter look={shutterLook(state, secondsLeft !== undefined)} secondsLeft={secondsLeft} reason={line} onPress={pressShutter} />
-        <BarButton
-          title={facing === 'back' ? copy.camera.front : copy.camera.back}
+        <IconButton
+          aria-label={facing === 'back' ? copy.camera.front : copy.camera.back}
+          icon={<SwitchLens size={side} color={facing === 'front' ? colors.primary : colors.text} />}
+          targetSize={side}
+          variant="secondary"
+          cornerRadius={side / 2}
+          style={{width: side, height: side}}
           disabled={busyWithShot || blocked}
           onPress={() => void cameraSessionStore.getState().setFacing(facing === 'back' ? 'front' : 'back')}
         />
       </View>
       <NoticeLine />
+    </View>
+  );
+}
+
+// Two opposing arrows without an icon font dependency in the QNX bundle.
+function SwitchLens({size, color}: {size: number; color: string}) {
+  const span = Math.round(size * 0.46);
+  const stroke = Math.max(2, Math.round(size / 24));
+  const tip = Math.round(span * 0.32);
+  return (
+    <View pointerEvents="none" style={{width: span, height: span}}>
+      {(['0deg', '180deg'] as const).map(rotate => (
+        <View key={rotate} style={{position: 'absolute', width: span, height: span, transform: [{rotate}]}}>
+          <View style={{
+            position: 'absolute', top: span * 0.18, left: 0, width: span - stroke, height: span * 0.36,
+            borderColor: color, borderTopWidth: stroke, borderLeftWidth: stroke, borderTopLeftRadius: span / 3,
+          }} />
+          <View style={{
+            position: 'absolute', right: stroke, top: span * 0.18 - (tip - stroke) / 2, width: tip, height: tip,
+            borderColor: color, borderTopWidth: stroke, borderRightWidth: stroke, transform: [{rotate: '45deg'}],
+          }} />
+        </View>
+      ))}
     </View>
   );
 }
