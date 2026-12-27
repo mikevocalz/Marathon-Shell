@@ -1,4 +1,6 @@
 #include "bridge.h"
+#include "frame-pacing.h"
+#include <QElapsedTimer>
 #include <QMouseEvent>
 #include "link-state.h"
 #include <time.h>
@@ -6,8 +8,9 @@ static void runPanel(QQuickWindow *win) {
     auto b = connect_panel(1);
     if (!b)
         qFatal("frame mapping failed");
-    QTimer *timer = new QTimer(win);
-    QObject::connect(timer, &QTimer::timeout, win, [win, b]() {
+    QTimer    *timer   = new QTimer(win);
+    const bool measure = qEnvironmentVariableIntValue("MARATHON_R1_FRAME_STATS") == 1;
+    QObject::connect(timer, &QTimer::timeout, win, [win, b, measure]() {
         static bool     pressed = false;
         static QPointF  pt;
         static int      idle  = 0;
@@ -89,17 +92,44 @@ static void runPanel(QQuickWindow *win) {
             win->setProperty("wifiState", int(status));
         }
         SEND(b->delayIndex, win->property("effectiveDelay").toUInt());
-        // Mark the entire offscreen software backing store dirty before copying it.
-        win->setProperty("repaintPhase", !win->property("repaintPhase").toBool());
-        auto img = win->grabWindow().convertToFormat(QImage::Format_RGBA8888);
-        if (img.size() != QSize(480, 640)) {
-            qWarning() << "bad frame" << img.size();
-            return;
-        }
-        if (!__atomic_exchange_n(&b->guard, 1, __ATOMIC_ACQUIRE)) {
-            memcpy(b->frame, img.constBits(), sizeof b->frame);
-            SEND(b->ready, READ(b->ready) + 1);
-            SEND(b->guard, 0);
+        QElapsedTimer sample;
+        if (measure)
+            sample.start();
+        const auto outcome = R1Frame::tryCapture(
+            READ(b->guard) != 0,
+            [win]() {
+                // Keep the existing redraw workaround until the panel is tested without it.
+                win->setProperty("repaintPhase", !win->property("repaintPhase").toBool());
+                return win->grabWindow().convertToFormat(QImage::Format_RGBA8888);
+            },
+            [b](const QImage &img) {
+                constexpr std::size_t rowBytes = sizeof b->frame[0];
+                if (img.size() != QSize(480, 640) || img.bytesPerLine() < qsizetype(rowBytes)) {
+                    qWarning() << "bad frame" << img.size() << img.bytesPerLine();
+                    return R1Frame::Outcome::InvalidImage;
+                }
+                if (__atomic_exchange_n(&b->guard, 1, __ATOMIC_ACQUIRE))
+                    return R1Frame::Outcome::BusyAfterGrab;
+                R1Frame::copyRgba(reinterpret_cast<unsigned char *>(b->frame), img.constBits(),
+                                  std::size_t(img.bytesPerLine()), rowBytes, 640);
+                SEND(b->ready, READ(b->ready) + 1);
+                SEND(b->guard, 0);
+                return R1Frame::Outcome::Published;
+            });
+        // A busy display must not push a valid pending frame into the idle interval.
+        if (R1Frame::retryNextTick(outcome))
+            idle = 0;
+        if (measure) {
+            static R1Frame::FrameStats stats;
+            stats.record(outcome, std::uint64_t(sample.nsecsElapsed() / 1000));
+            if (stats.ready()) {
+                const auto result = stats.take();
+                qInfo("R1_FRAME_STATS published=%u busy_before=%u busy_after=%u invalid=%u "
+                      "capture_publish_p95_us=%llu capture_publish_max_us=%llu over_16667_us=%u",
+                      result.published, result.busyBeforeGrab, result.busyAfterGrab, result.invalid,
+                      static_cast<unsigned long long>(result.p95Us),
+                      static_cast<unsigned long long>(result.maxUs), result.overBudget);
+            }
         }
     });
     timer->start(16);
