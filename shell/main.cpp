@@ -463,8 +463,11 @@ static void startupMark(const char *phase) {
 
 static QVariantMap deviceProfileMap(const marathon::device::Profile &device) {
     return QVariantMap{
-        {QStringLiteral("wheelInput"), qEnvironmentVariable("MARATHON_WHEEL_INPUT",
-                                                            device.device_id == QStringLiteral("rabbit-r1") ? "keys" : "off")},
+        {QStringLiteral("wheelInput"),
+         qEnvironmentVariable("MARATHON_WHEEL_INPUT",
+                              device.device_id == QStringLiteral("rabbit-r1") ?
+                                  QStringLiteral("keys") :
+                                  QStringLiteral("off"))},
         {QStringLiteral("rabbitR1"), device.device_id == QStringLiteral("rabbit-r1")},
         {QStringLiteral("panelDither"), device.panel_dither},
         {QStringLiteral("navigationKeys"), device.navigation_keys},
