@@ -23,6 +23,11 @@ int main(void) {
   assert(!r1_preview(p,sizeof raw,sizeof raw[0],(uint32_t *)(void *)raw,count));
   paired(64,64);
   assert(r1_preview(p,sizeof raw,sizeof raw[0],out,count) && out[0]==0xff000000u);
+  /* The same near-black RAW10 code is not the same linear signal at
+   * all four sites. Both green sites contribute before quantization. */
+  paired(69,69);
+  assert(r1_preview(p,sizeof raw,sizeof raw[0],out,count));
+  assert(out[0]==0xff120f0fu && out[count-1]==0xff120f0fu);
   paired(544,544);
   assert(r1_preview(p,sizeof raw,sizeof raw[0],out,count) && out[0]==0xffbcbcbcu);
   paired(1023,64);
