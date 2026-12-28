@@ -65,9 +65,10 @@ TestCase {
         ];
     }
 
-    function makeApp() {
+    function makeApp(route) {
         const app = createTemporaryObject(appComponent, testCase, {
-            callLogSeen: seenStub
+            callLogSeen: seenStub,
+            route: route || ""
         });
         tryVerify(() => app.pageStack.currentPage !== null);
         return app;
@@ -136,6 +137,198 @@ TestCase {
         tryVerify(() => app.pageStack.depth === 1 && !app.pageStack.busy);
     }
 
+    function inCall(state, others) {
+        const app = makeApp();
+        app.call("5551234567");
+        tryVerify(() => app.callPage !== null);
+        waitIdle(app);
+        Telephony.setState(state);
+        Telephony.setCalls([
+            {
+                number: "5551234567",
+                state: state,
+                incoming: false,
+                answeredMs: 1000
+            }
+        ].concat(others));
+        return app;
+    }
+
+    function held(number) {
+        return {
+            number: number,
+            state: "held",
+            incoming: true,
+            answeredMs: 5000
+        };
+    }
+
+    function test_holdAndAddWithOneCall() {
+        const app = inCall("active", []);
+        const page = app.callPage;
+        verify(!findChild(page, "otherCallLabel").visible);
+        compare(findChild(page, "holdLabel").text, "Hold");
+        findChild(page, "holdButton").clicked(null);
+        compare(Telephony.log[1], "hold");
+        Telephony.setState("held");
+        verify(findChild(page, "holdButton").checked);
+        compare(findChild(page, "statusLabel").text, "On hold");
+        compare(findChild(page, "addLabel").text, "Add call");
+        findChild(page, "addButton").clicked(null);
+        tryVerify(() => app.callPage === null && app.pageStack.depth === 1 && !app.pageStack.busy);
+        verify(app.inCall);
+        verify(findChild(app.pageStack.currentPage, "returnToCall").visible);
+    }
+
+    function test_emergencyCallKeepsEndCallReachable_data() {
+        return [
+            {
+                tag: "lock-screen",
+                route: "/emergency"
+            },
+            {
+                tag: "normal-dialer",
+                route: ""
+            }
+        ];
+    }
+
+    function test_emergencyCallKeepsEndCallReachable(data) {
+        const app = makeApp(data.route);
+        app.call("112");
+        waitIdle(app);
+        Telephony.setState("active");
+        const page = app.callPage;
+        verify(page !== null);
+        verify(!findChild(page, "addButton").enabled);
+        verify(!page.backNavigation);
+        app.addCall();
+        compare(app.pageStack.currentPage, page);
+        verify(findChild(page, "endCallButton").enabled);
+    }
+
+    function test_addCallFromContactOpensDialerAndKeepsAudioState() {
+        const app = makeApp();
+        const main = app.pageStack.currentPage;
+        waitIdle(app);
+        main.tabs.moveTo(2);
+        app.openContact(1);
+        waitIdle(app);
+        compare(app.pageStack.depth, 2);
+        app.call("5551234567");
+        Telephony.setState("active");
+        waitIdle(app);
+        compare(app.pageStack.depth, 3);
+        findChild(app.callPage, "muteButton").clicked(null);
+        findChild(app.callPage, "speakerButton").clicked(null);
+        findChild(app.callPage, "addButton").clicked(null);
+        waitIdle(app);
+        compare(app.pageStack.currentPage, main);
+        compare(app.pageStack.depth, 1);
+        compare(main.tabs.currentIndex, 0);
+        findChild(main, "returnToCall").clicked(null);
+        waitIdle(app);
+        verify(findChild(app.callPage, "muteButton").checked);
+        verify(findChild(app.callPage, "speakerButton").checked);
+        findChild(app.callPage, "muteButton").clicked(null);
+        findChild(app.callPage, "speakerButton").clicked(null);
+        compare(Telephony.log.slice(1), ["mute:true", "speaker:true", "mute:false", "speaker:false"]);
+    }
+
+    function test_sameNumberSwapUpdatesDuration() {
+        const app = inCall("active", [held("5551234567")]);
+        compare(app.callStartedAt, 1000);
+        Telephony.setCalls([
+            {
+                number: "5551234567",
+                state: "active",
+                incoming: true,
+                answeredMs: 5000
+            },
+            {
+                number: "5551234567",
+                state: "held",
+                incoming: false,
+                answeredMs: 1000
+            }
+        ]);
+        compare(app.callNumber, "5551234567");
+        compare(app.callStartedAt, 5000);
+    }
+
+    function test_swapAndJoinWithTwoCalls() {
+        const app = inCall("active", [held("0871234567")]);
+        const page = app.callPage;
+        compare(findChild(page, "otherCallLabel").text, "087 123 4567 on hold");
+        compare(findChild(page, "holdLabel").text, "Swap");
+        compare(findChild(page, "addLabel").text, "Join");
+        findChild(page, "holdButton").clicked(null);
+        findChild(page, "addButton").clicked(null);
+        compare(Telephony.log.slice(1), ["hold", "merge"]);
+        Telephony.setCalls([
+            {
+                number: "0871234567",
+                state: "active",
+                incoming: true,
+                answeredMs: 5000
+            },
+            held("5551234567")]);
+        compare(findChild(page, "nameLabel").text, "087 123 4567");
+        compare(app.callStartedAt, 5000);
+        compare(findChild(page, "otherCallLabel").text, "Grace Hopper on hold");
+    }
+
+    function test_heldConferenceStaysJoinedAndCanEnd() {
+        const app = inCall("active", [Object.assign(held("0871234567"), {
+                state: "active"
+            })]);
+        const page = app.callPage;
+        verify(!page.joined);
+        const conference = app.calls.map(call => Object.assign({}, call, {
+                multiparty: true
+            }));
+        Telephony.setCalls(conference);
+        verify(page.joined);
+        compare(findChild(page, "holdLabel").text, "Hold");
+        verify(!findChild(page, "addButton").enabled);
+        findChild(page, "holdButton").clicked(null);
+        compare(Telephony.log.slice(1), ["hold"]);
+
+        Telephony.setState("held");
+        Telephony.setCalls(conference.map(call => Object.assign({}, call, {
+                state: "held"
+            })));
+        verify(page.joined);
+        verify(!findChild(page, "addButton").enabled);
+        findChild(page, "endCallButton").clicked(null);
+        compare(Telephony.log.slice(1), ["hold", "hangup"]);
+        verify(app.callPage === null);
+    }
+
+    function test_endingOneOfTwoCallsKeepsThePage() {
+        const app = inCall("active", [held("0871234567")]);
+        findChild(app.callPage, "endCallButton").clicked(null);
+        verify(app.callPage !== null);
+        Telephony.setState("held");
+        Telephony.setCalls([held("0871234567")]);
+        compare(findChild(app.callPage, "nameLabel").text, "087 123 4567");
+        compare(findChild(app.callPage, "statusLabel").text, "On hold");
+        verify(!findChild(app.callPage, "otherCallLabel").visible);
+    }
+
+    function test_aWaitingCallIsNotOnHold() {
+        const app = inCall("active", [
+            {
+                number: "0871234567",
+                state: "waiting",
+                incoming: true,
+                answeredMs: 0
+            }
+        ]);
+        verify(app.otherCall === null);
+        compare(findChild(app.callPage, "nameLabel").text, "Grace Hopper");
+    }
+
     function test_callTogglesAreLabelledSwitches() {
         const app = makeApp();
         app.call("5551234567");
@@ -153,6 +346,18 @@ TestCase {
         verify(findChild(page, "speakerButton").checked);
         verify(findChild(page, "dtmfKeypad").visible);
         compare(findChild(page, "muteButton").Accessible.name, "Mute");
+    }
+
+    // ModemManager says "active" for a moment as a call is dialled.
+    function test_theTimerStartsWhenTheCallIsAnswered() {
+        const app = makeApp();
+        app.call("0891234567");
+        Telephony.callState = "active";
+        Telephony.callState = "dialing";
+        compare(app.callStartedAt, 0);
+        Telephony.callState = "ringing";
+        Telephony.callState = "active";
+        verify(app.callStartedAt > 0);
     }
 
     function test_callDurationShownWhenConnected() {

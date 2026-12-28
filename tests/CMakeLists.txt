@@ -25,6 +25,8 @@ list(TRANSFORM _app_manifests REPLACE "/manifest.json$" "")
 add_test(NAME Lint_AppManifests COMMAND ${MARATHON_DEV_BIN} lint --system-app ${_app_manifests})
 add_test(NAME Lint_DevInit COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lint/check-dev-init.sh ${MARATHON_DEV_BIN})
 
+# The session script's keyring, seeded when missing or empty
+add_test(NAME Script_SessionKeyring COMMAND sh ${CMAKE_SOURCE_DIR}/tests/packaging/test-session-keyring.sh ${CMAKE_SOURCE_DIR}/packaging/packages/marathon-shell/marathon-shell-session)
 # The modem's suspend hook (marathon-base-config) against stub mmcli/systemctl
 add_test(NAME Script_ModemSleep COMMAND sh ${CMAKE_SOURCE_DIR}/tests/packaging/test-modem-sleep.sh ${CMAKE_SOURCE_DIR}/packaging/packages/marathon-base-config/marathon-modem-sleep)
 # Mobile data's IPv6 behind Wi-Fi (marathon-base-config) against a stub busctl and ip
@@ -156,5 +158,6 @@ if(Python3_FOUND)
     add_test(NAME Ota_UpdateChannel COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/marathon-update-channel/test_update_channel.py)
     # Which build of a package an image holds, and putting CI's builds in place
     add_test(NAME Ci_ApkIdentity COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/ci/test_apk_identity.py)
+    add_test(NAME Ci_PackagePrefetch COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/ci/test_package_prefetch.py)
     add_test(NAME Ci_ClaimGroup COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/ci/test_claim_group.py)
 endif()

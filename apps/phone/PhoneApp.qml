@@ -23,9 +23,14 @@ ApplicationWindow {
     property string dialedNumber: ""
     property string callNumber: ""
     property string callName: ""
+    readonly property bool emergencyCall: emergencyOnly || Phone.isEmergency(callNumber)
     property real callStartedAt: 0
     readonly property string callState: Telephony.callState
     readonly property bool inCall: callState !== "idle" && callState !== "terminated"
+    // Every call, the one in front first: { number, state, incoming, answeredMs, multiparty }.
+    readonly property var calls: Phone.parseCalls(Telephony.calls)
+    // The one that is not in front; a waiting call is the shell's to answer.
+    readonly property var otherCall: calls.find((c, i) => i > 0 && c.state !== "waiting") || null
 
     property var callLogSeen: ConfigurationValue {
         key: "/apps/phone/callLogSeen"
@@ -179,6 +184,19 @@ ApplicationWindow {
             });
     }
 
+    // A call can start from a contact page; pop all the way to the
+    // dialer, whose banner leads back to the still-connected call.
+    function addCall() {
+        if (emergencyCall || !callPage || pageStack.busy)
+            return;
+        const main = pageStack.find(p => p as MainPage) as MainPage;
+        if (!main)
+            return;
+        main.openDialer("");
+        callPage = null;
+        pageStack.pop(main);
+    }
+
     function finishCall() {
         callNumber = "";
         callName = "";
@@ -278,6 +296,8 @@ ApplicationWindow {
                 } else {
                     root.finishCall();
                 }
+            } else if (state === "dialing" || state === "ringing") {
+                root.callStartedAt = 0;
             } else if (state === "active") {
                 if (root.callStartedAt === 0)
                     root.callStartedAt = Date.now();
@@ -288,8 +308,28 @@ ApplicationWindow {
                 root.showCallPage();
             }
         }
+        // Another call came to the front: swapped, answered, or the last one left.
+        function onCallsChanged() {
+            const front = Phone.parseCalls(Telephony.calls)[0];
+            if (!front)
+                return;
+            // A second call from the same number can have its own answer time.
+            if (front.number === "" || front.number === root.callNumber || Phone.sameNumber(front.number, root.callNumber)) {
+                if (front.answeredMs > 0)
+                    root.callStartedAt = front.answeredMs;
+                return;
+            }
+            root.callNumber = front.number;
+            root.callName = root.contactName(front.number);
+            root.callStartedAt = front.answeredMs;
+        }
+        function onCallActionFailed() {
+            Notices.show(qsTr("The network didn't allow that."));
+        }
         function onCallFailed(reason) {
-            root.closeCallPages();
+            // The call that was up is still there.
+            if (!root.inCall)
+                root.closeCallPages();
             Notices.show(reason === "No modem available" ? qsTr("Calls aren't available: no SIM or modem was found.") : qsTr("The call couldn't be connected. Check your signal and try again."));
         }
     }

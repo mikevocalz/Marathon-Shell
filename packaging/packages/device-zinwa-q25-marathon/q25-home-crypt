@@ -5,7 +5,10 @@
 # shell's PIN pad asks for it, as on the other carrier phones, typed on the
 # screen or the keyboard; Plymouth's prompt if the pad cannot start, unl0kr's
 # on-screen keyboard without a keyboard. The first boot makes the container
-# and copies /home in.
+# and copies /home in. A developer image nobody types a PIN on starts without
+# /home after three minutes, as does any image whose boot entry root gave
+# marathon.unattended=1, to test a restart with nobody at the phone: a key
+# already on the phone then logs in over Wi-Fi and unlocks it.
 set -u
 name=q25-home
 mapper=/dev/mapper/$name
@@ -45,6 +48,15 @@ has_keyboard() {
 	return 1
 }
 
+# Built with MARATHON_DEV_SSH_KEY, which no image for other people is.
+dev_image() {
+	[ -e /usr/share/factory/etc/ssh/sshd_config.d/99-marathon-dev.conf ]
+}
+
+goes_on_alone() {
+	dev_image || grep -qw 'marathon\.unattended=1' /proc/cmdline
+}
+
 # marathon-shell-bin's PIN pad (marathon-carrier-home-crypt's), drawn in
 # software on dumb buffers: the GPU is not set up this early
 # (q25-gpu-prepare). It runs $open with each PIN and says "open" once one
@@ -68,35 +80,24 @@ pin_pad() {
 			MARATHON_FORCE_DPI=240 /usr/bin/marathon-shell-bin --home-unlock -- $open
 	) > "$pad.out" &
 	pid=$!
+	line=
 	read -r line < "$pad.out"
 	plymouth reactivate 2> /dev/null
 	[ "$line" = open ] && kill $pid
 	wait $pid
-	ok=$?
 	rm -f "$pad.out" "$pad.json"
-	[ "$line" = open ] || return $ok
+	# A clean exit without the explicit success message is not a PIN.
+	[ "$line" = open ]
 }
 
-unlock() {
-	# Already open: a failed attempt left it, or the initramfs debug shell
-	# opened it over USB for an unattended test boot.
-	cryptsetup status "$name" > /dev/null 2>&1 && return 0
-	echo | $open 2> /dev/null && return 0
-	# The keyboard's module may still be probing.
-	n=0
-	while ! has_keyboard && [ $n -lt 20 ]; do
-		sleep 0.5
-		n=$((n + 1))
-	done
+prompt_for_pin() {
 	if pin_pad; then
 		pin_typed=1
 		return 0
 	fi
-	# A PIN opened /home and the pad died on its way out.
-	if cryptsetup status "$name" > /dev/null 2>&1; then
-		pin_typed=1
-		return 0
-	fi
+	# A mapper opened without PIN confirmation may be mounted, but
+	# does not vouch for unlocking the shell session.
+	cryptsetup status "$name" > /dev/null 2>&1 && return 0
 	log "the PIN pad failed; Plymouth asks instead"
 	prompt="Enter PIN"
 	while :; do
@@ -112,6 +113,54 @@ unlock() {
 		prompt="Wrong PIN. Try again"
 		sleep 1
 	done
+}
+
+# An eligible image shares one deadline across the graphical pad and any
+# fallback. The worker runs in timeout's process group so a timeout also
+# stops the FIFO reader and both sides of the unl0kr pipeline.
+if [ "${1:-}" = prompt-only ]; then
+	goes_on_alone || exit 1
+	trap 'wait; exit 1' TERM
+	if prompt_for_pin; then
+		# Distinguish a local PIN from an already-open or remotely opened mapper.
+		[ "${pin_typed:-}" = 1 ] && exit 10
+		exit 0
+	fi
+	exit 1
+fi
+
+unlock() {
+	# Already open: a failed attempt left it, or the initramfs debug shell
+	# opened it over USB for an unattended test boot.
+	cryptsetup status "$name" > /dev/null 2>&1 && return 0
+	echo | $open 2> /dev/null && return 0
+	# The keyboard's module may still be probing.
+	n=0
+	while ! has_keyboard && [ $n -lt 20 ]; do
+		sleep 0.5
+		n=$((n + 1))
+	done
+	if ! goes_on_alone; then
+		prompt_for_pin
+		return
+	fi
+	rc=0
+	timeout -k 5 180 "$0" prompt-only || rc=$?
+	rm -f "$pad.out" "$pad.json"
+	# A real unlock can complete during prompt cleanup. Never mark the boot
+	# as PIN-unlocked or mount protected home without an open mapper.
+	if cryptsetup status "$name" > /dev/null 2>&1; then
+		# A remote unlock or timeout race cannot unlock the shell session.
+		[ "$rc" = 10 ] && pin_typed=1
+		return 0
+	fi
+	case "$rc" in
+	124|137)
+		plymouth quit 2> /dev/null
+		log "no PIN typed, starting without /home"
+		;;
+	esac
+	return 1
 }
 
 # On the phone, so each one gets its own volume key. The file is sparse and

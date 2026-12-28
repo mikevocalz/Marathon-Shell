@@ -5,7 +5,11 @@
 # is asked for where it can be typed: Plymouth's prompt with a keyboard, the
 # shell's PIN pad without one, unl0kr's on-screen keyboard if the pad cannot
 # start. A developer image also takes it over the USB network
-# (marathon-carrier-home-unlock). The first boot makes the container and
+# (marathon-carrier-home-unlock). Where the boot waits for the PIN, a
+# developer image nobody types it on starts without /home after three
+# minutes, as does any image whose boot entry root gave
+# marathon.unattended=1: a key already on the phone then logs in over Wi-Fi
+# and unlocks it. The first boot makes the container and
 # copies /home in. The Q25's q25-home-crypt, for every carrier device.
 set -u
 conf=/usr/share/marathon/carrier.conf
@@ -15,6 +19,7 @@ name=$carrier-home
 mapper=/dev/mapper/$name
 remote=/run/marathon-carrier/remote-unlock
 pad=/run/marathon-carrier/pin-pad.pid
+asking=/run/marathon-carrier/plymouth-ask.pid
 touch_rule=/run/udev/rules.d/71-marathon-touch.rules
 
 log() {
@@ -56,6 +61,13 @@ has_touchscreen() {
 # is asked for. Its client runs marathon-carrier-home-unlock.
 dev_image() {
 	[ -e /usr/share/factory/etc/ssh/sshd_config.d/99-marathon-dev.conf ]
+}
+
+# Not where the system boots behind the PIN: that phone is on Wi-Fi already.
+goes_on_alone() {
+	grep -qx CARRIER_BOOT_BEHIND_PIN=1 "$conf" && return 1
+	grep -qw 'marathon\.carrier\.early=1' /proc/cmdline && return 1
+	dev_image || grep -qw 'marathon\.unattended=1' /proc/cmdline
 }
 
 remote_start() {
@@ -114,9 +126,9 @@ pin_pad() {
 		kill $pid
 	fi
 	wait $pid
-	ok=$?
 	rm -f "$pad" "$said"
-	[ "$line" = open ] || return $ok
+	# A clean exit without the explicit success message is not a PIN.
+	[ "$line" = open ]
 }
 
 # unl0kr reads touchscreens through libinput, which 71-marathon-touch.rules
@@ -136,35 +148,28 @@ touch_for_shell() {
 	udevadm trigger --action=change --subsystem-match=input --property-match=ID_INPUT_TOUCHSCREEN=1 --settle
 }
 
-unlock() {
-	# Already open: a failed attempt left it, or the initramfs debug shell
-	# opened it over USB for an unattended test boot.
-	cryptsetup status "$name" > /dev/null 2>&1 && return 0
-	echo | $open 2> /dev/null && return 0
-	# The input drivers may still be probing.
-	n=0
-	while ! has_keyboard && ! has_touchscreen && [ $n -lt 20 ]; do
-		sleep 0.5
-		n=$((n + 1))
-	done
-	remote_start
+# Mapper state permits mounting, not unlocking the shell session. Only
+# the developer helper's marker vouches for its own verified PIN.
+confirmed_mapper() {
+	cryptsetup status "$name" > /dev/null 2>&1 || return 1
+	if dev_image && [ -e "$remote" ]; then
+		pin_typed=1
+	fi
+}
+
+prompt_for_pin() {
 	prompt="Enter PIN"
 	while :; do
-		if [ -e "$remote" ]; then
-			pin_typed=1
-			return 0
-		fi
-		cryptsetup status "$name" > /dev/null 2>&1 && return 0
+		confirmed_mapper && return 0
 		# Plymouth reads only keyboards.
 		if has_keyboard && plymouth --ping 2> /dev/null; then
-			plymouth ask-for-password --prompt="$prompt" --number-of-tries=1 --command="$open" && pin_typed=1 && return 0
+			mkdir -p "${asking%/*}"
+			plymouth ask-for-password --prompt="$prompt" --number-of-tries=1 --command="$open" &
+			echo $! > "$asking"
+			wait $! && pin_typed=1 && return 0
 		elif [ -z "${pad_failed:-}" ]; then
 			pin_pad && pin_typed=1 && return 0
-			# A PIN opened /home and the pad died on its way out.
-			if cryptsetup status "$name" > /dev/null 2>&1; then
-				pin_typed=1
-				return 0
-			fi
+			confirmed_mapper && return 0
 			# Stopped by marathon-carrier-home-unlock, or failed.
 			if [ ! -e "$remote" ]; then
 				log "the PIN pad failed; unl0kr asks instead"
@@ -181,6 +186,54 @@ unlock() {
 		prompt="Wrong PIN. Try again"
 		sleep 1
 	done
+}
+
+# An eligible image shares one deadline across the graphical pad and any
+# fallback. The worker runs in timeout's process group so a timeout also
+# stops the FIFO reader and both sides of the unl0kr pipeline.
+if [ "${1:-}" = prompt-only ]; then
+	goes_on_alone || exit 1
+	trap 'wait; exit 1' TERM
+	if prompt_for_pin; then
+		# Distinguish a verified PIN from a mapper open without confirmation.
+		[ "${pin_typed:-}" = 1 ] && exit 10
+		exit 0
+	fi
+	exit 1
+fi
+
+unlock() {
+	# Already open: a failed attempt left it, or the initramfs debug shell
+	# opened it over USB for an unattended test boot.
+	cryptsetup status "$name" > /dev/null 2>&1 && return 0
+	echo | $open 2> /dev/null && return 0
+	# The input drivers may still be probing.
+	n=0
+	while ! has_keyboard && ! has_touchscreen && [ $n -lt 20 ]; do
+		sleep 0.5
+		n=$((n + 1))
+	done
+	remote_start
+	if ! goes_on_alone; then
+		prompt_for_pin
+		return
+	fi
+	rc=0
+	timeout -k 5 180 "$0" prompt-only || rc=$?
+	# A real unlock can complete during prompt cleanup. Never mark the boot
+	# as PIN-unlocked or mount protected home without an open mapper.
+	if cryptsetup status "$name" > /dev/null 2>&1; then
+		# A timed-out or unconfirmed prompt cannot unlock the shell session.
+		[ "$rc" = 10 ] && pin_typed=1
+		return 0
+	fi
+	case "$rc" in
+	124|137)
+		plymouth quit 2> /dev/null
+		log "no PIN typed, starting without /home"
+		;;
+	esac
+	return 1
 }
 
 # On the phone, so each one gets its own volume key. The file is sparse and
@@ -203,6 +256,7 @@ create() {
 if [ -e "$container" ]; then
 	unlock
 	ok=$?
+	rm -f "$pad" "$asking" "${pad%/*}/pin-pad.out"
 	remote_stop
 	touch_for_shell
 	# The splash stays until the shell, where the pad or unl0kr had the screen.

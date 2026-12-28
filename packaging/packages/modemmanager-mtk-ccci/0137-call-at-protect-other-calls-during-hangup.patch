@@ -1,0 +1,123 @@
+Subject: [PATCH] call-at: do not use global hangup for a selective release
+
+A waiting or concurrent call must never fall back to CHUP or ATH.
+
+diff --git a/src/mm-call-at.c b/src/mm-call-at.c
+--- a/src/mm-call-at.c
++++ b/src/mm-call-at.c
+@@ -27,6 +27,8 @@
+ #include <libmm-glib.h>
+ 
+ #include "mm-call-at.h"
++#include "mm-call-list.h"
++#include "mm-iface-modem-voice.h"
+ #include "mm-base-modem-at.h"
+ #include "mm-base-modem.h"
+ #include "mm-modem-helpers.h"
+@@ -228,6 +230,50 @@
+     return g_task_propagate_boolean (G_TASK (res), error);
+ }
+ 
++typedef struct {
++    MMBaseCall *target;
++    gboolean    other_live;
++} HangupScope;
++
++static void
++find_other_live_call (MMBaseCall *call,
++                      gpointer    user_data)
++{
++    HangupScope *scope = user_data;
++    MMCallState state = mm_base_call_get_state (call);
++
++    if (call != scope->target &&
++        state != MM_CALL_STATE_UNKNOWN &&
++        state != MM_CALL_STATE_TERMINATED)
++        scope->other_live = TRUE;
++}
++
++/* An unaddressed AT hangup may drop an unrelated active or held call. */
++static gboolean
++needs_targeted_hangup (MMCallAt *self)
++{
++    g_autoptr(MMCallList) list = NULL;
++    HangupScope scope = { MM_BASE_CALL (self), FALSE };
++
++    if (mm_base_call_get_state (scope.target) == MM_CALL_STATE_WAITING)
++        return TRUE;
++    if (!MM_IS_IFACE_MODEM_VOICE (self->priv->modem))
++        return TRUE;
++
++    g_object_get (self->priv->modem, MM_IFACE_MODEM_VOICE_CALL_LIST, &list, NULL);
++    if (!list)
++        return TRUE;
++    mm_call_list_foreach (list, find_other_live_call, &scope);
++    return scope.other_live;
++}
++
++static gboolean
++unaddressed_hangup_allowed (GTask *task)
++{
++    return !g_task_get_task_data (task) &&
++           !needs_targeted_hangup (g_task_get_source_object (task));
++}
++
+ static void
+ ath_ready (MMBaseModem  *modem,
+            GAsyncResult *res,
+@@ -252,6 +298,11 @@
+ 
+     mm_base_modem_at_command_finish (modem, res, &error);
+     if (error) {
++        if (!unaddressed_hangup_allowed (task)) {
++            g_task_return_error (task, error);
++            g_object_unref (task);
++            return;
++        }
+         /* A modem without +CHUP still takes ATH */
+         mm_obj_warn (g_task_get_source_object (task), "couldn't hang up with +CHUP: %s", error->message);
+         g_error_free (error);
+@@ -267,6 +318,13 @@
+ {
+     MMCallAt *self;
+ 
++    if (!unaddressed_hangup_allowed (task)) {
++        g_task_return_new_error (task, MM_CORE_ERROR, MM_CORE_ERROR_WRONG_STATE,
++                                 "No safe targeted hangup is available for this call");
++        g_object_unref (task);
++        return;
++    }
++
+     self = MM_CALL_AT (g_task_get_source_object (task));
+     mm_base_modem_at_command (self->priv->modem,
+                               "+CHUP",
+@@ -290,6 +348,11 @@
+     if (error) {
+         mm_obj_warn (self, "couldn't hangup single call with call id '%u': %s",
+                      mm_base_call_get_index (MM_BASE_CALL (self)), error->message);
++        if (!unaddressed_hangup_allowed (task)) {
++            g_task_return_error (task, error);
++            g_object_unref (task);
++            return;
++        }
+         g_error_free (error);
+         chup_fallback (task);
+         return;
+@@ -310,6 +373,8 @@
+     MMCallState  state;
+ 
+     task = g_task_new (self, NULL, callback, user_data);
++    /* Keep this restriction through async completion even if a call ends. */
++    g_task_set_task_data (task, GINT_TO_POINTER (needs_targeted_hangup (self)), NULL);
+ 
+     /* +CHLD=1x releases a specific call that is up, held or waiting (3GPP TS
+      * 27.007); one still being dialled or ringing is hung up with +CHUP.
+@@ -333,7 +398,7 @@
+         return;
+     }
+ 
+-    /* otherwise terminate all */
++    /* A solitary call may use the modem-wide fallback. */
+     chup_fallback (task);
+ }
+ 
