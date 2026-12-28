@@ -1,13 +1,13 @@
 # Q25 session/profile policy; kernel, firmware and image layout are separate.
 pkgname=device-zinwa-q25-marathon
 pkgver=1.0.0
-pkgrel=102
+pkgrel=103
 pkgdesc="Zinwa Q25 Marathon session, UI profile and hardware services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
 license="Apache-2.0"
 options="!check"
-depends="device-zinwa-q25 marathon-android marathon-phone>=1.0.0-r3 q25-gpu-render mt6789-platform>=1.0.0-r3
+depends="coreutils device-zinwa-q25 marathon-android marathon-phone>=1.0.0-r3 q25-gpu-render mt6789-platform>=1.0.0-r3
  q25-kernel-modules>=7.0.0-r40 q25-connsys-firmware upower-q25 q25-modem q25-gnss-firmware
  marathon-gnssd libcamera>=999990.8.0 libcamera-gstreamer cryptsetup pipewire-filter-graph
  pipewire-filter-graph-builtin neard neard-systemd"
@@ -166,7 +166,7 @@ f4e4daf08d98e11c9395d3cc89f48cf1b393f3e12d400fadb6e4010a2cf75304e8d6c55642c9915f
 3468e6756294726d6f11e4a4fcf55c824833df31b2b1351da50b28f766ac8820a116f9224feef98c36ac505afa5b4e7c1b0868fec6541cd6fa2c1f7dba6f1aee  q25-root-dio.service
 63df205323a38c534decdc6a030e872f4c5997778aabed08a619151361d7c1531c90275938511c61a6c1bdb1c75d0739b7d00567bde2ea33c6ba11c952352fa0  q25-root-grow
 f766f1bc324c44bdbf7c3f5efb513d84a5e4a2ed381edb54207bf2e130d22b8cfd2d86e5596c34029eeb8649e0c891dd61d89205529e6ddfc374c5f9cc0f5cfd  q25-root-grow.service
-decdc322dc0b9733da6de46030410827a512411b20a821a6a1d170332345869271f37cc0415793e6d72601c3e8a5db900e46d9b7392b48ef37f687db07f7198b  q25-home-crypt
+d41df1c6e82ca26e464786c01c9b5d3e7044fd59a376fcc970af6d0faec31bfc8a3fa78fa4b2608ec9bba2ae11744124c324fb6111e35da4f079070eab8166d5  q25-home-crypt
 4022a4601edc85a627a739c1e94c3edcc22fe72535b782a2f5686c71bc72295d8433e9fdb9af55ffa6e0e65462664b5e06fa185b3b177a9d63277184908bb60a  q25-home-crypt.service
 b56de27623880c795d38953f99745947e8e394356f80a78c435726309efff6ff99e54db53eb235fb62cdcc36032a3e105525b69249200af8eab7ad46d6965458  q25-platform-prepare
 e8cedde5a11b32a8e4bda8fb17ba23d0e064e73504eb82b0a440c8c22dc89b1ab7857bae4d60ef465d33d55c58165d8f0687db0f330e606f91523a04165e59f5  q25-platform-prepare.service

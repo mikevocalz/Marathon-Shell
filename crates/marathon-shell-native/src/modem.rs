@@ -121,36 +121,11 @@ pub mod qobject {
         fn answer_waiting(self: Pin<&mut Modem>, end_current: bool);
         #[qinvokable]
         #[cxx_name = "declineWaiting"]
-        fn decline_waiting(mut self: Pin<&mut Self>) {
-        let Some(waiting) = self.other.as_ref().filter(|o| o.state == "waiting") else {
-            return;
-        };
-        let Some(path) = waiting.path.clone() else {
-            return self.call_action_failed();
-        };
-        if simulated(&path) {
-            self.as_mut().waiting_declined(&path);
-            return self.other_over();
-        }
-        self.command(Command::Call(path, CallAction::DeclineWaiting));
-    }
-
-    fn waiting_declined(mut self: Pin<&mut Self>, path: &str) {
-        if !self.is_other(path) {
-            return;
-        }
-        if let Some(logged) = self
-            .as_mut()
-            .rust_mut()
-            .other
-            .as_mut()
-            .and_then(|o| o.logged.as_mut())
-        {
-            logged.rejected = true;
-        }
-    }
-
-    fn merge_calls(self: &Modem);
+        fn decline_waiting(self: Pin<&mut Modem>);
+        /// Joins the call on hold to the one in front.
+        #[qinvokable]
+        #[cxx_name = "mergeCalls"]
+        fn merge_calls(self: &Modem);
         #[qsignal]
         #[cxx_name = "callAudioChanged"]
         fn call_audio_changed(self: Pin<&mut Self>);
@@ -660,9 +635,11 @@ impl Modem {
     }
 
     fn hangup(mut self: Pin<&mut Self>) {
-        if let Some(paths) =
-            conference_releases(self.call.as_deref(), self.call_multiparty, self.other.as_ref())
-        {
+        if let Some(paths) = conference_releases(
+            self.call.as_deref(),
+            self.call_multiparty,
+            self.other.as_ref(),
+        ) {
             // End only the two confirmed participants, and leave them visible
             // until the modem reports termination. Never use HangupAll here.
             for path in paths {
@@ -778,7 +755,21 @@ impl Modem {
     }
 
     fn decline_waiting(mut self: Pin<&mut Self>) {
-        if self.other.as_ref().is_none_or(|o| o.state != "waiting") {
+        let Some(waiting) = self.other.as_ref().filter(|o| o.state == "waiting") else {
+            return;
+        };
+        let Some(path) = waiting.path.clone() else {
+            return self.call_action_failed();
+        };
+        if simulated(&path) {
+            self.as_mut().waiting_declined(&path);
+            return self.other_over();
+        }
+        self.command(Command::Call(path, CallAction::DeclineWaiting));
+    }
+
+    fn waiting_declined(mut self: Pin<&mut Self>, path: &str) {
+        if !self.is_other(path) {
             return;
         }
         if let Some(logged) = self
@@ -790,7 +781,6 @@ impl Modem {
         {
             logged.rejected = true;
         }
-        self.end_other();
     }
 
     fn merge_calls(&self) {
@@ -1008,12 +998,19 @@ impl Modem {
     }
 
     fn discard_dial(mut self: Pin<&mut Self>, path: OwnedObjectPath) {
-        self.as_mut().rust_mut().discarded_dials.insert(path.to_string());
+        self.as_mut()
+            .rust_mut()
+            .discarded_dials
+            .insert(path.to_string());
         self.command(Command::DiscardCall(path));
     }
 
     fn dial_create_failed(mut self: Pin<&mut Self>, serial: u64, reason: &str) {
-        if self.pending_dial.as_ref().is_none_or(|d| d.serial != serial) {
+        if self
+            .pending_dial
+            .as_ref()
+            .is_none_or(|d| d.serial != serial)
+        {
             return;
         }
         let cancelled = self
@@ -1102,7 +1099,11 @@ impl Modem {
         let mut rust = self.as_mut().rust_mut();
         if rust.call.as_deref() == Some(path) {
             rust.call_multiparty = multiparty;
-        } else if let Some(other) = rust.other.as_mut().filter(|o| o.path.as_deref() == Some(path)) {
+        } else if let Some(other) = rust
+            .other
+            .as_mut()
+            .filter(|o| o.path.as_deref() == Some(path))
+        {
             other.multiparty = multiparty;
         } else {
             return;
@@ -2129,7 +2130,8 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
                 qt.queue(move |obj| obj.call_number(&path, &number)).ok();
             }
             Some(Event::CallMultiparty(path, multiparty)) => {
-                qt.queue(move |obj| obj.call_multiparty_changed(&path, multiparty)).ok();
+                qt.queue(move |obj| obj.call_multiparty_changed(&path, multiparty))
+                    .ok();
             }
         }
         let registered = matches!(state.registration, 1 | 5);
@@ -2584,7 +2586,7 @@ async fn act(
     let Some(path) = state.path.clone() else {
         if let Command::Dial(_, serial) = command {
             qt.queue(move |obj| obj.dial_create_failed(serial, &fl!("modem-none")))
-            .ok();
+                .ok();
         }
         return Ok(());
     };
@@ -2620,12 +2622,14 @@ async fn act(
             .await;
             match created {
                 Ok(call) => {
-                    qt.queue(move |obj| obj.dial_created(serial, call, &number)).ok();
+                    qt.queue(move |obj| obj.dial_created(serial, call, &number))
+                        .ok();
                     Ok(())
                 }
                 Err(e) => {
                     let reason = format!("CreateCall: {e}");
-                    qt.queue(move |obj| obj.dial_create_failed(serial, &reason)).ok();
+                    qt.queue(move |obj| obj.dial_create_failed(serial, &reason))
+                        .ok();
                     Err(e)
                 }
             }
@@ -2633,7 +2637,12 @@ async fn act(
         Command::DiscardCall(call) => {
             // Start was never called, so deleting this object needs no AT
             // hangup and cannot release an existing conversation.
-            VoiceProxy::builder(bus).path(path).build().await?.delete_call(&call).await
+            VoiceProxy::builder(bus)
+                .path(path)
+                .build()
+                .await?
+                .delete_call(&call)
+                .await
         }
         Command::Call(call, action) => {
             let call = CallProxy::builder(bus).path(call).build().await?;
@@ -3082,9 +3091,10 @@ trait Call {
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{
-        add_check_route, call_change, call_json, changes_places, firmware_missing, gsm_settings,
-        is_check_route, is_emergency, mm_enum, network_type, set_data, state_name, Event,
-        conference_releases, LoggedCall, OtherCall, SavedSettings, Snapshot, POWER_LOW, POWER_ON,
+        add_check_route, call_change, call_json, changes_places, conference_releases,
+        firmware_missing, gsm_settings, is_check_route, is_emergency, mm_enum, network_type,
+        set_data, state_name, Event, LoggedCall, OtherCall, SavedSettings, Snapshot, POWER_LOW,
+        POWER_ON,
     };
 
     #[test]
