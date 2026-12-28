@@ -296,8 +296,8 @@ TestCase {
 
         Telephony.setState("held");
         Telephony.setCalls(conference.map(call => Object.assign({}, call, {
-                    state: "held"
-                })));
+                state: "held"
+            })));
         verify(page.joined);
         verify(!findChild(page, "addButton").enabled);
         findChild(page, "endCallButton").clicked(null);

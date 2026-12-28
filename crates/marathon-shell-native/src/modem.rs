@@ -257,13 +257,13 @@ pub struct ModemRust {
     firmware_missing: Vec<String>,
 }
 
-/// CreateCall creates a D-Bus object but does not dial until Start.
+/// `CreateCall` creates a D-Bus object but does not dial until `Start`.
 struct PendingDial {
     serial: u64,
     cancelled: bool,
 }
 
-/// Consume only our own CreateCall reply. A cancelled or superseded
+/// Consume only our own `CreateCall` reply. A cancelled or superseded
 /// request must never reach the modem's Start operation.
 fn should_start_dial(pending: &mut Option<PendingDial>, serial: u64) -> Option<bool> {
     if pending.as_ref().is_none_or(|d| d.serial != serial) {
@@ -2644,41 +2644,7 @@ async fn act(
                 .delete_call(&call)
                 .await
         }
-        Command::Call(call, action) => {
-            let call = CallProxy::builder(bus).path(call).build().await?;
-            match action {
-                CallAction::Start => refused(qt, call.start().await),
-                CallAction::DeclineWaiting => {
-                    let path = call.inner().path().to_string();
-                    match call.hangup().await {
-                        Ok(()) => {
-                            qt.queue(move |obj| obj.waiting_declined(&path)).ok();
-                            Ok(())
-                        }
-                        err => refused(qt, err),
-                    }
-                }
-                CallAction::Accept => {
-                    let path = call.inner().path().to_string();
-                    let answer = call.accept().await;
-                    if answer.is_err() {
-                        qt.queue(move |obj| obj.answer_refused(&path)).ok();
-                    }
-                    answer
-                }
-                // A call ModemManager already ended may still be up at the modem.
-                CallAction::Hangup => match call.hangup().await {
-                    Ok(()) => Ok(()),
-                    Err(e) => {
-                        log::warn("modem", format_args!("hangup: {e}; ending every call"));
-                        hangup_all(bus, path).await
-                    }
-                },
-                CallAction::End => refused(qt, call.hangup().await),
-                CallAction::Dtmf(digit) => call.send_dtmf(&digit).await,
-                CallAction::Join => refused(qt, call.join_multiparty().await),
-            }
-        }
+        Command::Call(call, action) => act_on_call(bus, path, call, action, qt).await,
         Command::HangupAll => hangup_all(bus, path).await,
         Command::Next(end_current) => {
             let voice = VoiceProxy::builder(bus).path(path).build().await?;
@@ -2695,6 +2661,48 @@ async fn act(
         | Command::Inhibit(_)
         | Command::Wake(_)
         | Command::HoldOver => Ok(()),
+    }
+}
+
+async fn act_on_call(
+    bus: &zbus::Connection,
+    path: OwnedObjectPath,
+    call: String,
+    action: CallAction,
+    qt: &Qt,
+) -> zbus::Result<()> {
+    let call = CallProxy::builder(bus).path(call).build().await?;
+    match action {
+        CallAction::Start => refused(qt, call.start().await),
+        CallAction::DeclineWaiting => {
+            let path = call.inner().path().to_string();
+            match call.hangup().await {
+                Ok(()) => {
+                    qt.queue(move |obj| obj.waiting_declined(&path)).ok();
+                    Ok(())
+                }
+                err => refused(qt, err),
+            }
+        }
+        CallAction::Accept => {
+            let path = call.inner().path().to_string();
+            let answer = call.accept().await;
+            if answer.is_err() {
+                qt.queue(move |obj| obj.answer_refused(&path)).ok();
+            }
+            answer
+        }
+        // A call ModemManager already ended may still be up at the modem.
+        CallAction::Hangup => match call.hangup().await {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                log::warn("modem", format_args!("hangup: {e}; ending every call"));
+                hangup_all(bus, path).await
+            }
+        },
+        CallAction::End => refused(qt, call.hangup().await),
+        CallAction::Dtmf(digit) => call.send_dtmf(&digit).await,
+        CallAction::Join => refused(qt, call.join_multiparty().await),
     }
 }
 
