@@ -5,7 +5,7 @@
 //! `PropertiesChanged` carries each change, so nothing is read again.
 
 use crate::i18n::fl;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -121,11 +121,36 @@ pub mod qobject {
         fn answer_waiting(self: Pin<&mut Modem>, end_current: bool);
         #[qinvokable]
         #[cxx_name = "declineWaiting"]
-        fn decline_waiting(self: Pin<&mut Modem>);
-        /// Joins the call on hold to the one in front.
-        #[qinvokable]
-        #[cxx_name = "mergeCalls"]
-        fn merge_calls(self: &Modem);
+        fn decline_waiting(mut self: Pin<&mut Self>) {
+        let Some(waiting) = self.other.as_ref().filter(|o| o.state == "waiting") else {
+            return;
+        };
+        let Some(path) = waiting.path.clone() else {
+            return self.call_action_failed();
+        };
+        if simulated(&path) {
+            self.as_mut().waiting_declined(&path);
+            return self.other_over();
+        }
+        self.command(Command::Call(path, CallAction::DeclineWaiting));
+    }
+
+    fn waiting_declined(mut self: Pin<&mut Self>, path: &str) {
+        if !self.is_other(path) {
+            return;
+        }
+        if let Some(logged) = self
+            .as_mut()
+            .rust_mut()
+            .other
+            .as_mut()
+            .and_then(|o| o.logged.as_mut())
+        {
+            logged.rejected = true;
+        }
+    }
+
+    fn merge_calls(self: &Modem);
         #[qsignal]
         #[cxx_name = "callAudioChanged"]
         fn call_audio_changed(self: Pin<&mut Self>);
@@ -243,6 +268,10 @@ pub struct ModemRust {
     speakerphone: bool,
     call_muted: bool,
     call: Option<String>,
+    dial_serial: u64,
+    pending_dial: Option<PendingDial>,
+    discarded_dials: HashSet<String>,
+    call_multiparty: bool,
     logged: Option<LoggedCall>,
     /// A second call: waiting, on hold, or joined to the first.
     other: Option<OtherCall>,
@@ -251,6 +280,21 @@ pub struct ModemRust {
     calls: QString,
     actor: Option<Sender<Command>>,
     firmware_missing: Vec<String>,
+}
+
+/// CreateCall creates a D-Bus object but does not dial until Start.
+struct PendingDial {
+    serial: u64,
+    cancelled: bool,
+}
+
+/// Consume only our own CreateCall reply. A cancelled or superseded
+/// request must never reach the modem's Start operation.
+fn should_start_dial(pending: &mut Option<PendingDial>, serial: u64) -> Option<bool> {
+    if pending.as_ref().is_none_or(|d| d.serial != serial) {
+        return None;
+    }
+    pending.take().map(|d| !d.cancelled)
 }
 
 /// The call being logged for the history: who, which way, when.
@@ -267,6 +311,7 @@ struct OtherCall {
     path: Option<String>,
     number: String,
     state: String,
+    multiparty: bool,
     logged: Option<LoggedCall>,
 }
 
@@ -276,11 +321,31 @@ fn changes_places(front: &str, other: &str) -> bool {
     other == "active" && front != "active"
 }
 
+/// A conference ends as a pair whether it is active or held. Two active
+/// calls alone are not proof of a conference: state changes can race.
+fn conference_releases<'a>(
+    front: Option<&'a str>,
+    front_multiparty: bool,
+    other: Option<&'a OtherCall>,
+) -> Option<[&'a str; 2]> {
+    let front = front?;
+    let other = other?;
+    let peer = other.path.as_deref()?;
+    (front_multiparty && other.multiparty && !over(&other.state) && front != peer)
+        .then_some([peer, front])
+}
+
 /// One call as QML reads it.
-fn call_json(number: &str, state: &str, logged: Option<&LoggedCall>) -> serde_json::Value {
+fn call_json(
+    number: &str,
+    state: &str,
+    logged: Option<&LoggedCall>,
+    multiparty: bool,
+) -> serde_json::Value {
     serde_json::json!({
         "number": number,
         "state": state,
+        "multiparty": multiparty,
         "incoming": logged.is_some_and(|l| l.incoming),
         "answeredMs": logged.and_then(|l| l.answered_ms).unwrap_or(0),
     })
@@ -372,7 +437,8 @@ enum Command {
     /// Data roaming allowed: written to the profile at once.
     Roaming(bool),
     Modes(u32),
-    Dial(String),
+    Dial(String, u64),
+    DiscardCall(OwnedObjectPath),
     /// Powers the radio on for an emergency call to the number, then dials it.
     Wake(String),
     /// The emergency hold may have run out.
@@ -387,7 +453,9 @@ enum Command {
 }
 
 enum CallAction {
+    Start,
     Accept,
+    DeclineWaiting,
     Hangup,
     /// Hangs up this call and no other.
     End,
@@ -523,24 +591,36 @@ impl Modem {
             self.as_mut().rust_mut().other = Some(front);
             self.as_mut().rust_mut().call_state = QString::from("idle");
         }
+        self.as_mut().rust_mut().pending_dial = None;
         // The call screen opens at once; ModemManager's call states follow.
         self.as_mut().set_active_number(&number.to_string());
         self.as_mut().set_call_state("dialing");
         let number = number.to_string();
-        self.command(if emergency {
-            Command::Wake(number)
+        if emergency {
+            self.command(Command::Wake(number));
         } else {
-            Command::Dial(number)
+            self.begin_dial(number);
+        }
+    }
+
+    fn begin_dial(mut self: Pin<&mut Self>, number: String) {
+        let mut rust = self.as_mut().rust_mut();
+        rust.dial_serial = rust.dial_serial.wrapping_add(1);
+        let serial = rust.dial_serial;
+        rust.pending_dial = Some(PendingDial {
+            serial,
+            cancelled: false,
         });
+        self.command(Command::Dial(number, serial));
     }
 
     /// Dials once the radio is on, unless the call was given up meanwhile.
-    fn dial_woken(&self, number: &str) {
+    fn dial_woken(self: Pin<&mut Self>, number: &str) {
         if self.call_state.to_string() == "dialing"
             && self.call.is_none()
             && self.active_number.to_string() == number
         {
-            self.command(Command::Dial(number.to_owned()));
+            self.begin_dial(number.to_owned());
         }
     }
 
@@ -580,13 +660,26 @@ impl Modem {
     }
 
     fn hangup(mut self: Pin<&mut Self>) {
-        // Joined calls end together.
-        if self.other.as_ref().is_some_and(|o| o.state == "active") {
-            self.as_mut().end_other();
+        if let Some(paths) =
+            conference_releases(self.call.as_deref(), self.call_multiparty, self.other.as_ref())
+        {
+            // End only the two confirmed participants, and leave them visible
+            // until the modem reports termination. Never use HangupAll here.
+            for path in paths {
+                if !simulated(path) {
+                    self.command(Command::Call(path.to_owned(), CallAction::End));
+                }
+            }
+            return;
         }
-        // With no call of ours the modem may still have one: end call ends it.
         let Some(call) = self.call.clone() else {
-            self.command(Command::HangupAll);
+            if let Some(pending) = self.as_mut().rust_mut().pending_dial.as_mut() {
+                pending.cancelled = true;
+                return;
+            }
+            if self.call_state.to_string() != "dialing" && self.other.is_none() {
+                self.command(Command::HangupAll);
+            }
             self.set_call_state("idle");
             return;
         };
@@ -596,12 +689,12 @@ impl Modem {
             }
         }
         if !simulated(&call) {
-            let end = if self.other.is_some() {
-                CallAction::End
-            } else {
-                CallAction::Hangup
-            };
-            self.command(Command::Call(call, end));
+            if self.other.is_some() {
+                // Keep both calls until the modem confirms which one ended.
+                self.command(Command::Call(call, CallAction::End));
+                return;
+            }
+            self.command(Command::Call(call, CallAction::Hangup));
         }
         self.set_call_state("idle");
     }
@@ -614,6 +707,7 @@ impl Modem {
             path: rust.call.take(),
             number,
             state,
+            multiparty: std::mem::take(&mut rust.call_multiparty),
             logged: rust.logged.take(),
         }
     }
@@ -623,6 +717,7 @@ impl Modem {
         let state = QString::from(call.state.as_str());
         let mut rust = self.as_mut().rust_mut();
         rust.call = call.path;
+        rust.call_multiparty = call.multiparty;
         rust.logged = call.logged;
         rust.call_state = state.clone();
         self.as_mut().set_active_number(&call.number);
@@ -638,6 +733,7 @@ impl Modem {
                 &self.active_number.to_string(),
                 &front,
                 self.logged.as_ref(),
+                self.call_multiparty,
             ));
         }
         if let Some(other) = &self.other {
@@ -645,6 +741,7 @@ impl Modem {
                 &other.number,
                 &other.state,
                 other.logged.as_ref(),
+                other.multiparty,
             ));
         }
         let calls = QString::from(serde_json::Value::from(calls).to_string().as_str());
@@ -855,6 +952,7 @@ impl Modem {
             self.as_mut().set_speakerphone(false);
             self.as_mut().set_call_muted(false);
             self.as_mut().rust_mut().call = None;
+            self.as_mut().rust_mut().call_multiparty = false;
             self.as_mut().set_active_number("");
             if let Some(call) = self.as_mut().rust_mut().logged.take() {
                 self.call_ended(
@@ -894,7 +992,48 @@ impl Modem {
         }
     }
 
+    fn dial_created(mut self: Pin<&mut Self>, serial: u64, path: OwnedObjectPath, number: &str) {
+        let start = should_start_dial(&mut self.as_mut().rust_mut().pending_dial, serial);
+        match start {
+            None => return self.discard_dial(path),
+            Some(false) => {
+                self.as_mut().discard_dial(path);
+                return self.set_call_state("idle");
+            }
+            Some(true) => {}
+        }
+        let path = path.to_string();
+        self.as_mut().call_added(path.clone(), false, number);
+        self.command(Command::Call(path, CallAction::Start));
+    }
+
+    fn discard_dial(mut self: Pin<&mut Self>, path: OwnedObjectPath) {
+        self.as_mut().rust_mut().discarded_dials.insert(path.to_string());
+        self.command(Command::DiscardCall(path));
+    }
+
+    fn dial_create_failed(mut self: Pin<&mut Self>, serial: u64, reason: &str) {
+        if self.pending_dial.as_ref().is_none_or(|d| d.serial != serial) {
+            return;
+        }
+        let cancelled = self
+            .as_mut()
+            .rust_mut()
+            .pending_dial
+            .take()
+            .is_some_and(|d| d.cancelled);
+        if self.call.is_none() && self.call_state.to_string() == "dialing" {
+            self.as_mut().set_call_state("idle");
+        }
+        if !cancelled {
+            self.call_failed(&QString::from(reason));
+        }
+    }
+
     fn call_added(mut self: Pin<&mut Self>, path: String, incoming: bool, number: &str) {
+        if self.discarded_dials.contains(&path) {
+            return;
+        }
         if incoming && !over(&self.call_state.to_string()) {
             if self.call.as_deref() == Some(path.as_str()) || self.is_other(&path) {
                 return;
@@ -915,19 +1054,23 @@ impl Modem {
                 path: Some(path),
                 number: number.to_owned(),
                 state: "waiting".to_owned(),
+                multiparty: false,
                 logged: Some(logged),
             });
             self.as_mut().show_calls();
             self.waiting_call(&QString::from(number));
         } else if incoming {
             self.as_mut().rust_mut().call = Some(path);
+            self.as_mut().rust_mut().call_multiparty = false;
             self.as_mut().rust_mut().logged = Some(LoggedCall::ringing(number));
             self.as_mut().set_active_number(number);
             self.as_mut().incoming_call(&QString::from(number));
             self.set_call_state("incoming");
-        } else if self.call.is_none() {
-            // An outgoing call is adopted here whenever CreateCall's reply is late.
+        } else if self.call.is_none() && self.pending_dial.is_none() {
+            // A locally originated call is adopted by dial_created; the
+            // generic object notification must not outrun the cancel decision.
             self.as_mut().rust_mut().call = Some(path);
+            self.as_mut().rust_mut().call_multiparty = false;
             if self.active_number.is_empty() {
                 self.as_mut().set_active_number(number);
             }
@@ -955,6 +1098,18 @@ impl Modem {
         self.set_active_number(number);
     }
 
+    fn call_multiparty_changed(mut self: Pin<&mut Self>, path: &str, multiparty: bool) {
+        let mut rust = self.as_mut().rust_mut();
+        if rust.call.as_deref() == Some(path) {
+            rust.call_multiparty = multiparty;
+        } else if let Some(other) = rust.other.as_mut().filter(|o| o.path.as_deref() == Some(path)) {
+            other.multiparty = multiparty;
+        } else {
+            return;
+        }
+        self.show_calls();
+    }
+
     fn is_other(&self, path: &str) -> bool {
         self.other
             .as_ref()
@@ -963,6 +1118,12 @@ impl Modem {
 
     fn call_changed(mut self: Pin<&mut Self>, path: &str, state: Option<u32>) {
         let state = state_name(state);
+        if self.discarded_dials.contains(path) {
+            if over(state) {
+                self.as_mut().rust_mut().discarded_dials.remove(path);
+            }
+            return;
+        }
         if self.is_other(path) {
             return self.other_changed(state);
         }
@@ -1728,6 +1889,7 @@ enum Event {
     CallChanged(String, Option<u32>),
     /// The caller's number, which can come after the call does.
     CallNumber(String, String),
+    CallMultiparty(String, bool),
     NmDevices,
     NmState(OwnedObjectPath, u32),
     /// `NetworkManager`'s WWAN switch, off in airplane mode.
@@ -1950,6 +2112,11 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
                 let followed = path.to_string();
                 qt.queue(move |obj| obj.call_added(path.to_string(), incoming, &number))
                     .ok();
+                if let Some(multiparty) = props.get("Multiparty").and_then(mm_bool) {
+                    let followed = followed.clone();
+                    qt.queue(move |obj| obj.call_multiparty_changed(&followed, multiparty))
+                        .ok();
+                }
                 if let Some(state) = call_state.filter(|s| !matches!(s, 0 | 3 | 6)) {
                     qt.queue(move |obj| obj.call_changed(&followed, Some(state)))
                         .ok();
@@ -1960,6 +2127,9 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
             }
             Some(Event::CallNumber(path, number)) => {
                 qt.queue(move |obj| obj.call_number(&path, &number)).ok();
+            }
+            Some(Event::CallMultiparty(path, multiparty)) => {
+                qt.queue(move |obj| obj.call_multiparty_changed(&path, multiparty)).ok();
             }
         }
         let registered = matches!(state.registration, 1 | 5);
@@ -2314,8 +2484,7 @@ fn text(value: &OwnedValue) -> Option<String> {
     String::try_from(value.try_clone().ok()?).ok()
 }
 
-/// A call's changed properties as events: its state, and its number once
-/// the network has given it (caller ID can follow the call).
+/// A call's changed state, conference membership and caller number.
 fn call_change(path: &str, changed: &HashMap<String, OwnedValue>) -> Vec<Event> {
     let mut events = Vec::new();
     if let Some(number) = changed
@@ -2325,10 +2494,17 @@ fn call_change(path: &str, changed: &HashMap<String, OwnedValue>) -> Vec<Event> 
     {
         events.push(Event::CallNumber(path.to_owned(), number));
     }
+    if let Some(multiparty) = changed.get("Multiparty").and_then(mm_bool) {
+        events.push(Event::CallMultiparty(path.to_owned(), multiparty));
+    }
     if let Some(state) = changed.get("State").and_then(mm_enum) {
         events.push(Event::CallChanged(path.to_owned(), Some(state)));
     }
     events
+}
+
+fn mm_bool(value: &OwnedValue) -> Option<bool> {
+    bool::try_from(value).ok()
 }
 
 fn mm_enum(value: &OwnedValue) -> Option<u32> {
@@ -2406,6 +2582,10 @@ async fn act(
     qt: &Qt,
 ) -> zbus::Result<()> {
     let Some(path) = state.path.clone() else {
+        if let Command::Dial(_, serial) = command {
+            qt.queue(move |obj| obj.dial_create_failed(serial, &fl!("modem-none")))
+            .ok();
+        }
         return Ok(());
     };
     match command {
@@ -2428,39 +2608,47 @@ async fn act(
             }
             None => Ok(()),
         },
-        Command::Dial(number) => {
-            let voice = VoiceProxy::builder(bus).path(path).build().await?;
-            let created = voice
-                .create_call(HashMap::from([("number", Value::from(number.as_str()))]))
-                .await;
-            let call = match created {
-                Ok(call) => call,
+        Command::Dial(number, serial) => {
+            let created = async {
+                VoiceProxy::builder(bus)
+                    .path(path)
+                    .build()
+                    .await?
+                    .create_call(HashMap::from([("number", Value::from(number.as_str()))]))
+                    .await
+            }
+            .await;
+            match created {
+                Ok(call) => {
+                    qt.queue(move |obj| obj.dial_created(serial, call, &number)).ok();
+                    Ok(())
+                }
                 Err(e) => {
                     let reason = format!("CreateCall: {e}");
-                    qt.queue(move |mut obj| {
-                        // A call on hold for this one comes back to the front.
-                        if obj.call.is_none() && obj.call_state.to_string() == "dialing" {
-                            obj.as_mut().set_call_state("idle");
-                        }
-                        obj.call_failed(&QString::from(reason.as_str()));
-                    })
-                    .ok();
-                    return Err(e);
+                    qt.queue(move |obj| obj.dial_create_failed(serial, &reason)).ok();
+                    Err(e)
                 }
-            };
-            let added = call.to_string();
-            qt.queue(move |obj| obj.call_added(added, false, &number))
-                .ok();
-            CallProxy::builder(bus)
-                .path(call)
-                .build()
-                .await?
-                .start()
-                .await
+            }
+        }
+        Command::DiscardCall(call) => {
+            // Start was never called, so deleting this object needs no AT
+            // hangup and cannot release an existing conversation.
+            VoiceProxy::builder(bus).path(path).build().await?.delete_call(&call).await
         }
         Command::Call(call, action) => {
             let call = CallProxy::builder(bus).path(call).build().await?;
             match action {
+                CallAction::Start => refused(qt, call.start().await),
+                CallAction::DeclineWaiting => {
+                    let path = call.inner().path().to_string();
+                    match call.hangup().await {
+                        Ok(()) => {
+                            qt.queue(move |obj| obj.waiting_declined(&path)).ok();
+                            Ok(())
+                        }
+                        err => refused(qt, err),
+                    }
+                }
                 CallAction::Accept => {
                     let path = call.inner().path().to_string();
                     let answer = call.accept().await;
@@ -2477,7 +2665,7 @@ async fn act(
                         hangup_all(bus, path).await
                     }
                 },
-                CallAction::End => call.hangup().await,
+                CallAction::End => refused(qt, call.hangup().await),
                 CallAction::Dtmf(digit) => call.send_dtmf(&digit).await,
                 CallAction::Join => refused(qt, call.join_multiparty().await),
             }
@@ -2870,6 +3058,7 @@ async fn inhibit_calls(bus: &zbus::Connection) -> Option<zbus::OwnedFd> {
 )]
 trait Voice {
     fn create_call(&self, properties: HashMap<&str, Value<'_>>) -> zbus::Result<OwnedObjectPath>;
+    fn delete_call(&self, path: &OwnedObjectPath) -> zbus::Result<()>;
     fn hangup_all(&self) -> zbus::Result<()>;
     fn hold_and_accept(&self) -> zbus::Result<()>;
     fn hangup_and_accept(&self) -> zbus::Result<()>;
@@ -2895,8 +3084,28 @@ mod tests {
     use super::{
         add_check_route, call_change, call_json, changes_places, firmware_missing, gsm_settings,
         is_check_route, is_emergency, mm_enum, network_type, set_data, state_name, Event,
-        LoggedCall, SavedSettings, Snapshot, POWER_LOW, POWER_ON,
+        conference_releases, LoggedCall, OtherCall, SavedSettings, Snapshot, POWER_LOW, POWER_ON,
     };
+
+    #[test]
+    fn cancelled_or_superseded_dial_is_never_started() {
+        use super::{should_start_dial, PendingDial};
+        let mut pending = Some(PendingDial {
+            serial: 2,
+            cancelled: true,
+        });
+        assert_eq!(should_start_dial(&mut pending, 1), None);
+        assert!(pending.is_some());
+        assert_eq!(should_start_dial(&mut pending, 2), Some(false));
+        assert!(pending.is_none());
+        assert_eq!(should_start_dial(&mut pending, 2), None);
+        pending = Some(PendingDial {
+            serial: 3,
+            cancelled: false,
+        });
+        assert_eq!(should_start_dial(&mut pending, 3), Some(true));
+        assert!(pending.is_none());
+    }
 
     #[test]
     fn missing_modem_software_is_read_a_part_a_line() {
@@ -2969,13 +3178,54 @@ mod tests {
     fn a_call_tells_when_it_was_answered() {
         let mut logged = Some(LoggedCall::ringing("+15550100"));
         assert_eq!(
-            call_json("+15550100", "waiting", logged.as_ref())["answeredMs"],
+            call_json("+15550100", "waiting", logged.as_ref(), false)["answeredMs"],
             0
         );
         LoggedCall::track(&mut logged, "active", "+15550100", 5_000);
-        let shown = call_json("+15550100", "active", logged.as_ref());
+        let shown = call_json("+15550100", "active", logged.as_ref(), true);
         assert_eq!(shown["answeredMs"], 5_000);
         assert_eq!(shown["incoming"], true);
+        assert_eq!(shown["multiparty"], true);
+    }
+
+    #[test]
+    fn hanging_up_a_held_conference_targets_both_confirmed_paths() {
+        let mut peer = OtherCall {
+            path: Some("/c/2".into()),
+            number: "same number".into(),
+            state: "held".into(),
+            multiparty: true,
+            logged: None,
+        };
+        assert_eq!(
+            conference_releases(Some("/c/1"), true, Some(&peer)),
+            Some(["/c/2", "/c/1"])
+        );
+        assert_eq!(conference_releases(Some("/c/2"), true, Some(&peer)), None);
+        assert_eq!(conference_releases(None, true, Some(&peer)), None);
+        peer.multiparty = false;
+        peer.state = "active".into();
+        assert_eq!(conference_releases(Some("/c/1"), true, Some(&peer)), None);
+        peer.multiparty = true;
+        assert_eq!(conference_releases(Some("/c/1"), false, Some(&peer)), None);
+    }
+
+    #[test]
+    fn multiparty_updates_even_when_the_call_state_does_not() {
+        let change = |multiparty| {
+            std::collections::HashMap::from([(
+                "Multiparty".into(),
+                zbus::OwnedVariant::from(multiparty),
+            )])
+        };
+        assert!(matches!(
+            &call_change("/c/1", &change(true))[..],
+            [Event::CallMultiparty(path, true)] if path == "/c/1"
+        ));
+        assert!(matches!(
+            &call_change("/c/1", &change(false))[..],
+            [Event::CallMultiparty(path, false)] if path == "/c/1"
+        ));
     }
 
     #[test]

@@ -5,7 +5,9 @@ QtObject {
     property string callState: "idle"
     property string activeNumber: ""
     property bool hasModem: true
-    // [{number, state, incoming, answeredMs}], the one in front first.
+    property bool muted: false
+    property bool speaker: false
+    // [{number, state, incoming, answeredMs, multiparty}], the one in front first.
     property string calls: "[]"
     property var log: []
 
@@ -19,6 +21,8 @@ QtObject {
         callState = "idle";
         activeNumber = "";
         hasModem = true;
+        muted = false;
+        speaker = false;
         calls = "[]";
         log = [];
     }
@@ -63,10 +67,18 @@ QtObject {
     function sendDTMF(digit) {
         record("dtmf:" + digit);
     }
-    function setCallMuted(muted) {
-        record("mute:" + muted);
+    function isCallMuted() {
+        return muted;
+    }
+    function isSpeakerphoneOn() {
+        return speaker;
+    }
+    function setCallMuted(on) {
+        muted = on;
+        record("mute:" + on);
     }
     function setSpeakerphone(on) {
+        speaker = on;
         record("speaker:" + on);
     }
 }

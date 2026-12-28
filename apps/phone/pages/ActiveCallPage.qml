@@ -8,8 +8,11 @@ Page {
     id: root
 
     property var phone
-    property bool muted: false
-    property bool speaker: false
+
+    // Keep the call controls reachable from the emergency-only dialer.
+    backNavigation: !phone.emergencyCall
+    property bool muted: Telephony.isCallMuted()
+    property bool speaker: Telephony.isSpeakerphoneOn()
     property bool keypadOpen: false
     property string tones: ""
     property real now: Date.now()
@@ -29,9 +32,9 @@ Page {
     readonly property bool keypadBeside: keypadOpen && width > height
     readonly property real sideWidth: keypadBeside ? width - keypad.naturalWidth * keypad.scale - Theme.horizontalPageMargin : width
     readonly property bool held: phone.callState === "held"
-    readonly property bool joined: phone.otherCall !== null && phone.otherCall.state === "active" && connected
+    readonly property bool joined: phone.calls.length > 0 && phone.calls[0].multiparty === true && phone.otherCall !== null && phone.otherCall.multiparty === true
     // Two calls, one of them talking: joined calls go on hold together.
-    readonly property bool swaps: phone.otherCall !== null && phone.otherCall.state !== phone.callState
+    readonly property bool swaps: !joined && phone.otherCall !== null && phone.otherCall.state !== phone.callState
     // One row where the screen is wide, two on a tall one.
     readonly property bool oneRow: width > height
     readonly property real column: Math.round((sideWidth - 2 * Theme.paddingLarge) / (oneRow && !keypadOpen ? 5 : 3))
@@ -232,10 +235,12 @@ Page {
             CallButton {
                 name: "add"
                 width: root.column
-                enabled: (root.connected || root.held) && !root.joined
+                enabled: (root.connected || root.held) && !root.joined && !root.phone.emergencyCall && !root.phone.pageStack.busy
                 icon: root.phone.otherCall ? "image://theme/icon-m-people" : "image://theme/icon-m-add"
                 text: root.phone.otherCall ? qsTr("Join") : qsTr("Add call")
                 onClicked: {
+                    if (root.phone.emergencyCall)
+                        return;
                     if (root.phone.otherCall)
                         Telephony.mergeCalls();
                     else

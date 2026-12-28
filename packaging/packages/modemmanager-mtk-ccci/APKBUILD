@@ -27,7 +27,7 @@
 # Alpine's. Keep pkgver and _commit in sync with Alpine's modemmanager.
 pkgname=modemmanager-mtk-ccci
 pkgver=1.25.95_git20261005
-pkgrel=28
+pkgrel=29
 _commit=7f0bf17ab518cd78925cf7e53cc0d5c42f88b41a
 pkgdesc="ModemManager with MediaTek CCCI (SoC modem) support"
 url="https://www.freedesktop.org/wiki/Software/ModemManager"
@@ -88,6 +88,7 @@ source="https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/archive/$
 	0134-broadband-modem-release-mem1-after-text-mode-listing.patch
 	0135-broadband-modem-report-a-text-mode-part-that-cant-be-added.patch
 	0136-iface-modem-voice-tell-two-calls-with-the-same-number-apart.patch
+	0137-call-at-protect-other-calls-during-hangup.patch
 	"
 builddir="$srcdir"/ModemManager-$_commit
 
@@ -158,4 +159,5 @@ d80b6292175cb36e0939b02d53fa487c1da5d39c1afc1c6f3fc55839681737ba0e5399e3a70588cb
 fe40e65cbed192a6a2fd7f8d36f8c93d7c636bf3a927897a919a170b7b911363f6c4999331747c1a39e4ad537324a23127f0e4d5b2d09ffe230664144a900fea  0134-broadband-modem-release-mem1-after-text-mode-listing.patch
 1c9edbe309316c87eb68f0527e0a925600e6b6613bd28efa02718ec0eb8eeba6b9ac2209d990f416d893921d298d6881fd0e7b84ec2f38c81619d731b0b56c75  0135-broadband-modem-report-a-text-mode-part-that-cant-be-added.patch
 27918df7c146a1bafe54776ff4cb670286e86f09511ab918d015ada9aaf5bd39f90e8a774972c7f7bb4c513ab62cc6ed724fe41484fccefe9356324fe3e6064f  0136-iface-modem-voice-tell-two-calls-with-the-same-number-apart.patch
+d257d2289ddd1efc743370665d70832afb666566284e3055b956bff36ac18f2f3f1389bdcbf015009bebdeaaec07e789857c8ceedee0586f4c8e5bc12035ad2d  0137-call-at-protect-other-calls-during-hangup.patch
 "

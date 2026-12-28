@@ -86,6 +86,8 @@ runs:
         DEVICE: ${{ inputs.device }}
       run: |
         dist="$RUNNER_TEMP/mb/apkwork/distfiles"
+        tmp=
+        trap 'if [ -n "$tmp" ]; then rm -f -- "$tmp"; fi' EXIT
         aports=$(bash scripts/build-image.sh "$DEVICE" --plan | awk '$3 ~ /build-aport-apk.sh$/ { print $2 }')
         for l in $LABELS; do
           f=packaging/packages/$l/APKBUILD
@@ -100,19 +102,30 @@ runs:
             # shellcheck disable=SC1090,SC2154 # the APKBUILD's list, its names expanded
             want=$( (set +u; srcdir=/; . "$f" >/dev/null 2>&1; printf '%s\n' "$sha512sums") |
               awk -v n="$name" 'length($1) == 128 && $2 == n { print $1 }')
+            tmp=$(mktemp "$dist/.download.XXXXXX")
+            verified=
             for try in 1 2 3 4 5; do
-              curl -sSfL -o "$dist/$name" --retry 10 --retry-delay 30 --retry-all-errors "$url" || break
-              got=$(sha512sum < "$dist/$name" | cut -d' ' -f1)
-              [ -n "$want" ] && [ "$got" != "$want" ] || break
-              echo "::warning::$l: $name is not the file its APKBUILD names (try $try): $(file -b "$dist/$name" | cut -c1-80)"
-              rm -f "$dist/$name"
-              [ "$try" -lt 5 ] || { echo "::error::$l: $url never matched its checksum"; exit 1; }
-              sleep 30
+              curl -sSfL -o "$tmp" --retry 10 --retry-delay 30 --retry-all-errors "$url" || break
+              [ -s "$tmp" ] || break
+              got=$(sha512sum < "$tmp" | cut -d' ' -f1)
+              if [ -z "$want" ] || [ "$got" = "$want" ]; then
+                verified=1
+                break
+              fi
+              echo "::warning::$l: $name is not the file its APKBUILD names (try $try): $(file -b "$tmp" | cut -c1-80)"
+              [ "$try" -eq 5 ] || sleep 30
             done
-            if [ -s "$dist/$name" ]; then
+            if [ -n "$verified" ]; then
+              mv -f -- "$tmp" "$dist/$name"
+              tmp=
               echo "dir=/mb/apkwork" >> "$GITHUB_OUTPUT"
             else
-              rm -f "$dist/$name"
+              rm -f -- "$tmp" "$dist/$name"
+              tmp=
+              if [ -n "$want" ]; then
+                echo "::error::$l: could not fetch a checksum-verified $url"
+                exit 1
+              fi
               echo "::warning::$l: could not fetch $url"
             fi
           done

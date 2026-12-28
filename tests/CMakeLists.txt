@@ -158,5 +158,6 @@ if(Python3_FOUND)
     add_test(NAME Ota_UpdateChannel COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/marathon-update-channel/test_update_channel.py)
     # Which build of a package an image holds, and putting CI's builds in place
     add_test(NAME Ci_ApkIdentity COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/ci/test_apk_identity.py)
+    add_test(NAME Ci_PackagePrefetch COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/ci/test_package_prefetch.py)
     add_test(NAME Ci_ClaimGroup COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/ci/test_claim_group.py)
 endif()

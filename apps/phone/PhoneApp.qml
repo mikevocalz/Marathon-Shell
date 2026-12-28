@@ -23,10 +23,11 @@ ApplicationWindow {
     property string dialedNumber: ""
     property string callNumber: ""
     property string callName: ""
+    readonly property bool emergencyCall: emergencyOnly || Phone.isEmergency(callNumber)
     property real callStartedAt: 0
     readonly property string callState: Telephony.callState
     readonly property bool inCall: callState !== "idle" && callState !== "terminated"
-    // Every call, the one in front first: { number, state, incoming, answeredMs }.
+    // Every call, the one in front first: { number, state, incoming, answeredMs, multiparty }.
     readonly property var calls: Phone.parseCalls(Telephony.calls)
     // The one that is not in front; a waiting call is the shell's to answer.
     readonly property var otherCall: calls.find((c, i) => i > 0 && c.state !== "waiting") || null
@@ -183,15 +184,17 @@ ApplicationWindow {
             });
     }
 
-    // To the dialer; its banner leads back to the call.
+    // A call can start from a contact page; pop all the way to the
+    // dialer, whose banner leads back to the still-connected call.
     function addCall() {
-        const page = callPage;
+        if (emergencyCall || !callPage || pageStack.busy)
+            return;
+        const main = pageStack.find(p => p as MainPage) as MainPage;
+        if (!main)
+            return;
+        main.openDialer("");
         callPage = null;
-        dialedNumber = "";
-        popBelow(page);
-        const main = pageStack.currentPage as MainPage;
-        if (main && main.tabs)
-            main.tabs.moveTo(0);
+        pageStack.pop(main);
     }
 
     function finishCall() {
@@ -308,8 +311,14 @@ ApplicationWindow {
         // Another call came to the front: swapped, answered, or the last one left.
         function onCallsChanged() {
             const front = Phone.parseCalls(Telephony.calls)[0];
-            if (!front || front.number === "" || front.number === root.callNumber || Phone.sameNumber(front.number, root.callNumber))
+            if (!front)
                 return;
+            // A second call from the same number can have its own answer time.
+            if (front.number === "" || front.number === root.callNumber || Phone.sameNumber(front.number, root.callNumber)) {
+                if (front.answeredMs > 0)
+                    root.callStartedAt = front.answeredMs;
+                return;
+            }
             root.callNumber = front.number;
             root.callName = root.contactName(front.number);
             root.callStartedAt = front.answeredMs;
