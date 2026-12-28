@@ -49,7 +49,9 @@ class HomeContainer(unittest.TestCase):
 class Unattended(unittest.TestCase):
     """What unlock() does when nobody types the PIN, or somebody does."""
 
-    def unlock(self, name, pin=False, dev=False, cmdline='', keyboard=False, behind=False, fallback=None, already_open_during_prompt=False):
+    def unlock(self, name, pin=False, dev=False, cmdline='', keyboard=False, behind=False,
+               fallback=None, already_open_during_prompt=False, pad_exit_with_mapper=None,
+               developer_pin_confirmed=False):
         script = SCRIPTS[name].read_text()
         script = script[:script.index('# On the phone, so each one gets its own volume key.')]
         with tempfile.TemporaryDirectory() as tmp:
@@ -69,6 +71,11 @@ class Unattended(unittest.TestCase):
             deadlines = tmp / 'deadlines'
             pad = (f'echo "pad $$" >> {trace}; touch {tmp}/graph-failed; exit 1'
                    if fallback else f'{wait}; echo open; exec sleep 60')
+            if pad_exit_with_mapper is not None:
+                # A mapper can become active independently of the graphical prompt.
+                marker = tmp / 'run/marathon-carrier/remote-unlock'
+                confirmation = f'touch {marker}; ' if developer_pin_confirmed else ''
+                pad = f'touch {tmp}/open; {confirmation}exit {pad_exit_with_mapper}'
             timeout = shutil.which('timeout')
             self.assertIsNotNone(timeout, 'GNU timeout is required for the prompt tests')
             mocks = {
@@ -188,6 +195,22 @@ class Unattended(unittest.TestCase):
                     self.unlock(name, dev=True, already_open_during_prompt=True),
                     'open without PIN',
                 )
+
+    def test_graphical_exit_without_confirmation_does_not_unlock_shell(self):
+        for name in SCRIPTS:
+            for code in (0, 1):
+                with self.subTest(name, code=code):
+                    self.assertEqual(
+                        self.unlock(name, dev=True, pad_exit_with_mapper=code),
+                        'open without PIN',
+                    )
+
+    def test_developer_pin_confirmation_is_preserved(self):
+        self.assertEqual(
+            self.unlock('mp01', dev=True, pad_exit_with_mapper=1,
+                        developer_pin_confirmed=True),
+            'open',
+        )
 
     def test_behind_the_pin_it_waits(self):
         self.assertEqual(self.unlock('mp01', dev=True, behind=True), 'waits')
