@@ -21,8 +21,8 @@
 # acquired, so a VCM and its supply power down while PipeWire only lists
 # the cameras (0065-0068), and contrast detection autofocus on the
 # hardware ISP, measured on its processed frames (0069, 0070); each is
-# written for upstream. 0071 is SurfaceDuoLinux's sensor support for the
-# Surface Duo's IMX351.
+# written for upstream. Patches 0071–0075 tune the Jolla camera; 0076 is
+# SurfaceDuoLinux's sensor support for the Surface Duo's IMX351.
 # 0013-0020 are Milan Zamazal's software ISP autofocus series v2, still in
 # review.
 # 99999 so it outranks postmarketOS's own fork (99990.<version>), which
