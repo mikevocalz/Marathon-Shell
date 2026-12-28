@@ -166,11 +166,11 @@ impl MprisPlayer {
         &self.status
     }
     #[zbus(property)]
-    fn metadata(&self) -> HashMap<String, zbus::zvariant::Value<'static>> {
+    fn metadata(&self) -> HashMap<String, zbus::wire::Variant<'static>> {
         HashMap::from([
             (
                 "mpris:trackid".to_owned(),
-                zbus::zvariant::ObjectPath::from_static_str_unchecked(
+                zbus::wire::ObjectPath::from_static_str_unchecked(
                     "/org/shipwright/pacific/page",
                 )
                 .into(),
@@ -253,13 +253,13 @@ pub fn media(status: &str, title: &str, site: &str) {
     }
 }
 
-static CONNECTION: OnceLock<zbus::blocking::Connection> = OnceLock::new();
+static CONNECTION: OnceLock<zbus::Connection> = OnceLock::new();
 
 /// Lets go of the bus name (the interface stays served on the connection).
 pub fn release() {
     if let Some(c) = CONNECTION.get() {
         for name in [BUS_NAME, MPRIS_NAME] {
-            if let Err(e) = c.release_name(name) {
+            if let Err(e) = zbus::block_on(c.release_name(name)) {
                 log::warn!("cannot release {name}: {e}");
             }
         }
@@ -270,7 +270,7 @@ pub fn release() {
 pub fn reclaim() {
     if let Some(c) = CONNECTION.get() {
         for name in [BUS_NAME, MPRIS_NAME] {
-            if let Err(e) = c.request_name(name) {
+            if let Err(e) = zbus::block_on(c.request_name(name)) {
                 log::warn!("cannot take {name} back: {e}");
             }
         }
@@ -283,7 +283,7 @@ pub fn serve(thread: CxxQtThread<Pacific>) {
     let spawned = std::thread::Builder::new()
         .name("pacific-dbus".into())
         .spawn(move || {
-            let conn = zbus::blocking::connection::Builder::session()
+            let conn = zbus::connection::Builder::session()
                 .and_then(|b| b.name(BUS_NAME))
                 .and_then(|b| b.name(MPRIS_NAME))
                 .and_then(|b| {
@@ -313,7 +313,8 @@ pub fn serve(thread: CxxQtThread<Pacific>) {
                         },
                     )
                 })
-                .and_then(zbus::blocking::connection::Builder::build);
+                .map(|b| zbus::block_on(b.build()))
+                .and_then(|c| c);
             match conn {
                 Ok(c) => {
                     let _ = CONNECTION.set(c);

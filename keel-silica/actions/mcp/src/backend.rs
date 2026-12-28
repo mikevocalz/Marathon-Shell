@@ -122,7 +122,7 @@ impl Bus {
 
     async fn call<B>(&self, app: &str, method: &str, body: &B, timeout: Duration) -> CallResult
     where
-        B: serde::Serialize + zbus::zvariant::DynamicType + Sync,
+        B: serde::Serialize + zbus::DynamicType + Sync,
     {
         let call = self
             .connection
@@ -272,7 +272,7 @@ impl Backend for Bus {
                 return Err(e);
             }
             let mut options = std::collections::HashMap::new();
-            options.insert("userInitiated", zbus::zvariant::Value::from(user_initiated));
+            options.insert("userInitiated", zbus::wire::Variant::from(user_initiated));
             self.call(
                 app,
                 "Invoke",
