@@ -20,6 +20,7 @@ Rectangle {
     readonly property bool showRail: !isInPeekMode && width >= Math.max(9 * Silica.Theme.itemSizeLarge, 36 * Silica.Theme.fontSizeMedium) && (NotificationService.count > 0 || sources.length > 0)
     // Peeking over the screen, what it frosts, bottom to top; empty, the ambience.
     property list<Item> backdrops
+    property double refreshedAt: Date.now()
     property var agenda: []
     // An app id narrows the list to that app; "" shows everything.
     property string filterApp: ""
@@ -42,7 +43,7 @@ Rectangle {
     // "Today", "Yesterday", a weekday within the week, then the date.
     function dayLabel(day) {
         const date = new Date(day + "T00:00:00");
-        const today = new Date();
+        const today = new Date(refreshedAt);
         today.setHours(0, 0, 0, 0);
         const days = Math.round((today - date) / 86400000);
         if (days <= 0)
@@ -80,6 +81,7 @@ Rectangle {
 
     onVisibleChanged: {
         if (visible) {
+            refreshedAt = Date.now();
             refreshAgenda();
             WeatherClient.refresh();
             CalendarEventsClient.refresh();
@@ -92,6 +94,14 @@ Rectangle {
         WeatherClient.refresh();
         CalendarEventsClient.refresh();
         refreshSources();
+    }
+
+    Connections {
+        target: SystemStatusStore
+        enabled: hub.visible
+        function onTimeStringChanged() {
+            hub.refreshedAt = Date.now();
+        }
     }
 
     Connections {
@@ -720,8 +730,7 @@ Rectangle {
     function relativeTime(ts) {
         if (!ts)
             return "";
-        const now = Date.now();
-        const diff = now - ts;
+        const diff = refreshedAt - ts;
         if (diff < 60 * 1000)
             //: Age of a notification under a minute
             return qsTr("now");

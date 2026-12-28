@@ -154,18 +154,27 @@ Item {
                 width: row4.availableWidth * 0.08
                 text: "."
                 displayText: "."
+                onClicked: {
+                    layout.keyClicked(".");
+                }
             }
 
             Key {
                 width: row4.availableWidth * 0.08
                 text: "_"
                 displayText: "_"
+                onClicked: {
+                    layout.keyClicked("_");
+                }
             }
 
             Key {
                 width: row4.availableWidth * 0.08
                 text: "-"
                 displayText: "-"
+                onClicked: {
+                    layout.keyClicked("-");
+                }
             }
 
             Key {
