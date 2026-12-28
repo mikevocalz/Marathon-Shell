@@ -231,18 +231,19 @@ pub fn media(status: &str, title: &str, site: &str) {
     let Some(c) = CONNECTION.get() else {
         return;
     };
-    let Ok(player) = c.object_server().interface::<_, MprisPlayer>(MPRIS_PATH) else {
-        return;
-    };
-    let mut p = player.get_mut();
-    if p.status == status && p.title == title && p.site == site {
-        return;
-    }
-    status.clone_into(&mut p.status);
-    title.clone_into(&mut p.title);
-    site.clone_into(&mut p.site);
-    let emitter = player.signal_emitter();
     let sent = zbus::block_on(async {
+        let player = c
+            .object_server()
+            .interface::<_, MprisPlayer>(MPRIS_PATH)
+            .await?;
+        let mut p = player.get_mut().await;
+        if p.status == status && p.title == title && p.site == site {
+            return Ok(());
+        }
+        status.clone_into(&mut p.status);
+        title.clone_into(&mut p.title);
+        site.clone_into(&mut p.site);
+        let emitter = player.signal_emitter();
         p.playback_status_changed(emitter).await?;
         p.can_play_changed(emitter).await?;
         p.can_pause_changed(emitter).await?;
@@ -283,27 +284,23 @@ pub fn serve(thread: CxxQtThread<Pacific>) {
     let spawned = std::thread::Builder::new()
         .name("pacific-dbus".into())
         .spawn(move || {
-            let conn = zbus::connection::Builder::session()
-                .and_then(|b| b.name(BUS_NAME))
-                .and_then(|b| b.name(MPRIS_NAME))
-                .and_then(|b| {
-                    b.serve_at(
+            let conn = zbus::block_on(
+                zbus::connection::Builder::session()
+                    .name(BUS_NAME)
+                    .name(MPRIS_NAME)
+                    .serve_at(
                         OBJECT_PATH,
                         Ui {
                             thread: thread.clone(),
                         },
                     )
-                })
-                .and_then(|b| {
-                    b.serve_at(
+                    .serve_at(
                         MPRIS_PATH,
                         MprisRoot {
                             thread: thread.clone(),
                         },
                     )
-                })
-                .and_then(|b| {
-                    b.serve_at(
+                    .serve_at(
                         MPRIS_PATH,
                         MprisPlayer {
                             thread,
@@ -312,9 +309,8 @@ pub fn serve(thread: CxxQtThread<Pacific>) {
                             site: String::new(),
                         },
                     )
-                })
-                .map(|b| zbus::block_on(b.build()))
-                .and_then(|c| c);
+                    .build(),
+            );
             match conn {
                 Ok(c) => {
                     let _ = CONNECTION.set(c);
