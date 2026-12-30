@@ -141,6 +141,8 @@ if(Python3_FOUND)
     add_test(NAME Carrier_RootInstall COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/carrier/test_carrier_root_install.py)
     add_test(NAME Carrier_BootCheck COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/carrier/test_carrier_boot_check.py)
     add_test(NAME Q25_GnssFrames COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/devices/zinwa/q25/gnss/test_mtk_gnss_frames.py)
+    add_test(NAME Mtk_ImsPcscf COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/packaging/test_mtk_ims_pcscf.py)
+    set_tests_properties(Mtk_ImsPcscf PROPERTIES SKIP_RETURN_CODE 77)
     # Alpine has no systemd-tmpfiles; CI runs this on its Ubuntu host as well.
     find_program(SYSTEMD_TMPFILES_EXECUTABLE systemd-tmpfiles)
     if(SYSTEMD_TMPFILES_EXECUTABLE)
