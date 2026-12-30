@@ -39,7 +39,7 @@ url = "2"
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "sync"] }
 # The openUrl service (org.shipwright.pacific.ui) on the session bus.
-zbus = { version = "=6.9.0", default-features = false, features = ["default-rt", "proxy", "service"] }
+zbus = { version = "=6.10.0", default-features = false, features = ["default-rt", "proxy", "service"] }
 
 [dev-dependencies]
 tempfile = "3"
