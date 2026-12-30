@@ -44,7 +44,7 @@ sha2 = "0.11"
 thiserror = "2"
 url = "2"
 # Shoal Keys autofill requests on the session bus.
-zbus = { version = "=6.9.0", default-features = false, features = ["default-rt", "proxy"] }
+zbus = { version = "=6.10.0", default-features = false, features = ["default-rt", "proxy"] }
 
 [dev-dependencies]
 tempfile = "3"
