@@ -84,7 +84,7 @@ class CameraController : public QObject {
     Q_INVOKABLE void stop();
     // Paths come from Captures (crates/marathon-app-native/src/camera.rs).
     // rotation: clockwise degrees that stand the photo upright.
-    Q_INVOKABLE void capturePhoto(const QString &path, int rotation);
+    Q_INVOKABLE void capturePhoto(const QString &path, int rotation, bool mirrored);
     Q_INVOKABLE void startRecording(const QString &path, const QString &posterPath);
     Q_INVOKABLE void stopRecording();
     Q_INVOKABLE void focusOnPoint(qreal x, qreal y);
@@ -117,18 +117,18 @@ class CameraController : public QObject {
     void onRecorderError(QMediaRecorder::Error error, const QString &errorString);
 
   private:
-    void                  initialize();
-    void                  setupCamera(int index);
-    void                  updateZoomRange();
-    int                   indexOfCamera(const QString &id) const;
-    QCameraFormat         fastestFormat(const QSize &size) const;
-    void                  applyViewfinderResolution();
-    void                  checkFrames();
-    void                  takeStill(const QVideoFrame &frame);
-    void                  cancelStill();
-    void                  savePhoto(const QImage &image, const QString &fileName, int rotation);
+    void          initialize();
+    void          setupCamera(int index);
+    void          updateZoomRange();
+    int           indexOfCamera(const QString &id) const;
+    QCameraFormat fastestFormat(const QSize &size) const;
+    void          applyViewfinderResolution();
+    void          checkFrames();
+    void          takeStill(const QVideoFrame &frame);
+    void          cancelStill();
+    void     savePhoto(const QImage &image, const QString &fileName, int rotation, bool mirrored);
 
-    QCamera              *m_camera         = nullptr;
+    QCamera *m_camera                      = nullptr;
     QMediaCaptureSession *m_captureSession = nullptr;
     QImageCapture        *m_imageCapture   = nullptr;
     QMediaRecorder       *m_mediaRecorder  = nullptr;
@@ -149,17 +149,22 @@ class CameraController : public QObject {
     QSize                 m_photoResolution;
     QSize                 m_viewfinderResolution;
 
-    QHash<int, std::pair<QString, int>> m_photoPaths;
+    struct PhotoRequest {
+        QString path;
+        int     rotation = 0;
+        bool    mirrored = false;
+    };
+    QHash<int, PhotoRequest> m_photoPaths;
 
     // A photo larger than the viewfinder: its path and rotation, the format
     // to go back to, and the frames left before it is taken.
-    std::pair<QString, int> m_still;
-    QCameraFormat           m_viewfinderFormat;
-    std::atomic<int>        m_stillFrames{0};
+    PhotoRequest     m_still;
+    QCameraFormat    m_viewfinderFormat;
+    std::atomic<int> m_stillFrames{0};
 
-    QImage                  m_recordingPoster;
-    QString                 m_posterPath;
-    QString                 m_errorMessage;
+    QImage           m_recordingPoster;
+    QString          m_posterPath;
+    QString          m_errorMessage;
 
     // Frames since start, counted on the delivering thread.
     std::atomic<quint64> m_frames{0};

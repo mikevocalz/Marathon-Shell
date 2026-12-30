@@ -19,6 +19,8 @@ TestCase {
         Loader {
             id: host
 
+            property var appsAtAnswer: []
+
             anchors.fill: parent
             active: false
             sourceComponent: IncomingCallOverlay {}
@@ -26,6 +28,8 @@ TestCase {
 
         Connections {
             function onCallStateChanged() {
+                if (Modem.callState === "active")
+                    host.appsAtAnswer = UIStore.opened.slice();
                 host.active = false;
             }
 
@@ -44,6 +48,7 @@ TestCase {
 
     function init() {
         UIStore.opened = [];
+        host.appsAtAnswer = [];
         UIStore.appWindowOpen = true;
         SessionStore.isLocked = false;
         SessionStore.showLockScreen = false;
@@ -64,7 +69,8 @@ TestCase {
         verify(answer);
         mouseClick(answer);
         compare(Modem.callState, "active");
-        compare(UIStore.opened, ["phone"]);
+        compare(host.appsAtAnswer, []);
+        tryCompare(UIStore, "opened", ["phone"]);
     }
 
     function test_declineHangsUpEvenWhenHangingUpUnloadsTheOverlay() {

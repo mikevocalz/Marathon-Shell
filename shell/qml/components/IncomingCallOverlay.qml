@@ -39,7 +39,8 @@ Item {
         HapticManager.heavy();
         answeredHere = true;
         hide();
-        UIStore.openApp("phone", qsTr("Phone"), "");
+        // Start the app on the next turn: modem answer must not wait for it.
+        Qt.callLater(UIStore.openApp, "phone", qsTr("Phone"), "");
         // Last: the call state change can unload this overlay.
         Modem.answer();
     }
