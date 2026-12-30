@@ -45,6 +45,46 @@ class HomeContainer(unittest.TestCase):
                 self.assertEqual(self.container(name, '/dev/sda2'), '')
                 self.assertEqual(self.container(name, 'overlay', images=False), '')
 
+    def test_q25_carrier_sizing(self):
+        """Run the script's create() with fake free blocks and no LUKS or disk writes."""
+        create = re.search(r"^create\(\) \{.*?^\}", SCRIPTS['q25'].read_text(),
+                           re.M | re.S)[0]
+        fixture = r"""
+dir=.
+container=home.luks
+mapper=not-a-device
+name=q25-home
+open='cryptsetup open'
+stat() {
+    case "$3" in
+        %a) echo "$((FREE_GIB << 18))" ;;
+        %S) echo 4096 ;;
+        *) return 1 ;;
+    esac
+}
+log() { :; }
+truncate() { echo "$2"; : > "$3"; }
+cryptsetup() { cat > /dev/null; }
+mke2fs() { :; }
+"""
+        # 32 GiB spare capacity on large carriers; the existing 8 GiB
+        # minimum container and insufficient-space refusal remain intact.
+        for free, expected in ((220, 188), (100, 68), (40, 8), (39, 8), (8, None)):
+            with self.subTest(free=free), tempfile.TemporaryDirectory() as tmp:
+                run = subprocess.run(
+                    ['sh', '-c', fixture + '\n' + create + '\ncreate\n'],
+                    cwd=tmp, env=dict(os.environ, FREE_GIB=str(free)),
+                    capture_output=True, text=True,
+                )
+                if expected is None:
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertEqual(run.stdout, '')
+                    self.assertFalse((Path(tmp) / 'home.luks').exists())
+                else:
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(run.stdout.strip(), str(expected << 30))
+                    self.assertTrue((Path(tmp) / 'home.luks').exists())
+
 
 class Unattended(unittest.TestCase):
     """What unlock() does when nobody types the PIN, or somebody does."""
