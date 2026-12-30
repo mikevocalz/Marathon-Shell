@@ -140,7 +140,8 @@ int r1_run_bluetooth(struct r1_worker_control *c,struct soc1_board *b,const char
         }
         bt_socket_close(hub);
     }
-    if(!b->conn.link.error && soc1_bt_close(bt,port->now(port->base)+2000000)) rc=-1;
+    /* Always detach: the conn outlives bt, and a late packet must not reach it. */
+    if(bt && soc1_bt_close(bt,port->now(port->base)+2000000) && !b->conn.link.error) rc=-1;
 done:
     free(hub);
     free(bt);

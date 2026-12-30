@@ -136,9 +136,16 @@ int soc1_bt_send(struct soc1_bt *b, const uint8_t *p, size_t n) {
 }
 
 int soc1_bt_close(struct soc1_bt *b, uint64_t end) {
-    if (!b || !b->on) return -1;
-    b->on = 0;
-    int rc = soc1_conn_bluetooth(b->conn, 0, end);
-    b->conn->bluetooth = NULL;
+    if (!b) return -1;
+    int rc = -1;
+    if (b->on) {
+        b->on = 0;
+        /* A dead link cannot answer, so skip the command but still detach. */
+        if (!b->conn->link.error) rc = soc1_conn_bluetooth(b->conn, 0, end);
+    }
+    if (b->conn) {
+        b->conn->bluetooth = NULL;
+        b->conn->bluetooth_context = NULL;
+    }
     return rc;
 }

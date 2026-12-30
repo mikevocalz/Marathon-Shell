@@ -116,4 +116,12 @@ int main(void) {
     assert(!soc1_bt_close(&bt, chip.us + 5000000) && !chip.bt_on);
     assert(!soc1_bt_open(&bt, &conn, NULL, chip.us + 5000000) && !soc1_bt_address_valid(bt.address));
     puts("PASS Bluetooth off, on again, and the ROM address when none is supplied");
+
+    /* A dead link skips the off command. The close must still detach, or the
+     * next packet reaches a Bluetooth object its owner has freed. */
+    conn.link.error = STP_PORT_LOST;
+    assert(soc1_bt_close(&bt, chip.us + 5000000) < 0);
+    assert(!conn.bluetooth && !conn.bluetooth_context);
+    conn.link.error = STP_OK;
+    puts("PASS a close on a dead link detaches the packet callback and its context");
 }
