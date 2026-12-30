@@ -139,7 +139,7 @@ class Tree:
         return want
 
     def boards(self, soc: str) -> list[tuple[str, dict]]:
-        return [(where, d) for where, d in self.devices.items() if d["soc"] == soc]
+        return [(where, d) for where, d in self.devices.items() if d["soc"] == soc and d.get("shared_root", True)]
 
     def render_boards(self, soc: str) -> str:
         lines = ["# Generated from devices/*/*/device.toml (dt_compatible) by tools/devices/devices.py.",
@@ -629,6 +629,32 @@ class Checker:
             digest = hashlib.sha512(table.read_bytes()).hexdigest()
             if Apkbuild(platform / "APKBUILD").sha512.get(table.name) != digest:
                 self.error(f"{PACKAGES}/{soc}-platform/APKBUILD", f"{table.name} sha512 is stale (update it and bump pkgrel)")
+            # A board still being brought up may own a separate root. This
+            # is not an escape hatch for shared-root packages: the explicit
+            # dedicated image cannot pull the shared selector (even through
+            # another local dependency), and its units still need DT guards.
+            for where, device in tree.devices.items():
+                if device["soc"] != soc or device.get("shared_root", True):
+                    continue
+                dev_at = f"devices/{where}/device.toml"
+                if (device["status"] != "bring-up" or "layers_on" in device or "layer" in device or
+                        device["build"]["target"] != device["id"] or
+                        sum(d["build"]["target"] == device["build"]["target"] for d in tree.devices.values()) != 1):
+                    self.error(dev_at, "shared_root=false requires a dedicated bring-up image target")
+                if "dt_compatible" not in device:
+                    self.error(dev_at, "shared_root=false still needs dt_compatible for board-unit isolation")
+                pending = [device["package"]] if "package" in device else []
+                seen: set[str] = set()
+                while pending:
+                    package = pending.pop()
+                    if package in seen:
+                        continue
+                    seen.add(package)
+                    recipe = self.root / PACKAGES / package / "APKBUILD"
+                    if recipe.is_file():
+                        pending.extend(re.split(r"[<>=~]", d)[0] for d in Apkbuild(recipe).depends)
+                if f"{soc}-platform" in seen:
+                    self.error(dev_at, f"shared_root=false cannot depend on {soc}-platform")
             selected = sorted(set(re.findall(rf"ln -s {SELECTED}/([\w.-]+)", (platform / "APKBUILD").read_text())))
             owner: dict[str, str] = {}
             for where, device in tree.boards(soc):

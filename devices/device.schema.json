@@ -21,6 +21,11 @@
       "type": "string",
       "pattern": "^[a-z0-9-]+,[a-z0-9.-]+$"
     },
+    "shared_root": {
+      "description": "False only for a bring-up board with its own image target, no shared-platform dependency and device-scoped units. It does not install files for the SoC's shared-root selector.",
+      "type": "boolean",
+      "default": true
+    },
     "status": {"enum": ["primary", "working", "bring-up", "dormant"]},
     "class": {
       "description": "What the device is, which picks its layers: every device carries marathon-base-config's base, and a phone adds marathon-phone (docs/PORTING.md).",

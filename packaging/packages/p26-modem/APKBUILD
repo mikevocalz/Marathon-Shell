@@ -1,0 +1,103 @@
+# P26 MD1 cellular modem userspace: the CCCI daemons (ccci_mdinit, ccci_fsd,
+# ccci_rpcd) and the systemd units that bring MD1 up after the kernel's
+# md1-owner handoff. Forked from q25-modem for the P26 paths (extra/p26-modem
+# modules, /usr/libexec/p26-modem, /run/p26-modem, /var/lib/p26-modem, the
+# p26-md1 firmware from p26-md1-firmware).
+pkgname=p26-modem
+pkgver=1.0.0
+pkgrel=8
+pkgdesc="Zinwa P26 MD1 modem stack: CCCI daemons and services"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="aarch64"
+license="GPL-2.0-only AND Apache-2.0"
+options="!check !strip !tracedeps"
+depends="kmod modemmanager-mtk-ccci"
+makedepends="gcc make musl-dev linux-headers"
+_units="p26-modem.target p26-modem-owner.service p26-modem-stack.service p26-modem-nv.service
+ p26-ccci-rpcd.service p26-ccci-fsd.service p26-ccci-mdinit.service p26-modem-init.service
+ p26-stock-copy.service p26-ims-runtime.service p26-ims-logd.service p26-ims-propd.service
+ p26-ims-stack.service p26-ims-ua.service p26-ims-imcb.service p26-ims-imsm.service
+ p26-call-audio.service"
+source="p26-modem-up p26-modem-nv p26-modem-init p26-stock-copy p26-ims-runtime p26-call-audio p26-bt-bridge
+ ../q25-modem/ims.prop ModemManager-p26-call-audio.conf 78-p26-modem.rules p26-modem.conf.modprobe properties $_units"
+
+prepare() {
+    default_prepare
+    mkdir -p "$builddir"
+    # The CCCI daemons and the IMS helpers are the Q25's (same MT6789 modem):
+    # only the speech daemon differs (the P26 BT-call marker).
+    cp -r "$startdir/../q25-modem/userspace/." "$builddir/"
+    cp "$startdir/userspace/speech/q25_speech.c" "$builddir/speech/"
+}
+
+build() {
+    make -C "$builddir" CC="${CC:-gcc}"
+}
+
+package() {
+    local x="$pkgdir/usr/libexec/p26-modem" m u
+    for m in ccci_mdinit ccci_fsd ccci_rpcd; do
+        install -Dm755 "$builddir/out/$m" "$x/$m"
+    done
+    # MediaTek IMS helpers (p26-ims-props/-logd/-exec) from userspace/ims.
+    install -Dm755 "$builddir/out/q25-ims-props" "$x/p26-ims-props"
+    install -Dm755 "$builddir/out/q25-ims-logd" "$x/p26-ims-logd"
+    install -Dm755 "$builddir/out/q25-ims-exec" "$x/p26-ims-exec"
+    install -Dm755 "$srcdir/p26-modem-up" "$x/p26-modem-up"
+    install -Dm755 "$srcdir/p26-modem-nv" "$x/p26-modem-nv"
+    install -Dm755 "$srcdir/p26-modem-init" "$x/p26-modem-init"
+    install -Dm755 "$srcdir/p26-stock-copy" "$x/p26-stock-copy"
+    install -Dm755 "$srcdir/p26-ims-runtime" "$x/p26-ims-runtime"
+    install -Dm755 "$builddir/out/q25-speech" "$x/p26-speech"
+    install -Dm755 "$srcdir/p26-call-audio" "$x/p26-call-audio"
+    install -Dm755 "$srcdir/p26-bt-bridge" "$x/p26-bt-bridge"
+    install -d "$pkgdir/usr/bin"
+    ln -s ../libexec/p26-modem/p26-speech "$pkgdir/usr/bin/p26-speech"
+    install -Dm644 "$srcdir/ims.prop" "$pkgdir/usr/share/p26-modem/ims.prop"
+    install -Dm644 "$srcdir/78-p26-modem.rules" "$pkgdir/usr/lib/udev/rules.d/78-p26-modem.rules"
+    install -Dm644 "$srcdir/p26-modem.conf.modprobe" "$pkgdir/usr/lib/modprobe.d/p26-modem.conf"
+    # The CCCI property shim (userspace/compat/q25_compat.c) reads
+    # /etc/q25-modem/properties for defaults.  q25-modem installs it; the P26
+    # fork had dropped it, so vendor.service.nvram_restore, the modem RAT
+    # config and every IPC_RPC_QUERY_AP_SYS_PROPERTY answer were empty.
+    install -Dm644 "$srcdir/properties" "$pkgdir/etc/q25-modem/properties"
+    for u in $_units; do
+        install -Dm644 "$srcdir/$u" "$pkgdir/usr/lib/systemd/system/$u"
+    done
+    install -Dm644 "$srcdir/ModemManager-p26-call-audio.conf" \
+        "$pkgdir/usr/lib/systemd/system/ModemManager.service.d/50-p26-call-audio.conf"
+    install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+    ln -s ../p26-stock-copy.service \
+        "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/p26-stock-copy.service"
+}
+sha512sums="
+aaa41c5be8c7edb0fa9f5390189cc998a188c5284aa858c868b67622f6467fff36ba13cb170d1b98edc2c76b99d6ba1b5fa373db8b863ecb7155856199470008  p26-modem-up
+45aaddcb47fc7091541367ed6dff27f4901f3b92969ec2faf807e264e0239d574f4ec0bd9d30ab48e1d5e880180ff8c19d3129dc90d81c6fe44ed4da94e165b0  p26-modem-nv
+2b3b6695e24b05c7fff4d3be2be528a2123110117b77c908157e21a7da2b796e6b1eb289451005f2f6949cadf77aa0bc4791b6fac8f6dc519182d6134839ff06  p26-modem-init
+aab1aec0a44d381eafb3567254701959eebbb5cdf694c575deef682c85c5899d17851466039c092509c5f766dcae1b4213abb806056422bf898ca475a677efe4  p26-stock-copy
+22916aa8125ba38e6493d19037f5560c6042490118560353eb640797b15b412ab81881b8c6b458e61c9bb645d5f447aacb5d04513c6213dd8a6817ad78a6ccc7  p26-ims-runtime
+437debe0491aa050185499439ab75d27e8868fce0fcab87b2fe68dc534d1c9807c96d4fa6442afb0f9c9e6ef9e144fc8148895c3e8013840a5bd0e0e4977597d  p26-call-audio
+4d8b56a90e9d5ddbe680c1a03dbbe6ef6b8bbcef7fe211b5a80d629987352c6127411b7116a04bc841d9b10b9c28c4e1a4db5c6ab4e1d73c59e7b7fbff0ca33a  p26-bt-bridge
+6b9630d429af2c08f67a8912f95ca8fbdb72e85726b689fb606495dee820f217b60a3154b82cd7571413d9778e48ade617419989480cc08c7ea0a50e5b385012  ims.prop
+215b1ec7add50fb220d178aa42f1263e754eb1a1c4fe253931eb210024342c31bf235c3c4112edb0926d49780b55b2ccfd9e6c39c91e550e57eb328d2c305b0e  ModemManager-p26-call-audio.conf
+3e456d61d95ea34f51f28e9cb8cb477c1c03e1b57f66610ac07185473d1c1b9ff74861130a5ff11d374a8688f3850d08676643cdd53e94ced71019b47097c025  78-p26-modem.rules
+3c3c2d7ba0240e2c4aae4768ceecb8deedb7b9dcd40793a8b5b9d76e52c622a2d7a04d679df45b3a7809d3e4ebe5c30eaf2743c4602477fab67634a7e5ff5237  p26-modem.conf.modprobe
+3d27fdaee155fb523d1e13effd3caecd56fc05988492b3b7e4bd618043a195cd11ad7811c42b40146a590da02fb86b84f9a2194f6c3856b5b36ef1318e9538d9  properties
+a36db566a23b3497f3ce0fc91aa7f90d48f47f2d4927573b9f564b0a4a1de314eda39ac6f2e8974154b060da14bc7d25c083bd065edbf3a3c780c2d225039356  p26-modem.target
+7147ecd916ebab710984742c3b3882c2efeeee53b8cb7bce244306ce2d3f3880f7a9cdd6e3ca2c6e4f0d2375cd0242690f46e060ddf5e9a4933e6852bc5ba756  p26-modem-owner.service
+5751709223e952f2eb0e50bbfc2b1a576cd5f21a31295f725480848f26952924a6bc56d0a1dab178b2689c742ae5568ae055e8add7e9eb5adbe9de98d881ce67  p26-modem-stack.service
+c188f80d3f65c704c81e3d23fbc76df70ddf42be0d6a50fa05ce9d68ce495073865de4795c9d96591dbc3388d59b9e83533fefb25fe79b8b1b96178eaf3e4fe5  p26-modem-nv.service
+36753bde279e1205733511587348886e58d45291901cd0d5b2fb3f5a16927b6e725d95a28ddf6616db38cd11887d5820c33604e14ea99b00e20ff8d3a76f3871  p26-ccci-rpcd.service
+ae76869cb87fa031ba73190ca9ce57f5f19d1bbe8c2d906a50f3d56d890ce3c1f7f2ad7c03927165f9b79bd2f9b8ac3cc4e57a4fdc65404a11d136ae6d250a00  p26-ccci-fsd.service
+98e122b731fef18bbf51908fd010f0d7b3eb006e759220412dee7572ea8bfcb9b40185e8d1e6803eecf201d813cce1fc709d691a53673d96f94e31110f1f7576  p26-ccci-mdinit.service
+aebe7f1548cf589096b3d8224f24fd538688d97754805aa0b38f86ad4452923e811b86681cbfff8ee0c45ef53302ed731b96fc40cbf1c2e670fd695fb06ef795  p26-modem-init.service
+661ea79bfae973ec2b5dd3c852280b5a2d749d9742c2eb635f09edbbb169956cc58e1f172a301b82dad0be9eb584f76d0f2c81565a89518c5a3a3f85838c5d50  p26-stock-copy.service
+d7ef2b3ebefa3b775b748bbf3a6c9fc50e96c43c0ac23af9578e79276fd07bede94bc2cd51e0a22e57cdfabfbb8fb157f6899e02977bbd11d93ae8391b2b1432  p26-ims-runtime.service
+6a661f5edc356919f1b20573b4f72affc478e46cadb3afd3a880b95e7bf86f0189ee56afa5c31456921e9a3ebe586a0d23946d41835f1007b4840a7b98a7a21f  p26-ims-logd.service
+132720320533ccf80f531dfd44c8d94ddfbc69d3e9026dcc2d0e0c825e4e1ceb0d1410b7aeeb09edb494421836fa887e8911d74d024027599394c2bf77c55c0d  p26-ims-propd.service
+ab2eb58f89c4708b8ad437ce704d6e920f719181ca109808f9d5d3774e3bb7b2a3c8033f62385b8350455dc75b6dbdefba5ca89d22c04ca4482874805bc05c1d  p26-ims-stack.service
+47b9abdca16efa9d49d0736aa75d2912979230e5eeee754a379574394f803c02a8390153c97d77cf040945552ffb8867ea7a7a16350062b31ecac95c7ccdf64c  p26-ims-ua.service
+d3faf661bbe08321626d3eab6a1639a9b524090c05c13c8e506b6135ee6c6171cc909d46082b9d4c49560f4e16a4acc499a8581724523c242fe1e5856909e632  p26-ims-imcb.service
+5728ccbbaa542deaa0cc1058b08ccd027d65ed664e47f5b293ae3ca56f7c18e382c89450937bd02e0b5758c3b4b5a5f936c0c77d7d31a902c65b0cb9b8311bdd  p26-ims-imsm.service
+8da8357ccfa619b6407c95d1e0188656dad9edccb134c321f6cebb9d07a2980df25bfc64c4aab69e6555720618f2346cf61ceab347d3481882d45167c4975c35  p26-call-audio.service
+"
