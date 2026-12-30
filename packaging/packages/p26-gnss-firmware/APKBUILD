@@ -5,7 +5,7 @@
 # symlink below.
 pkgname=p26-gnss-firmware
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc="P26 GNSS DSP image, cut from the phone's own stock libmnl.so"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="noarch"
@@ -26,6 +26,6 @@ package() {
 		"$pkgdir/usr/lib/firmware/mediatek/mt6789/gnss-l1-dsp.bin"
 }
 sha512sums="
-ad48f1bd63ae7b19ed59dc8502465e777c0a9e91e6eb26d621dbe03acf680109a4201c5934fa44cf5b2c8124c3f4eaaa3a42b7fd43e7fc78d9ee1251b263686c  p26-gnss-firmware
+cff8e49bdf56fb6cc20a8cc544e9b678005878bbc6860a349e452a51f98d57b63838c7676a08986257372021544d08338ca2115b95a2673b1c66e805766d0d30  p26-gnss-firmware
 71529579048220b4c1da36f2c91829199f8ecbc374480bb13213f53e7a223cb5201d4796b7cc06756d70f73037402027e4be723b79a34852cfda1cefe367bd52  p26-gnss-firmware.service
 "
