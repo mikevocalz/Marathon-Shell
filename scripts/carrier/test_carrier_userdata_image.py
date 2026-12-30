@@ -37,6 +37,29 @@ def run(*cmd, **kw):
     return subprocess.run(cmd, check=True, capture_output=True, text=True, **kw).stdout
 
 
+class CarrierMkfsArguments(unittest.TestCase):
+    def test_reserve_only_one_percent(self):
+        """Exercise the script's carrier mkfs command with a logging stub."""
+        command = re.search(r'^mke2fs -q -t ext4 .*\n[ \t]+-d "\$TREE" "\$DISK" \$CARRIER_SECTORS$',
+                            SCRIPT.read_text(), re.M)[0]
+        fixture = """
+mke2fs() { printf '%s\\n' "$@"; }
+SECTOR=4096
+ROOT_UUID=12345678-abcd-4321-abcd-123456789abc
+OFFSET=255852544
+TREE='fixture source'
+DISK='fixture destination'
+CARRIER_SECTORS=65536
+"""
+        args = run('bash', '-euc', fixture + command).splitlines()
+        self.assertEqual(args, [
+            '-q', '-t', 'ext4', '-m', '1', '-b', '4096', '-L', 'pmOS_root',
+            '-U', '12345678-abcd-4321-abcd-123456789abc',
+            '-E', 'offset=255852544,root_owner=0:0', '-d', 'fixture source',
+            'fixture destination', '65536',
+        ])
+
+
 @unittest.skipUnless(all(shutil.which(t) for t in TOOLS), 'needs e2fsprogs, dosfstools, mtools, sfdisk, '
                      'android-tools')
 class UserdataImage:
@@ -95,6 +118,13 @@ class UserdataImage:
         self.assertEqual(self.blkid(ESP, 'FSBLOCKSIZE'), '4096')
         self.assertEqual(self.blkid(CARRIER, 'TYPE'), 'ext4')
         self.assertEqual(self.blkid(CARRIER, 'LABEL'), 'pmOS_root')
+
+    def test_carrier_reserves_one_percent(self):
+        stats = self.carrier('stats')
+        blocks = int(re.search(r'^Block count:\s+(\d+)$', stats, re.M)[1])
+        reserved = int(re.search(r'^Reserved block count:\s+(\d+)$', stats, re.M)[1])
+        self.assertGreater(blocks, 0)
+        self.assertEqual(reserved, blocks // 100)
 
     def test_esp_holds_the_root_boot_files(self):
         self.assertEqual(self.esp('/linux.efi'), FILES['boot/linux.efi'])
