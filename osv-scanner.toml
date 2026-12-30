@@ -92,8 +92,3 @@ reason = "Unmaintained, no vulnerability: pin-utils, through async-imap in marat
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2027-03-31
 reason = "Unmaintained, no vulnerability: chrono. marathon-gnssd uses it directly; async-imap, oauth2 and rmcp bring it in."
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0724"
-ignoreUntil = 2027-03-31
-reason = "zbus <6.9.0: a message with an unknown header field drops the connection (local DoS). All our crates are on 6.9.0; one zbus 5.19 remains in crates/marathon-flash-gui's lockfile, reached only through gpui 0.3's pins (accesskit_unix ^0.22, ashpd ^0.13, atspi 0.13). gpui 0.3.0 is the latest official release and the chain has no zbus-6 upgrade path short of an unofficial fork. Flash is a desktop dev tool, not a shipped daemon; its bus exposure is the developer's own session."
