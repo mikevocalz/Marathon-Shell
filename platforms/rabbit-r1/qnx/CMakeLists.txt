@@ -77,7 +77,7 @@ if(R1_AMP_PROFILE)
         camera/irq.c camera/irq-fdt.c camera/power.c camera/power-fdt.c
         camera/receiver.c camera/receiver-fdt.c radio/scan-service.c radio/firmware-set.c
         radio/stp-link.c radio/conn-link.c radio/bt-hci.c radio/bt-socket.c
-        cellular/ccci-stream.c cellular/lte-session.c
+        cellular/ccci-stream.c cellular/lte-session.c cellular/at-fields.c
         radio/board-radio.c radio/conn-power.c radio/conn-io.c radio/board-files.c radio/domain.c radio/stage.c radio/pda.c radio/stp.c radio/btif.c radio/gen4m.c
         radio/download.c radio/axi.c radio/qwdi-control.c radio/tap.c radio/join.c radio/capability.c radio/scan.c radio/startup.c radio/discovery.c radio/qwdi-scan.c
         radio/qnx-memory.c radio/resources.c radio/calibration.c radio/nvdata.c radio/r1-wmt.c)
@@ -124,7 +124,7 @@ if(NOT CMAKE_CROSSCOMPILING AND MARATHON_HOST_TEST)
     add_executable(conn-link-test ${r1}/radio/conn-link-test.c ${link})
     add_executable(bt-hci-test ${r1}/radio/bt-hci-test.c ${r1}/radio/bt-hci.c ${r1}/radio/bt-socket.c ${link})
     add_executable(cellular-test ${r1}/cellular/cellular-test.c ${r1}/cellular/ccci-stream.c
-        ${r1}/cellular/lte-session.c)
+        ${r1}/cellular/lte-session.c ${r1}/cellular/at-fields.c)
     foreach(test IN ITEMS conn-link-test bt-hci-test cellular-test)
         target_compile_features(${test} PRIVATE c_std_11)
         target_compile_definitions(${test} PRIVATE _GNU_SOURCE)

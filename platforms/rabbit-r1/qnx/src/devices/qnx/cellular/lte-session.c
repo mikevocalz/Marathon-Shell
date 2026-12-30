@@ -1,4 +1,5 @@
 #include "lte-session.h"
+#include "at-fields.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -69,66 +70,10 @@ int lte_want(struct lte_session *s, int on, const char *apn) {
     return 0;
 }
 
-/* Fields after "NAME:", trimmed and unquoted, in a private copy. */
-struct fields { char text[512]; char *at[24]; unsigned count; };
-static int split(struct fields *f, const char *line, const char *name) {
-    size_t n = strlen(name);
-    if (strncmp(line, name, n) || line[n] != ':') return 0;
-    snprintf(f->text, sizeof f->text, "%s", line + n + 1);
-    f->count = 0;
-    for (char *p = f->text; p && f->count < 24;) {
-        char *next = strchr(p, ',');
-        if (next) *next++ = 0;
-        while (*p == ' ' || *p == '"') p++;
-        size_t end = strlen(p);
-        while (end && (p[end - 1] == ' ' || p[end - 1] == '"')) p[--end] = 0;
-        f->at[f->count++] = p;
-        p = next;
-    }
-    return 1;
-}
-static int number(const char *p) {
-    char *end;
-    long v = strtol(p, &end, 10);
-    return end == p || *end || v < 0 || v > 1000000 ? -1 : (int)v;
-}
-/* Dotted IPv4, or IPv6 as text, as 16 dotted bytes or as 16 colon bytes. */
-static int address(const char *in, char *out, size_t size) {
-    unsigned part[17] = {0}, count = 0;
-    char sep = strchr(in, ':') ? ':' : '.';
-    int base = sep == ':' ? 16 : 10, whole = 1;
-    for (const char *p = in; count < 17;) {
-        char *end;
-        unsigned long v = strtoul(p, &end, base);
-        if (end == p || v > 255 || *p == '-' || *p == '+' || *p == ' ') { whole = 0; break; }
-        part[count++] = (unsigned)v;
-        if (!*end) break;
-        if (*end != sep) { whole = 0; break; }
-        p = end + 1;
-    }
-    unsigned any = 0;
-    for (unsigned i = 0; i < count; i++) any |= part[i];
-    if (whole && sep == '.' && count == 4) {
-        if (!any) return 0;
-        snprintf(out, size, "%u.%u.%u.%u", part[0], part[1], part[2], part[3]);
-        return 4;
-    }
-    if (whole && count == 16) {
-        if (!any) return 0;
-        size_t n = 0;
-        for (unsigned i = 0; i < 16; i += 2)
-            n += (size_t)snprintf(out + n, size - n, "%s%x", i ? ":" : "", part[i] << 8 | part[i + 1]);
-        return 6;
-    }
-    if (sep != ':' || !strcmp(in, "::") || strspn(in, "0123456789abcdefABCDEF:") != strlen(in) ||
-        strlen(in) >= size) return 0;
-    strcpy(out, in);
-    return 6;
-}
-static void addresses(struct lte_session *s, const struct fields *f, unsigned from) {
+static void addresses(struct lte_session *s, const struct at_fields *f, unsigned from) {
     char text[48];
     for (unsigned i = from; i < f->count; i++) {
-        int kind = address(f->at[i], text, sizeof text);
+        int kind = at_address(f->at[i], text, sizeof text);
         if (kind == 4 && !s->link.ipv4[0]) memcpy(s->link.ipv4, text, sizeof s->link.ipv4);
         if (kind == 6 && !s->link.ipv6[0]) strcpy(s->link.ipv6, text);
     }
@@ -202,71 +147,71 @@ static void finished(struct lte_session *s, int ok) {
 }
 
 static void line(struct lte_session *s, const char *p) {
-    struct fields f;
+    struct at_fields f;
     if (!strcmp(p, "OK")) { if (s->busy) finished(s, 1); return; }
     if (!strcmp(p, "ERROR") || !strcmp(p, "NO CARRIER") || !strncmp(p, "+CME ERROR:", 11)) {
         s->error = p[0] == '+' ? (unsigned)strtoul(p + 11, NULL, 10) : 0;
         if (s->busy) finished(s, 0);
         return;
     }
-    if (split(&f, p, "+EIND")) {
+    if (at_split(&f, p, "+EIND")) {
         if (s->state == LTE_WAITING && !strcmp(f.at[0], "128")) enter(s, LTE_SETUP);
-    } else if (split(&f, p, "+CPIN")) {
+    } else if (at_split(&f, p, "+CPIN")) {
         if (s->state != LTE_SIM || !strcmp(f.at[0], "READY")) return;
         s->busy = 0;
         enter(s, LTE_LOCKED);
-    } else if (split(&f, p, "+CEREG")) {
+    } else if (at_split(&f, p, "+CEREG")) {
         if (f.count != 1) return;
-        int stat = number(f.at[0]);
+        int stat = at_number(f.at[0]);
         int was = s->registered;
         s->registered = stat == 1 || stat == 5;
         if (stat == 3 && active(s)) { s->busy = 0; leave(s, 1); }
         else if (stat == 0 && was && active(s)) { s->busy = 0; leave(s, 1); }
-    } else if (split(&f, p, "+EIAREG")) {
+    } else if (at_split(&f, p, "+EIAREG")) {
         if (!strncmp(f.at[0], "ME ATTACH", 9)) {
             const char *apn = f.at[0] + 9;
             while (*apn == ' ' || *apn == '"') apn++;
             keep_apn(s, apn);
         }
-    } else if (split(&f, p, "+CGEV")) {
+    } else if (at_split(&f, p, "+CGEV")) {
         const char *e = f.at[0];
         const char *last = strrchr(e, ' ');
-        int id = last ? number(last + 1) : -1;
+        int id = last ? at_number(last + 1) : -1;
         if (!strncmp(e, "ME PDN ACT", 10)) { if (s->state == LTE_CONNECTING && s->context_id < 0) s->context_id = id; }
         else if (((!strncmp(e, "NW PDN DEACT", 12) || !strncmp(e, "ME PDN DEACT", 12)) &&
                   id >= 0 && id == s->context_id) ||
                  !strncmp(e, "NW DETACH", 9) || !strncmp(e, "ME DETACH", 9)) {
             if (active(s) && s->registered) { s->busy = 0; leave(s, 1); }
         }
-    } else if (split(&f, p, "+EIF") && f.count >= 2) {
-        int id = number(f.at[0]);
+    } else if (at_split(&f, p, "+EIF") && f.count >= 2) {
+        int id = at_number(f.at[0]);
         if (!strcmp(f.at[1], "ifup") && s->state == LTE_CONNECTING && s->activated + (s->step == ACTIVATE)) {
             s->interface_id = id;
             addresses(s, &f, 3);
         } else if (!strcmp(f.at[1], "ifdown") && id >= 0 && id == s->interface_id && active(s)) {
             s->busy = 0;
             leave(s, 1);
-        } else if (!strcmp(f.at[1], "mtu") && f.count > 2 && id == s->interface_id && number(f.at[2]) > 0)
-            s->link.mtu = (unsigned)number(f.at[2]);
-    } else if (split(&f, p, "+EPDN")) {
+        } else if (!strcmp(f.at[1], "mtu") && f.count > 2 && id == s->interface_id && at_number(f.at[2]) > 0)
+            s->link.mtu = (unsigned)at_number(f.at[2]);
+    } else if (at_split(&f, p, "+EPDN")) {
         if (f.count > 6 && !strcmp(f.at[1], "new") && s->state == LTE_CONNECTING &&
             (s->step == ACTIVATE || s->step == NEED_INTERFACE || s->step == ASK_INTERFACE)) {
-            s->context_id = number(f.at[0]);
-            s->interface_id = number(f.at[3]);
-            if (number(f.at[4]) > 0) s->link.mtu = (unsigned)number(f.at[4]);
+            s->context_id = at_number(f.at[0]);
+            s->interface_id = at_number(f.at[3]);
+            if (at_number(f.at[4]) > 0) s->link.mtu = (unsigned)at_number(f.at[4]);
             addresses(s, &f, 6);
         }
-    } else if (split(&f, p, "+CGCONTRDP") && f.count >= 3) {
+    } else if (at_split(&f, p, "+CGCONTRDP") && f.count >= 3) {
         if (s->step == ASK_APN && s->state == LTE_CONNECTING && !s->network_apn[0]) keep_apn(s, f.at[2]);
         if (s->step != DESCRIBE || s->state != LTE_CONNECTING ||
-            (s->context_id >= 0 && number(f.at[0]) != s->context_id)) return;
+            (s->context_id >= 0 && at_number(f.at[0]) != s->context_id)) return;
         for (unsigned i = 5; i < 7 && i < f.count; i++) {
             char text[48];
-            if (!address(f.at[i], text, sizeof text)) continue;
+            if (!at_address(f.at[i], text, sizeof text)) continue;
             char *to = s->link.dns[0][0] ? s->link.dns[1] : s->link.dns[0];
             if (!to[0]) strcpy(to, text);
         }
-        if (f.count > 11 && number(f.at[11]) > 0) s->link.mtu = (unsigned)number(f.at[11]);
+        if (f.count > 11 && at_number(f.at[11]) > 0) s->link.mtu = (unsigned)at_number(f.at[11]);
     }
 }
 

@@ -6,7 +6,7 @@ This directory has the two parts that touch no hardware. **It cannot start the m
 
 | Layer | State |
 |---|---|
-| Data session over AT: SIM, registration, APN, addresses, DNS, MTU, loss and back-off | `lte-session.c`, host tested |
+| Data session over AT: SIM, registration, APN, addresses, DNS, MTU, loss and back-off | `lte-session.c` and `at-fields.c`, host tested |
 | File service and RPC message framing | `ccci-stream.c`, host tested |
 | File service operations on a private copy of the modem's NVRAM | To port from Marathon's own `packaging/packages/q25-modem/userspace/fsd/ccci_fsd.c` (Apache-2.0) |
 | Modem power, clocks and release | To do, needs the device |
