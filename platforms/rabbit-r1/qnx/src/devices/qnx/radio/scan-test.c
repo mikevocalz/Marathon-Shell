@@ -66,10 +66,13 @@ int main(void) {
     cancel=NULL;
     puts("PASS scan service, radio capability, stale heartbeat, double tap, rate limit and exit mid-scan");
     dual=0;stream=0;fault=1;
+    /* Firmware ran out of time after two of three channels. */
+    assert(!soc1_discover(&s,0,0x421,20000,&list,NULL) && !a.poisoned && !list.count);
+    fault=2;
     struct soc1_networks previous=list;
     assert(soc1_discover(&s,0,0x421,20000,&list,NULL)<0 && a.poisoned);
     assert(!memcmp(&list,&previous,sizeof list));
     puts("PASS one scan spanning 300 announcements, stale exclusion, queue drain and atomic results");
     puts("PASS 300 RX0 frames, optional groups, CRC rejection, BSSID deduplication and wrap");
-    puts("PASS 300 passive scans, channel mask, stale token, partial completion, binary SSID and malformed beacons");
+    puts("PASS 300 passive scans, channel mask, stale token, short and impossible completion, binary SSID and malformed beacons");
 }

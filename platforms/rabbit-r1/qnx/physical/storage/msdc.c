@@ -139,7 +139,8 @@ static int transfer(void *context, uint32_t lba, uint8_t data[512],const uint8_t
 static int read_block(void *ctx,uint32_t lba,uint8_t data[512]) {
   return transfer(ctx,lba,data,NULL);
 }
-static void probe(const struct r1_bus *bus, struct r1_report *out, struct r1_calibration *cal) {
+static void probe(const struct r1_bus *bus, struct r1_report *out, struct r1_calibration *cal,
+                  uint8_t *address) {
   if (!out)
     return;
   *out = (struct r1_report){.result = R1_NO_HOST, .scan = R1_IO};
@@ -161,10 +162,15 @@ static void probe(const struct r1_bus *bus, struct r1_report *out, struct r1_cal
 #ifdef R1_NVDATA_READ
   if (cal) {
     if (r1_read_factory_wifi(&disk,cal)) out->result=R1_LAYOUT;
+    else if (address) {
+      r1_read_factory_bluetooth(&disk,address);
+      out->result=R1_OK;
+    }
     return;
   }
 #else
   (void)cal;
+  (void)address;
 #endif
 #if defined(R1_OBSERVE_BLANK_ID) && R1_OBSERVE_BLANK_ID
   out->scan = r1_observe_media(&disk, &out->record, &out->header, &out->counters);
@@ -176,16 +182,20 @@ static void probe(const struct r1_bus *bus, struct r1_report *out, struct r1_cal
 }
 
 void r1_probe_msdc(const struct r1_bus *bus, struct r1_report *out) {
-  probe(bus,out,NULL);
+  probe(bus,out,NULL,NULL);
 }
 #ifdef R1_NVDATA_READ
 #include "../../src/devices/qnx/radio/calibration.h"
-int r1_msdc_factory_wifi(const struct r1_bus *bus,struct r1_calibration *cal) {
+int r1_msdc_factory_radio(const struct r1_bus *bus,struct r1_calibration *cal,uint8_t address[6]) {
   if (!cal) return -1;
   *cal=(struct r1_calibration){0};
+  if (address) for (unsigned i=0;i<6;i++) address[i]=0;
   struct r1_report report;
-  probe(bus,&report,cal);
+  probe(bus,&report,cal,address);
   return report.result==R1_OK ? 0 : -1;
+}
+int r1_msdc_factory_wifi(const struct r1_bus *bus,struct r1_calibration *cal) {
+  return r1_msdc_factory_radio(bus,cal,NULL);
 }
 #endif
 #ifdef MARATHON_INTERNAL

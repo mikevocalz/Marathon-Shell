@@ -101,7 +101,9 @@ int soc1_discover_frames(struct soc1_startup *s,uint8_t token,const struct soc1_
             if(event[20]!=13 || event[28]!=token) continue;
             if(n<48 || get(event)!=(unsigned)n || get(event+16)!=(unsigned)n-16 ||
                (get(event+2)&0xe00f)!=0xe000 || get(event+18)!=0xe000 ||
-               event[44]>64 || event[32]!=channels->count) break;
+               event[44]>64 || event[32]>channels->count) break;
+            /* Fewer channels than asked is a timeout in firmware, not a lost
+             * radio. Keep what was heard, as scnEventScanDone does. */
             if(collect(a,allowed,&fresh,frames)!=0 || !soc1_axi_owned(a) ||
                a->now(a->context)>=end) break;
             if(out) *out=fresh;

@@ -14,13 +14,33 @@ The December 17 R1 boot report showed a 158842-byte tree with a 4 MiB shared reg
 
 The guest-only `qnx-memory-test` checks that QNX can map and release both regions and both register banks without touching their contents. Its reset and protection callbacks are simulated. Never install the test binary in a hardware image.
 
-The board worker verifies firmware and reads the factory Wi-Fi record before changing the controller. It publishes only the bounded ROM and N9 ranges and reads back each transfer. It checks the MCU handshake, requests host control through LPCTL, programs the AXI queue quotas, starts polling DMA, checks the N9 identity twice and restricts scans to the intersection of board policy, calibration and hardware support. The Settings endpoint appears only after startup succeeds. The discovery configuration prohibits initiating transmissions. Keep it in effect until a station owner installs an approved transmit policy.
+The board worker verifies firmware and reads the factory Wi-Fi and Bluetooth records before changing the controller. It publishes only the bounded ROM and N9 ranges and reads back each transfer. It checks the MCU handshake, requests host control through LPCTL, programs the AXI queue quotas, starts polling DMA, checks the N9 identity twice and restricts scans to the intersection of board policy, calibration and hardware support. The Settings endpoint appears only after startup succeeds. The discovery configuration prohibits initiating transmissions. Keep it in effect until a station owner installs an approved transmit policy.
 
 The `authorize_dma` callback confirms exclusive access with interrupts masked. It must leave DMA stopped. The worker checks for inherited queue pointers, controller errors and firmware ownership changes. DMA startup uses the [Connac configuration fields](https://github.com/rabbit-hmi-oss/android_kernel_modules_rabbit_mt6765/blob/0afdf059a0dfa17becc4bbe47363280a42224c2f/connectivity/wlan/core/gen4m/chips/common/cmm_asic_connac.c#L714-L755). The processor polls RX0 and RX1 during discovery.
 
 The QNX Wi-Fi Driver Integration (QWDI) adapter accepts passive requests on permitted frequencies. It serializes complete beacon information elements for the supplicant using the SDK message types. Its [signal flags](https://android.googlesource.com/platform/external/wpa_supplicant_8/+/refs/heads/main/src/drivers/driver.h#361) distinguish unknown signal strength from dBm. Keep these raw records private to the worker. On QNX, `r1_run_wifi` services Settings and the supplicant on one thread. It creates a private `/dev/wlan0_ctrl` resource manager and a TAP named `wlan0` only after board startup. QWDI 2.11 uses devctl for requests and poll/read for scan events. The existence of this interface does not indicate association or internet access.
 
 `soc1_acquire_channel` activates an infrastructure BSS and requests a time-limited firmware grant on a permitted frequency. It verifies the token, band, channel and interval before returning. Release the grant with `soc1_release_channel` on the same worker. It aborts the request, deactivates the BSS and restores passive operation. If cleanup fails the board owner must reset the radio before reuse.
+
+## Controller link and calibration
+
+After the ROM patch and the WMT reset, `soc1_conn_start` moves the BTIF link to full STP, sets the chip identity, finds the radio die and runs the RF calibration. This is the order Android uses on this chip ([`mtk_wcn_soc_sw_init`](https://github.com/rabbit-hmi-oss/android_kernel_modules_rabbit_mt6765/blob/0afdf059a0dfa17becc4bbe47363280a42224c2f/connectivity/common/common_main/core/wmt_ic_soc.c#L1184)). Calibration took about one second on a real R1, so allow at least 15 seconds for a board start. On failure `soc1_conn.step` names the step and `link.fault` holds any firmware assert text. Print both.
+
+`btif_prepare` runs once on the cold BTIF block, before the first byte. It turns on the hardware handshake, clears both FIFOs and sets the thresholds. Earlier versions of this port did none of that and read the block in its reset state.
+
+Wi-Fi calibrates N9 at start, activates BSS 0 before the first scan, and keeps the results of a scan that ended early. The older code skipped all three. No channel is allowed to transmit by any of this.
+
+## Bluetooth
+
+`r1_run_bluetooth` runs on its own thread once `r1_radio_ready` is true. It turns the function on, programs the factory address from `nvdata` (`APCFG/APRDEB/BT_Addr`), and serves H4 on a private Unix socket. Without a usable factory address it derives a stable, locally administered one from the Wi-Fi address. The controller's own default is the same on every R1 and is never used.
+
+One host stack connects at a time, as the same user. The controller is reset when it leaves. A host stack that sends HCI Reset itself may need to set the address again with vendor command `0xfc1a`, least significant byte first. Whether the address survives a reset is not yet measured on R1.
+
+This is the controller half only. Pairing, audio and HID need a host stack. Tests with Google's Bumble host over this socket covered scan, connect and GATT reads against a virtual controller. The controller never sleeps while Bluetooth is on, because the STP sleep handshake is not implemented. Measure the current draw before leaving it on.
+
+Stop and join the Bluetooth worker before the Wi-Fi worker is torn down or the controller is reset.
+
+`conn-link-test` and `bt-hci-test` need no vendor files and also run under CTest.
 
 ## Station packet handling
 

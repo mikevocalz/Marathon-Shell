@@ -10,6 +10,11 @@ struct btif_port {
     uint8_t (*get)(void *);
     uint64_t (*now)(void *);
 };
+/* Put a cold, clocked BTIF into the state both Linux drivers use: handshake
+ * on so the controller waits for a full FIFO, thresholds set, FIFOs empty,
+ * DMA and interrupts off. Discards anything queued. Run it once, before the
+ * first bind. Fails if the block does not hold the settings. */
+int btif_prepare(volatile uint32_t *);
 int btif_reset_pio(struct btif_port *, uint64_t);
 int btif_patch_pio(struct btif_port *, const struct firmware_blob *, uint64_t);
 #if defined(__QNXNTO__) && defined(__aarch64__)

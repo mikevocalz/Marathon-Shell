@@ -95,6 +95,14 @@ static int driver_own(struct soc1_axi *a,volatile uint32_t *wifi,
     return -1;
 }
 
+static int activate(struct soc1_discovery *d,struct soc1_channel *c,int on,uint64_t end) {
+    uint8_t p[HEADER+12]={0};
+    p[HEADER+1]=on;p[HEADER+3]=c->own_mac;
+    memcpy(p+HEADER+4,d->scanner.caps.mac,6);
+    p[HEADER+10]=c->bmc;
+    return set_command(d,p,sizeof p,0x11,end);
+}
+
 /* Rabbit gen4m connac_bus_info maps both data indices to ring 0.
  * asicPcieDmaShdlInit uses the same scheduler aperture on AXI and PCIe.
  * Group 15 belongs to firmware. Leave it and Q_MAP1..3 untouched. */
@@ -147,7 +155,7 @@ int soc1_start_discovery(struct soc1_discovery *d,struct soc1_axi *a,
     if(driver_own(a,wifi,wait_us,end) || soc1_axi_prepare(a,&d->hif) ||
        soc1_axi_bind(a) || schedule(a,wifi,end) || !soc1_axi_owned(a) ||
        a->now(a->context)>=end || authorize(a->context,end) || soc1_axi_start_polling(a,end) ||
-       soc1_boot_n9(&d->radio,image->n9,1,end) ||
+       soc1_boot_n9(&d->radio,image->n9,0,end) ||
        soc1_query_caps(&d->radio,&d->scanner.caps,end) ||
        configure(d,p,&cal,end) || !soc1_axi_owned(a) || a->now(a->context)>=end)
         goto done;
@@ -161,6 +169,10 @@ int soc1_start_discovery(struct soc1_discovery *d,struct soc1_axi *a,
        (d->scanner.region.band5 && !check.band5)) goto done;
     d->policy=*p;
     d->scanner.caps=check;
+    /* A scan request names BSS 0. Gen4m's ais_fsm.c activates it before
+     * every scan. NO_IR above still keeps every channel listen-only. */
+    struct soc1_channel station={0};
+    if(activate(d,&station,1,end)) goto done;
     d->scanner.wait_us=wait_us;
     d->scanner.radio=&d->radio;
     rc=0;
@@ -197,13 +209,6 @@ static int channel_domain(struct soc1_discovery *d,unsigned selected,uint64_t en
     }
     return set_command(d,packet,HEADER+12+8*r->count,DOMAIN,end);
 }
-static int activate(struct soc1_discovery *d,struct soc1_channel *c,int on,uint64_t end) {
-    uint8_t p[HEADER+12]={0};
-    p[HEADER+1]=on;p[HEADER+3]=c->own_mac;
-    memcpy(p+HEADER+4,d->scanner.caps.mac,6);
-    p[HEADER+10]=c->bmc;
-    return set_command(d,p,sizeof p,0x11,end);
-}
 static int request_channel(struct soc1_discovery *d,struct soc1_channel *c,
                            unsigned ms,uint64_t end) {
     uint8_t p[HEADER+24]={0},*b=p+HEADER;
@@ -221,7 +226,8 @@ int soc1_release_channel(struct soc1_discovery *d,struct soc1_channel *c,uint64_
     if(a->poisoned || !soc1_axi_owned(a) || a->now(a->context)>=end ||
        (a->data && a->data->pending) ||
        (c->requested && request_channel(d,c,0,end)) ||
-       (c->active && activate(d,c,0,end)) || channel_domain(d,0,end)) {
+       (c->active && activate(d,c,0,end)) || channel_domain(d,0,end) ||
+       activate(d,&(struct soc1_channel){0},1,end)) {
         a->poisoned=1;
         return -1;
     }

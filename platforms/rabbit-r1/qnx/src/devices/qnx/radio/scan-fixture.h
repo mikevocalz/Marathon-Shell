@@ -24,7 +24,7 @@ static void reply(uint8_t token) {
     uint8_t *p=pool+(r[0]-0xbe000000u);
     memset(p,0,504);
     p[0]=248;p[1]=1;p[3]=224;p[16]=232;p[17]=1;p[19]=224;p[20]=13;
-    p[28]=token;p[32]=fault?2:dual?33:3;
+    p[28]=token;p[32]=fault==1?2:fault?4:dual?33:3;
     r[1]=0xc1f80000u;rx=(rx+1)%16;
 }
 static uint64_t step(void *ctx) {

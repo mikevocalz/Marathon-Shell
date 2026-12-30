@@ -63,33 +63,52 @@ static unsigned lookup(struct fs *f,const uint8_t *dir,const char *name) {
     }
     return found;
 }
-int soc1_nvdata(const struct r1_media *disk,uint32_t start,uint32_t count,struct r1_calibration *out) {
-    if(!out) return -1;
-    memset(out,0,sizeof *out);
+/* Leave one record from APCFG/APRDEB in f->block. The smallest and largest
+ * sizes accepted belong to the caller. */
+static int record(struct fs *f,const struct r1_media *disk,uint32_t start,uint32_t count,
+                  const char *name,uint32_t least,uint32_t most) {
     if(!disk || !disk->read || !start || start>=disk->sectors || count<128 ||
        count>disk->sectors-start) return -1;
-    struct fs f={.disk=disk,.first=start,.sectors=count,.blocks=count/8,.budget=512};
-    if(block(&f,0)) return -1;
-    const uint8_t *sb=f.block+1024;
+    *f=(struct fs){.disk=disk,.first=start,.sectors=count,.blocks=count/8,.budget=512};
+    if(block(f,0)) return -1;
+    const uint8_t *sb=f->block+1024;
     uint32_t flags=u32(sb+96);
     if(u16(sb+56)!=0xef53 || u32(sb+24)!=2 || u32(sb+20) ||
        (flags&~0x2c2u) || !(flags&0x40) || (u32(sb+100)&0x200) ||
        (flags&128 && u32(sb+336)) || !u16(sb+58) || (u16(sb+58)&2)) return -1;
-    f.blocks=u32(sb+4); f.inodes=u32(sb); f.per_group=u32(sb+40);
-    f.inode_size=u16(sb+88); f.desc=flags&128 ? u16(sb+254) : 32;
-    if(f.blocks<16 || f.blocks>count/8 || !f.per_group || (f.desc!=32 && f.desc!=64) ||
-       (f.inode_size!=128 && f.inode_size!=256 && f.inode_size!=512)) return -1;
-    const char *path[]={"APCFG","APRDEB","WIFI"};
+    f->blocks=u32(sb+4); f->inodes=u32(sb); f->per_group=u32(sb+40);
+    f->inode_size=u16(sb+88); f->desc=flags&128 ? u16(sb+254) : 32;
+    if(f->blocks<16 || f->blocks>count/8 || !f->per_group || (f->desc!=32 && f->desc!=64) ||
+       (f->inode_size!=128 && f->inode_size!=256 && f->inode_size!=512)) return -1;
+    const char *path[]={"APCFG","APRDEB",name};
     uint8_t ino[128];
-    if(inode(&f,2,ino)) return -1;
+    if(inode(f,2,ino)) return -1;
     for(unsigned i=0;i<3;i++) {
-        unsigned next=lookup(&f,ino,path[i]);
-        if(!next || inode(&f,next,ino)) return -1;
+        unsigned next=lookup(f,ino,path[i]);
+        if(!next || inode(f,next,ino)) return -1;
     }
-    if((u16(ino)&0xf000)!=0x8000 || u32(ino+4)!=sizeof out->bytes ||
-       u32(ino+108) || file_block(&f,ino,0)) return -1;
+    return (u16(ino)&0xf000)!=0x8000 || u32(ino+4)<least || u32(ino+4)>most ||
+           u32(ino+108) || file_block(f,ino,0) ? -1 : 0;
+}
+static void forget(struct fs *f) {
+    volatile uint8_t *clear=f->block;
+    for(unsigned i=0;i<sizeof f->block;i++) clear[i]=0;
+}
+int soc1_nvdata(const struct r1_media *disk,uint32_t start,uint32_t count,struct r1_calibration *out) {
+    if(!out) return -1;
+    memset(out,0,sizeof *out);
+    struct fs f;
+    if(record(&f,disk,start,count,"WIFI",sizeof out->bytes,sizeof out->bytes)) return -1;
     int rc=r1_calibration_copy(out,f.block,sizeof out->bytes);
-    volatile uint8_t *clear=f.block;
-    for(unsigned i=0;i<sizeof f.block;i++) clear[i]=0;
+    forget(&f);
     return rc;
+}
+int soc1_nvdata_bluetooth(const struct r1_media *disk,uint32_t start,uint32_t count,uint8_t out[6]) {
+    if(!out) return -1;
+    memset(out,0,6);
+    struct fs f;
+    if(record(&f,disk,start,count,"BT_Addr",6,4096)) return -1;
+    memcpy(out,f.block,6);
+    forget(&f);
+    return 0;
 }

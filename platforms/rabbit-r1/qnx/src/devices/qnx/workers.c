@@ -1,5 +1,7 @@
 #include "workers.h"
 #include <errno.h>
+#include <stdlib.h>
+#include <string.h>
 static int pause_worker(struct r1_worker_control *c,unsigned us){
     struct timespec delay={0,(long)us*1000};
     while(!__atomic_load_n(&c->stop,__ATOMIC_ACQUIRE)){
@@ -109,6 +111,41 @@ int r1_run_mapped_wifi(struct r1_worker_control *c,struct soc1_board *b,struct s
 }
 static int serve_control(void *ctx){return soc1_control_poll(ctx);}
 #endif
+int r1_radio_ready(const struct soc1_board *b){
+    return b && __atomic_load_n(&b->bluetooth_allowed,__ATOMIC_ACQUIRE)==1;
+}
+static void choose_address(const struct soc1_board *b,uint8_t out[6]) {
+    memcpy(out,b->bluetooth_address,6);
+    if(soc1_bt_address_valid(out)) return;
+    /* Same on every boot, unique to the unit, and marked as made up here. */
+    memcpy(out,b->session.scanner.caps.mac,6);
+    out[0]=(uint8_t)((out[0]&0xfc)|2);
+}
+int r1_run_bluetooth(struct r1_worker_control *c,struct soc1_board *b,const char *path) {
+    if(!c || !path || !r1_radio_ready(b) || __atomic_load_n(&c->stop,__ATOMIC_ACQUIRE)) return -1;
+    struct btif_port *port=b->conn.link.port;
+    struct soc1_bt *bt=calloc(1,sizeof *bt);
+    struct bt_socket *hub=calloc(1,sizeof *hub);
+    uint8_t address[6];
+    choose_address(b,address);
+    int rc=-1;
+    if(!bt || !hub || soc1_bt_open(bt,&b->conn,address,port->now(port->base)+6000000)) goto done;
+    if(!bt_socket_open(hub,bt,path)) {
+        for(rc=1;rc>0;) {
+            rc=bt_socket_step(hub);
+            if(rc<0) break;
+            /* Yield only when idle. A busy link is drained without delay. */
+            if(!rc) rc=pause_worker(c,1000);
+            else rc=!__atomic_load_n(&c->stop,__ATOMIC_ACQUIRE);
+        }
+        bt_socket_close(hub);
+    }
+    if(!b->conn.link.error && soc1_bt_close(bt,port->now(port->base)+2000000)) rc=-1;
+done:
+    free(hub);
+    free(bt);
+    return rc;
+}
 /* Run on the board owner's worker. The owner must hold its grant until
  * join, including after an uncertain failure. Never create the Settings
  * endpoint while firmware, DMA or calibration are still being prepared. */
@@ -118,6 +155,7 @@ int r1_run_wifi(struct r1_worker_control *control,struct soc1_board *b,
     if(!control || __atomic_load_n(&control->stop,__ATOMIC_ACQUIRE) ||
        soc1_board_load(b,tree,len,storage,policy,deadline)) return -1;
     if(__atomic_load_n(&control->stop,__ATOMIC_ACQUIRE)) return 0;
+    __atomic_store_n(&b->bluetooth_allowed,1,__ATOMIC_RELEASE);
 #ifdef __QNXNTO__
     /* Serialize Settings and supplicant requests on the same DMA owner. */
     struct soc1_control *driver=soc1_control_open(&b->session);

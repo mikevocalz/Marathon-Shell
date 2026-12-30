@@ -1,5 +1,6 @@
 #include "board-radio.h"
 #include "discovery-fixture.h"
+#include "conn-fixture.h"
 #include "../../../../physical/storage/factory-fixture.h"
 
 static _Alignas(16) uint8_t shared[0x400000],tree[262144];
@@ -9,7 +10,8 @@ static uint8_t stream[26594];
 static const struct firmware_blob *inputs;
 enum { GOOD, BAD_GPT, BAD_FILE, WRONG_POOL, LOST_POOL, BAD_RESET, DENIED,
        BAD_READBACK, WRONG_DMA, LATE, STALE, UNKNOWN_CLOCK, ROM_REFUSED, MCU_TIMEOUT,
-       RESET_CLEAR, RESET_RACE, RESET_DENIED, RESET_STUCK, RESET_CORRUPT };
+       RESET_CLEAR, RESET_RACE, RESET_DENIED, RESET_STUCK, RESET_CORRUPT, UNCALIBRATED };
+static struct chip chip;
 static unsigned reset_reads,reset_writes;
 static void verify_rom(void *ctx);
 static int held(void *ctx) { assert(ctx==wifi); return !released; }
@@ -66,7 +68,11 @@ static int reg_write(void *ctx,uint32_t addr,uint32_t v) {
     else {assert(addr==0x10001388);peri=v;}
     return 0;
 }
-static int board_wait(void *ctx,unsigned us) {assert(ctx==wifi && (us==1000 || us==20000));return 0;}
+static int board_wait(void *ctx,unsigned us) {
+    assert(ctx==wifi && (us==1000 || us==20000));
+    clock_ticks+=released;
+    return released?chip_wait(&chip,us):0;
+}
 static void verify_rom(void *ctx) {
     assert(held(ctx) && clock_ticks<50000 && emi==0xbf && peri==0x100000);
     const unsigned starts[]={0,0x80000,0x140000};
@@ -80,21 +86,26 @@ static void verify_rom(void *ctx) {
 }
 static unsigned fifo(void *ctx) {
     assert(ctx==wifi && released && !admitted && polls==3);
+    if(sent==sizeof stream && read_count==22) return chip_status(&chip);
     return 64|((sent==27 && read_count<11) || (sent==sizeof stream && read_count<22));
 }
 static void write_byte(void *ctx,uint8_t byte) {
-    assert(ctx==wifi && sent<sizeof stream);
+    assert(ctx==wifi);
+    if(sent==sizeof stream && read_count==22) {chip_take(&chip,byte);return;}
+    assert(sent<sizeof stream);
     stream[sent++]=byte;
 }
 static uint8_t read_byte(void *ctx) {
     static const uint8_t ack[22]={128,64,5,0,2,1,1,0,0,0,0,128,64,5,0,2,7,1,0,0,0,0};
-    assert(ctx==wifi && read_count<22);
+    assert(ctx==wifi);
+    if(read_count==22) return chip_give(&chip);
     unsigned i=read_count++;
     return ack[i]^(fault==BAD_RESET && i==19);
 }
 static int grant(void *ctx,uint64_t end) {
     assert(ctx==wifi && released && !admitted && clock_ticks<end);
     assert(sent==sizeof stream && read_count==22);
+    assert(chip.full && chip.calibrations==1);
     assert(!memcmp(stream+39,inputs[3].bytes+30,inputs[3].size-30));
     assert(!memcmp(stream+26583,(uint8_t[]){128,64,5,0,1,7,1,0,4,0,0},11));
     if(fault==DENIED) return -1;
@@ -153,7 +164,9 @@ int main(int argc,char **argv) {
     struct r1_bus storage={&f,get,request,tick};
     struct soc1_policy policy={{'U','S'},{3,1,{36,1,6}},{8,0,0}};
     dual=1;
-    for(fault=0;fault<=RESET_CORRUPT;fault++) {
+    for(fault=0;fault<=UNCALIBRATED;fault++) {
+        memset(&chip,0,sizeof chip);
+        if(fault==UNCALIBRATED) chip.fault=CHIP_BAD_STATUS;
         reset_reads=reset_writes=0;
         rom=0x41410011;clock_ack=0x43;irq=2;polls=0;
         tx=rx=cmd=clock_ticks=0;
@@ -183,16 +196,18 @@ int main(int argc,char **argv) {
         } else rc=soc1_board_start(&b,tree,len,&storage,files,&policy,fault==LATE?1:50000);
         if(fault==BAD_FILE) buf[2][900]^=1;
         if(fault==GOOD) {
-            assert(!rc && b.session.scanner.radio && cmd==4);
+            assert(!rc && b.session.scanner.radio && cmd==5 && b.conn.ready);
+            assert(!memcmp(b.bluetooth_address,(uint8_t[]){2,0x11,0x22,0x33,0x44,0x55},6));
             struct scan_endpoint e={.state=SCAN_REQUEST};
             b.session.scanner.endpoint=&e;
             assert(r1_scan_step(&b.session.scanner)==1 && scan_state_of(&e)==SCAN_RESULTS);
             assert(e.result.count==1 && e.result.ap[0].length==2);
         } else {
-            assert(rc<0 && !b.session.scanner.radio && !cmd && !tx);
+            assert(rc<0 && !b.session.scanner.radio && !b.conn.ready && !cmd && !tx);
+            if(fault==UNCALIBRATED) assert(!strcmp(b.conn.step,"set chip") && !chip.calibrations);
             if(fault==LOST_POOL || fault==BAD_READBACK || fault==BAD_RESET || fault==DENIED ||
                fault==ROM_REFUSED || fault>=MCU_TIMEOUT) {
-                if(fault>=RESET_CLEAR) {
+                if(fault>=RESET_CLEAR && fault<=RESET_CORRUPT) {
                     assert(!polls && !sent && reset_writes==(fault>=RESET_DENIED));
                     assert(released==(fault==RESET_CORRUPT));
                 }
@@ -208,5 +223,5 @@ int main(int argc,char **argv) {
     }
     for(unsigned i=0;i<5;i++) free(buf[i]);
     fclose(image);
-    puts("PASS modeled R1 storage, WMT ROM, RGU release, BTIF patch/reset, N9, Settings scan and 18 startup failures");
+    puts("PASS modeled R1 storage, WMT ROM, RGU release, BTIF patch/reset, full STP, RF calibration, N9, Settings scan and 19 startup failures");
 }

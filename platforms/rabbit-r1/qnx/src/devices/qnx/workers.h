@@ -22,4 +22,12 @@ int r1_run_mapped_wifi(struct r1_worker_control *,struct soc1_board *,struct soc
 #endif
 int r1_run_wifi(struct r1_worker_control *,struct soc1_board *,const void *,size_t,
                 const struct r1_bus *,const struct soc1_policy *,uint64_t);
+
+/* Bluetooth, on its own thread. The Wi-Fi worker makes the controller
+ * available with r1_radio_ready, then never touches the control link again.
+ * Serves H4 on the socket at path until stopped. Stop and join this worker
+ * before the Wi-Fi worker is torn down or the controller is reset. */
+#include "radio/bt-socket.h"
+int r1_radio_ready(const struct soc1_board *);
+int r1_run_bluetooth(struct r1_worker_control *,struct soc1_board *,const char *path);
 #endif

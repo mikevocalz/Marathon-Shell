@@ -55,8 +55,10 @@ static void firmware(uint8_t *packet) {
         assert(packet[36]==0x48 && packet[38]==1 && packet[0]==64 && packet[1]==8);
         assert(p[0]==1 && p[1]==8 && p[4]==2 && p[9]==9 && p[10]=='U' && p[11]=='S');
         assert(p[240]==dual && p[2047]==tail_byte);
+    } else if(cmd==4) {
+        assert(packet[36]==17 && !p[0] && p[1]==1 && !p[2] && p[4]==2 && p[9]==9);
     } else {
-        assert(cmd==4 && packet[36]==3 && p[159]==2+dual);
+        assert(cmd==5 && packet[36]==3 && p[159]==2+dual);
         assert(!p[2] && !p[5] && p[161]==1 && p[163]==6);
         uint8_t *b=event(48);
         b[20]=13;b[28]=p[0];b[32]=p[159];
@@ -76,7 +78,10 @@ static uint64_t step(void *p) {
         if(b[36]) {
             uint8_t *e=event(28);
             e[20]=1;e[21]=b[39];
-            if(b[36]==2) wifi[0xc1140/4]=6;
+            if(b[36]==2) {
+                assert(!b[64]); /* Calibrate now. Nothing later asks for it. */
+                wifi[0xc1140/4]=6;
+            }
         }
         d[1]|=0x80000000u;
         tx++;

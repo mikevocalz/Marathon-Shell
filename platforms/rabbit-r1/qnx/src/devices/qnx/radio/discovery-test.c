@@ -62,7 +62,7 @@ int main(void) {
             assert(wifi[0x601c/4]==0x4018a001u);
             assert(wifi[0x7000/4]==2 && PDMA[0x208/4]==0x44001875);
             assert(PDMA[0x160/4]==16 && PDMA[0x260/4]==0x20002 && PDMA[0x264/4]==0x20002);
-            assert(!result && d.scanner.radio && cmd==4 && !image.calibration.bytes[4]);
+            assert(!result && d.scanner.radio && cmd==5 && !image.calibration.bytes[4]);
             assert(soc1_start_discovery(&d,&a,wifi,sizeof wifi,&image,&policy,enable,wait_us,1000)<0);
             struct scan_endpoint e={.state=SCAN_REQUEST};
             d.scanner.endpoint=&e;

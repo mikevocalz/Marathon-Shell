@@ -19,13 +19,13 @@ ln -s "$nv" "$out/nvtest"
 mkdir -p "$out/physical/storage" "$out/src/devices/qnx/radio"
 export TMPDIR="$out"
 cd "$(dirname "$0")/../src/devices/qnx/radio"
-flags=(-std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -DR1_NVDATA_READ=1 -DR1_RADIO_FILE_TEST)
+flags=(-std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -DR1_NVDATA_READ=1 -DR1_RADIO_FILE_TEST -D_GNU_SOURCE)
 libs=(-lz -lfdt -lcrypto)
 for prefix in "${FDT_PREFIX:-}" "${OPENSSL_PREFIX:-}"; do
     if [[ -n "$prefix" ]]; then flags+=(-I"$prefix/include" -L"$prefix/lib"); fi
 done
 phys=../../../../physical
-sources=({board-files,board-radio,conn-power,conn-io,domain,resources,btif,stp,pda,discovery,scan-service,scan,capability,startup,axi,join,download,gen4m,firmware-set,stage,r1-wmt,calibration,nvdata}.c
+sources=({stp-link,conn-link,bt-hci,bt-socket,board-files,board-radio,conn-power,conn-io,domain,resources,btif,stp,pda,discovery,scan-service,scan,capability,startup,axi,join,download,gen4m,firmware-set,stage,r1-wmt,calibration,nvdata}.c
          "$phys"/storage/{msdc,media}.c "$phys"/startup/{boot_record,radio-emi}.c)
 objects=()
 for src in "${sources[@]}"; do
@@ -40,7 +40,7 @@ check() {
     "${CC:-cc}" "${flags[@]}" "$source" "${objects[@]}" "${libs[@]}" -o "$exe"
     (cd "$dir" && "$exe" "$@")
 }
-for test in axi data join channel btif capability download gen4m scan; do check "$test-test.c" "$out"; done
+for test in conn-link bt-hci axi data join channel btif capability download gen4m scan; do check "$test-test.c" "$out"; done
 for test in calibration discovery firmware-set pda; do check "$test-test.c" "$fw"; done
 check test.c "$fw"
 check nvdata-test.c "$out/src/devices/qnx/radio"

@@ -96,7 +96,7 @@ int soc1_board_start(struct soc1_board *b,const void *tree,size_t bytes,
     uint8_t *stage=malloc(SHARED_BYTES);
     if(!stage) return -1;
     int rc=-1;
-    if(r1_msdc_factory_wifi(storage,&cal) ||
+    if(r1_msdc_factory_radio(storage,&cal,b->bluetooth_address) ||
        soc1_stage_verified(&image,files,cal.bytes,sizeof cal.bytes,stage,SHARED_BYTES) ||
        a->now(a->context)>=end) goto done;
 
@@ -104,7 +104,7 @@ int soc1_board_start(struct soc1_board *b,const void *tree,size_t bytes,
 #if defined(__QNXNTO__) && defined(__aarch64__)
     if(b->cold_btif && (soc1_power_on(&b->power,tree,bytes,end) ||
        (b->io && soc1_btif_clock(b->io,1,end)) ||
-       btif_bind_mapped(t,b->cold_btif,4096,end))) goto done;
+       btif_prepare(b->cold_btif) || btif_bind_mapped(t,b->cold_btif,4096,end))) goto done;
 #endif
     if(soc1_domain_prepare(d,tree,bytes) || r.shared!=d->resources.shared ||
        r.wifi!=d->resources.wifi) goto done;
@@ -117,7 +117,8 @@ int soc1_board_start(struct soc1_board *b,const void *tree,size_t bytes,
     }
     if(!live(b,1,end) || soc1_domain_start_mcu(d,a->now,end) ||
        a->now(a->context)>=end || btif_patch_pio(t,&image.classic,end) ||
-       btif_reset_pio(t,end) || a->now(a->context)>=end || b->admit_wlan(d->ctx,end) ||
+       btif_reset_pio(t,end) || soc1_conn_start(&b->conn,t,d->delay_us,d->ctx,end) ||
+       a->now(a->context)>=end || b->admit_wlan(d->ctx,end) ||
        publish(b,stage,0x177000,0x75470,0,end) ||
        publish(b,stage,0x1fe000,0x236d0,0,end) || !live(b,0,end)) goto done;
     rc=soc1_start_discovery(&b->session,a,b->wifi,b->aperture,&image,policy,
@@ -126,6 +127,7 @@ done:
     if(rc && b->attempted) {
         d->retired=1;
         d->ready=0;
+        b->conn.ready=0;
         a->poisoned=1;
     }
     discard(&cal,sizeof cal);

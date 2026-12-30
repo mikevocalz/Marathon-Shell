@@ -39,6 +39,7 @@ enum r1_scan r1_observe_media(const struct r1_media *, struct r1_boot_record *,
 #ifdef R1_NVDATA_READ
 struct r1_calibration;
 int r1_read_factory_wifi(const struct r1_media *,struct r1_calibration *);
+int r1_read_factory_bluetooth(const struct r1_media *,uint8_t [6]);
 #endif
 char r1_boot_suffix(const char *args, size_t bytes);
 #endif

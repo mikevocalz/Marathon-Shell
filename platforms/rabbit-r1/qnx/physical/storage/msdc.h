@@ -32,6 +32,9 @@ struct r1_report {
 struct r1_calibration;
 #ifdef R1_NVDATA_READ
 int r1_msdc_factory_wifi(const struct r1_bus *,struct r1_calibration *);
+/* The same read, then the Bluetooth address. The address is optional: if it
+ * cannot be read it is zero and the result still stands. */
+int r1_msdc_factory_radio(const struct r1_bus *,struct r1_calibration *,uint8_t address[6]);
 #endif
 void r1_probe_msdc(const struct r1_bus *, struct r1_report *);
 #endif

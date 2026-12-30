@@ -39,6 +39,7 @@ static uint64_t tick(void *ctx) {
             if(mode==4) reply(token-1);
             if(mode!=5) reply(token);
             break;
+        case 6:assert(p[36]==17 && !b[0] && b[1]==1 && !b[3] && b[4]==2 && !b[10]);break;
         case 3:assert(p[36]==28 && b[2]==1 && b[1]==token);break;
         default:assert(0);
         }
@@ -70,7 +71,7 @@ int main(void) {
             assert(soc1_acquire_channel(&d,&lease,6,1,7,1000100)<0);
             assert(!soc1_release_channel(&d,&lease,1000100));
         } else assert(rc<0);
-        assert(!a.poisoned && commands==6 && !d.channel && !d.radio.channel_active && !lease.until);
+        assert(!a.poisoned && commands==7 && !d.channel && !d.radio.channel_active && !lease.until);
     }
     puts("PASS SOC1 BSS activation, channel grant, stale token, denial, deadline, abort and passive restoration");
 }

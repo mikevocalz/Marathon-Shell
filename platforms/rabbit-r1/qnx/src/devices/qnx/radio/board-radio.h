@@ -2,6 +2,7 @@
 #include "btif.h"
 #include "conn-power.h"
 #include "discovery.h"
+#include "conn-link.h"
 struct r1_bus;
 
 /* The BSP must retain the exclusive RGU, clock, power, interrupt and memory
@@ -26,6 +27,11 @@ struct soc1_board {
      * supply a pre-powered controller and an already bound PIO port. */
     struct soc1_power power;
     void *cold_btif;
+    /* The control link, up before Wi-Fi starts. After a successful start
+     * the Bluetooth worker is its only user. */
+    struct soc1_conn conn;
+    int bluetooth_allowed; /* Set once by r1_run_wifi, read with r1_radio_ready. */
+    uint8_t bluetooth_address[6]; /* Factory record. Zero if unreadable. */
     int attempted;
 };
 /* Read calibration from the inherited idle eMMC controller. Firmware must

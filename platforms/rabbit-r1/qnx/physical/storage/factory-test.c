@@ -16,6 +16,12 @@ int main(void) {
         }
         printf("PASS GPT blank=%d: %u transfer failures, calibration only, no writes\n",blank,n);
     }
+    uint8_t mac[6];
+    prepare(&f,0);
+    assert(!r1_msdc_factory_radio(&bus,&cal,mac) && mac[0]==2 && mac[5]==0x55);
+    unsigned both=f.cmds;
+    prepare(&f,0); f.fail=both; mac[0]=9;
+    assert(!r1_msdc_factory_radio(&bus,&cal,mac) && cal.bytes[2049]==75 && !mac[0] && !mac[5]);
     prepare(&f,0); f.bad_copy=1;
     assert(r1_msdc_factory_wifi(&bus,&cal)<0);
     prepare(&f,0);part(f.table+512,"nvdata",190000,32768);seal(&f);
