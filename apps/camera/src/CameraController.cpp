@@ -383,14 +383,15 @@ void CameraController::setExposureLocked(bool locked) {
     emit exposureLockedChanged();
 }
 
-void CameraController::capturePhoto(const QString &path, int rotation) {
+void CameraController::capturePhoto(const QString &path, int rotation, bool mirrored) {
     if (!m_active || !m_still.first.isEmpty()) {
         fail("Camera not ready");
         return;
     }
     m_photoClock.start();
-    m_still     = {path, rotation};
-    m_stillZoom = m_zoomLevel;
+    m_still         = {path, rotation};
+    m_stillMirrored = mirrored;
+    m_stillZoom     = m_zoomLevel;
     emit        takingStillChanged();
     const QSize size = m_photoResolution.isValid() ? m_photoResolution : m_viewfinderResolution;
     const auto  take = [session = m_session, size] { session->takeStill(size); };
@@ -406,16 +407,12 @@ void CameraController::capturePhoto(const QString &path, int rotation) {
     QTimer::singleShot(kFlashLead, m_session, take);
 }
 
-void CameraController::onStillCaptured(const QImage &image) {
+void CameraController::onStillCaptured(const StillPhoto &photo) {
     const auto [fileName, rotation] = m_still;
     if (fileName.isEmpty())
         return;
     emit photoExposed();
-    if (image.isNull()) {
-        fail("Could not read the photo's frame");
-        return;
-    }
-    savePhoto(image, fileName, rotation);
+    savePhoto(photo, fileName, rotation);
 }
 
 void CameraController::onStillFinished() {
@@ -651,11 +648,12 @@ void CameraController::setPhotoResolution(const QSize &size) {
     emit photoResolutionChanged();
 }
 
-// The photo as a JPEG stood upright: libjpeg-turbo turns the coded blocks
+// The photo as a JPEG stood upright, then mirrored for a front camera, as its
+// viewfinder showed it: libjpeg-turbo turns the coded blocks
 // (lossless), far quicker than turning 12 million pixels before encoding. A
 // lossless turn needs whole 16-pixel blocks, so a few edge columns go.
-static QByteArray encodePhoto(const QImage &image, int rotation, bool square, qreal zoom,
-                              QString *error) {
+static QByteArray encodePhoto(const QImage &image, int rotation, bool mirrored, bool square,
+                              qreal zoom, QString *error) {
     int pixelFormat;
     switch (image.format()) {
         case QImage::Format_RGBA8888:
@@ -663,8 +661,8 @@ static QByteArray encodePhoto(const QImage &image, int rotation, bool square, qr
         case QImage::Format_ARGB32:
         case QImage::Format_RGB32: pixelFormat = TJPF_BGRX; break;
         default:
-            return encodePhoto(image.convertToFormat(QImage::Format_RGB32), rotation, square, zoom,
-                               error);
+            return encodePhoto(image.convertToFormat(QImage::Format_RGB32), rotation, mirrored,
+                               square, zoom, error);
     }
     // Whole 16-pixel blocks, so the turn below is lossless; a square from the
     // middle; the zoom's middle of that.
@@ -689,17 +687,21 @@ static QByteArray encodePhoto(const QImage &image, int rotation, bool square, qr
     }
 
     rotation = ((rotation % 360) + 360) % 360;
-    if (rotation == 0) {
+    if (rotation == 0 && !mirrored) {
         QByteArray out(reinterpret_cast<const char *>(jpeg), qsizetype(size));
         tjFree(jpeg);
         return out;
     }
-    tjtransform turn{};
-    turn.op      = rotation == 90 ? TJXOP_ROT90 : rotation == 180 ? TJXOP_ROT180 : TJXOP_ROT270;
-    turn.options = TJXOPT_PERFECT;
-    tjhandle       rotator    = tjInitTransform();
-    unsigned char *turned     = nullptr;
-    unsigned long  turnedSize = 0;
+    tjtransform          turn{};
+    static constexpr int turns[4][2] = {{TJXOP_NONE, TJXOP_HFLIP},
+                                        {TJXOP_ROT90, TJXOP_TRANSPOSE},
+                                        {TJXOP_ROT180, TJXOP_VFLIP},
+                                        {TJXOP_ROT270, TJXOP_TRANSVERSE}};
+    turn.op                          = turns[rotation / 90][mirrored];
+    turn.options                     = TJXOPT_PERFECT;
+    tjhandle       rotator           = tjInitTransform();
+    unsigned char *turned            = nullptr;
+    unsigned long  turnedSize        = 0;
     const bool     rotated =
         rotator && tjTransform(rotator, jpeg, size, 1, &turned, &turnedSize, &turn, 0) == 0;
     if (!rotated)
@@ -713,17 +715,22 @@ static QByteArray encodePhoto(const QImage &image, int rotation, bool square, qr
     return out;
 }
 
-void CameraController::savePhoto(const QImage &image, const QString &fileName, int rotation) {
+void CameraController::savePhoto(const StillPhoto &photo, const QString &fileName, int rotation) {
     QPointer<CameraController> self(this);
     const qint64               exposedAfter = m_photoClock.elapsed();
+    const bool                 mirrored     = m_stillMirrored;
     const bool                 square       = m_squarePhotos;
     const qreal                zoom         = m_stillZoom;
-    QThreadPool::globalInstance()->start([self, image, fileName, rotation, square, zoom,
+    QThreadPool::globalInstance()->start([self, photo, fileName, rotation, mirrored, square, zoom,
                                           exposedAfter] {
         QElapsedTimer clock;
         clock.start();
-        QString          error;
-        const QByteArray jpeg = encodePhoto(image, rotation, square, zoom, &error);
+        QString    error;
+        QByteArray jpeg;
+        if (const QImage image = photo(); image.isNull())
+            error = QStringLiteral("Could not read the photo's frame");
+        else
+            jpeg = encodePhoto(image, rotation, mirrored, square, zoom, &error);
         // Under another name until whole: the camera roll shows the folder.
         const QString part = fileName + ".part";
         QFile         file(part);

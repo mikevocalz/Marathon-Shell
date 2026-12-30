@@ -51,19 +51,22 @@ class Unattended(unittest.TestCase):
 
     def unlock(self, name, pin=False, dev=False, cmdline='', keyboard=False, behind=False,
                fallback=None, already_open_during_prompt=False, pad_exit_with_mapper=None,
-               developer_pin_confirmed=False):
+               developer_pin_confirmed=False, carrier="mp01", sshd_pam=False):
         script = SCRIPTS[name].read_text()
         script = script[:script.index('# On the phone, so each one gets its own volume key.')]
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             (tmp / 'images').mkdir()
             (tmp / 'cmdline').write_text(f'quiet {cmdline}\n')
-            (tmp / 'conf').write_text('CARRIER_NAME=mp01\n' + 'CARRIER_BOOT_BEHIND_PIN=1\n' * behind)
+            (tmp / 'conf').write_text(f'CARRIER_NAME={carrier}\n' + 'CARRIER_BOOT_BEHIND_PIN=1\n' * behind)
             (tmp / 'preview.env').touch()
             (tmp / 'card0-DSI-1').mkdir()
             (tmp / 'card0-DSI-1/status').write_text('connected\n')
             if dev:
                 (tmp / 'dev').touch()
+            sshd = tmp / ('no-sshd.pam' if sshd_pam else 'no-sshd')
+            sshd.write_text(f'#!/bin/sh\ntouch {tmp}/sshd-ran\n')
+            sshd.chmod(0o755)
             wait = f'sleep .3; touch {tmp}/open' if pin else 'exec sleep 60'
             # Child PIDs identify the actual prompt processes, not mocks
             # that return immediately and never exercise the deadline.
@@ -84,6 +87,7 @@ class Unattended(unittest.TestCase):
                 'cryptsetup': (f'if [ "$1" = status ]; then [ -e {tmp}/open ]; '
                                f'else read -r pin && [ "$pin" = valid ] && touch {tmp}/open; fi'),
                 'udevadm': 'exit 0',
+                'ssh-keygen': 'exit 0',
                 'shell': pad,
                 'plymouth': (f'case $1 in --ping) exit 0 ;; ask-for-password) '
                              f'echo "plymouth $$" >> {trace}; {wait} ;; esac'),
@@ -154,6 +158,7 @@ class Unattended(unittest.TestCase):
                         continue
                     self.assertEqual(state, 'Z', f'{call} process survived timeout')
                 self.assertEqual((tmp / 'open').exists(), pin)
+            self.sshd_ran = (tmp / 'sshd-ran').exists()
             out = out.read_text().strip()
             return {'01': 'open', '0': 'open without PIN', '1': 'goes on'}.get(out, 'waits' if not out else out)
 
@@ -215,6 +220,27 @@ class Unattended(unittest.TestCase):
     def test_behind_the_pin_it_waits(self):
         self.assertEqual(self.unlock('mp01', dev=True, behind=True), 'waits')
         self.assertEqual(self.unlock('mp01', dev=True, cmdline='marathon.carrier.early=1'), 'waits')
+
+
+    def test_jolla_developer_boot_continues_without_unlocked_home(self):
+        for how in ({'dev': True}, {'cmdline': 'marathon.unattended=1'}):
+            with self.subTest(**how):
+                self.assertEqual(self.unlock('mp01', carrier='jp2601', behind=True, **how), 'goes on')
+                self.assertFalse(self.sshd_ran)
+        self.assertEqual(self.unlock('mp01', carrier='jp2601', behind=True), 'waits')
+        self.assertEqual(self.unlock('mp01', carrier='jp2601', behind=True, dev=True,
+                                     pin=True), 'open')
+
+    def test_developer_usb_sshd_with_pam_fallback(self):
+        for pam in (False, True):
+            with self.subTest(pam=pam):
+                self.unlock('mp01', dev=True, sshd_pam=pam)
+                self.assertTrue(self.sshd_ran)
+        self.unlock('mp01')
+        self.assertFalse(self.sshd_ran)
+        for how in ({'behind': True}, {'cmdline': 'marathon.carrier.early=1'}):
+            self.unlock('mp01', dev=True, **how)
+            self.assertFalse(self.sshd_ran)
 
 
 if __name__ == '__main__':

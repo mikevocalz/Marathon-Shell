@@ -5,11 +5,10 @@
 # is asked for where it can be typed: Plymouth's prompt with a keyboard, the
 # shell's PIN pad without one, unl0kr's on-screen keyboard if the pad cannot
 # start. A developer image also takes it over the USB network
-# (marathon-carrier-home-unlock). Where the boot waits for the PIN, a
-# developer image nobody types it on starts without /home after three
-# minutes, as does any image whose boot entry root gave
-# marathon.unattended=1: a key already on the phone then logs in over Wi-Fi
-# and unlocks it. The first boot makes the container and
+# (marathon-carrier-home-unlock). A developer image nobody types it on
+# starts without /home after three minutes, as does any image whose boot
+# entry root gave marathon.unattended=1: a key already on the phone then
+# logs in over Wi-Fi and unlocks it. The first boot makes the container and
 # copies /home in. The Q25's q25-home-crypt, for every carrier device.
 set -u
 conf=/usr/share/marathon/carrier.conf
@@ -63,18 +62,27 @@ dev_image() {
 	[ -e /usr/share/factory/etc/ssh/sshd_config.d/99-marathon-dev.conf ]
 }
 
-# Not where the system boots behind the PIN: that phone is on Wi-Fi already.
+# Jolla developer/marked boots may continue without encrypted /home so
+# Wi-Fi can start. Preserve the PIN-first policy on other carrier devices.
 goes_on_alone() {
-	grep -qx CARRIER_BOOT_BEHIND_PIN=1 "$conf" && return 1
-	grep -qw 'marathon\.carrier\.early=1' /proc/cmdline && return 1
+	if [ "$carrier" != jp2601 ]; then
+		grep -qx CARRIER_BOOT_BEHIND_PIN=1 "$conf" && return 1
+		grep -qw 'marathon\.carrier\.early=1' /proc/cmdline && return 1
+	fi
 	dev_image || grep -qw 'marathon\.unattended=1' /proc/cmdline
 }
 
 remote_start() {
-	dev_image && [ -x /usr/sbin/sshd ] || return 0
+	dev_image || return 0
+	# Where the system boots behind the PIN its own sshd is up, and wants the port.
+	grep -qx CARRIER_BOOT_BEHIND_PIN=1 "$conf" && return 0
+	grep -qw 'marathon\.carrier\.early=1' /proc/cmdline && return 0
+	# Alpine's openssh-server-pam has only sshd.pam.
+	for sshd in /usr/sbin/sshd /usr/sbin/sshd.pam; do [ -x "$sshd" ] && break; done
+	[ -x "$sshd" ] || return 0
 	mkdir -p "${remote%/*}"
 	ssh-keygen -A > /dev/null 2>&1
-	/usr/sbin/sshd -o PidFile="$remote.sshd.pid" -o ListenAddress=172.16.42.1 \
+	"$sshd" -o PidFile="$remote.sshd.pid" -o ListenAddress=172.16.42.1 \
 		-o PermitRootLogin=prohibit-password -o PasswordAuthentication=no \
 		-o KbdInteractiveAuthentication=no \
 		-o "AuthorizedKeysFile=.ssh/authorized_keys /usr/share/factory/root/.ssh/authorized_keys" &&

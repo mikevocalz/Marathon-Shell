@@ -3,14 +3,15 @@
 # Minimal Phone MP01: libfprint finds spidev sensors by their devicetree
 # compatible (0001), goodixmilan matches on the host (0002, 0003,
 # 0005-0010) and traces touches when asked (0004), and focaltech_ft93xx
-# shares its matcher (0011). pkgrel stays above Alpine's rebuilds of
+# shares its matcher (0011); Goodix tap timing (0012) uses the sized matcher.
+# pkgrel stays above Alpine's rebuilds of
 # 1.94.9 so apk takes this one.
 # Contributor: Timo Teräs <timo.teras@iki.fi>
 # Contributor: Jakub Jirutka <jakub@jirutka.cz>
 maintainer="Patrick Quinn <patrick@jquinn.com>"
 pkgname=libfprint
 pkgver=1.94.9
-pkgrel=111
+pkgrel=112
 pkgdesc="Library for fingerprint readers"
 url="https://fprint.freedesktop.org/"
 arch="all"
@@ -44,6 +45,7 @@ source="https://gitlab.freedesktop.org/libfprint/libfprint/-/archive/v$pkgver/li
 	0009-goodixmilan-Refine-the-three-best-touches-of-24-sear.patch
 	0010-goodixmilan-Size-the-matcher-by-its-images.patch
 	0011-focaltech_ft93xx-Add-a-driver-for-the-FocalTech-FT93.patch
+	0012-goodixmilan-Match-a-tap-and-sooner.patch
 	"
 builddir="$srcdir/$pkgname-v$pkgver"
 
@@ -85,4 +87,5 @@ f648969c09fc05df4dc42f7058e23003140b26b797eff3639c9594f55fd5788e323bfaa5056590d3
 eb3529693a096f401235c1e608b2a06325c998b6173b0d4a632bb85213de33b5ead0f98c76d2276827dee4d1b3b04b960ac444a7761394cc18c3f761328f1d48  0009-goodixmilan-Refine-the-three-best-touches-of-24-sear.patch
 c056c2dc0dd69b3a1b677a96c2d9bb6c915ec681a1c7f163d1e9ffd9c20908d636112fc49965f24a7c145fa2508ed621bcb374bd6a872da9d649c8dc3f8056d0  0010-goodixmilan-Size-the-matcher-by-its-images.patch
 fc11432efe3166014df71a95f39349685453311d56dd600c2dc4d2c6d097fd9ddba5e5371eaccb8c403bb35b4db08a899bf42d1585d6c3a555626b9e8abe9a10  0011-focaltech_ft93xx-Add-a-driver-for-the-FocalTech-FT93.patch
+5216448bccb7b6b2a00e2135c980994ce3b87089c48a20dd556745ca3ccc057cfc7487ef9ddce90ceb2e2045dbad51258820d36cb5a5e573ff4ff9271782ab6d  0012-goodixmilan-Match-a-tap-and-sooner.patch
 "

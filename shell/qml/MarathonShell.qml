@@ -912,10 +912,10 @@ Item {
             }
 
             // Only Quick Settings over the lock screen: the bar closes it.
-            // The swipe brings it in with the home screen or the PIN pad,
-            // still to the touch until the swipe is done.
+            // The swipe brings it in with the home screen, still to the
+            // touch until the swipe is done; the PIN pad has none.
             PropertyChanges {
-                navBar.visible: Constants.navBarShown && (UIStore.quickSettingsHeight > 0 || lockScreen.swipeProgress > 0)
+                navBar.visible: Constants.navBarShown && (UIStore.quickSettingsHeight > 0 || (lockScreen.swipeProgress > 0 && shell.sessionOpen))
                 navBar.opacity: UIStore.quickSettingsHeight > 0 ? 1 : Math.pow(lockScreen.swipeProgress, 0.7)
                 navBar.enabled: UIStore.quickSettingsHeight > 0
                 navBar.pinScreenMode: lockScreen.swipeProgress > 0 && !shell.sessionOpen
@@ -945,8 +945,10 @@ Item {
                 appWindow.visible: false
             }
 
+            // The pad has the whole screen, as at boot. The bar comes only to
+            // close Quick Settings or the password's keyboard.
             PropertyChanges {
-                navBar.visible: Constants.navBarShown
+                navBar.visible: Constants.navBarShown && (UIStore.quickSettingsHeight > 0 || virtualKeyboard.active)
                 navBar.pinScreenMode: true
             }
         },
@@ -1506,8 +1508,9 @@ Item {
     }
 
     // The power key, read from /dev/input whichever window has focus. A
-    // press while the screen is off wakes it on release; a short press locks
-    // and blanks it; a long one opens the power menu.
+    // press while the screen is off wakes it at once, as a finger may rest on
+    // a key that is also the sensor; a short press locks and blanks it; a long
+    // one opens the power menu.
     Connections {
         function onPowerKeyPressed(device) {
             shell.powerButtonPressed = true;
@@ -1517,13 +1520,16 @@ Item {
                 Logger.info("Shell", "Power + Volume Up combo - Taking Screenshot");
                 screenshotFlash.trigger();
                 ScreenshotService.captureScreen(shell);
-            } else if (Display.screenOn && !Display.nightshade && !Display.sleepScreen) {
+            } else if (!Display.screenOn) {
+                Display.turnScreenOn("power key on " + device);
+            } else if (!Display.nightshade && !Display.sleepScreen) {
                 powerButtonTimer.start();
             }
         }
 
         function onPowerKeyReleased(device) {
             shell.powerButtonPressed = false;
+            fingerprintKey.keyUp();
             if (powerButtonTimer.running) {
                 powerButtonTimer.stop();
                 if (!fingerprintKey.shortPressLocks())
@@ -1535,6 +1541,11 @@ Item {
             } else if (!Display.screenOn || Display.sleepScreen) {
                 Display.turnScreenOn("power key on " + device);
             }
+        }
+
+        function onWakeTapped() {
+            if (!Display.screenOn && SettingsManagerCpp.doubleTapToWake)
+                Display.turnScreenOn("double tap");
         }
 
         // A flip cover: closing it locks and blanks, opening it wakes.
@@ -2681,6 +2692,7 @@ Item {
         z: Constants.zIndexLockScreen
         comboLength: comboEntry.combo.length
         inSetup: !SettingsManagerCpp.firstRunComplete
+        keyDown: shell.powerButtonPressed
         onIdleExpired: reason => nightshade.idle(reason)
         onUnlockAccepted: {
             Logger.state("Shell", "locked", "unlocked");
@@ -3683,7 +3695,6 @@ Item {
         locked: SessionStore.isLocked
         screenOn: Display.screenOn && !Display.proximityBlanked
         available: Security.fingerprintAvailable && Security.fingerprintBlocked === "" && !Security.isLockedOut
-        reading: lockScreen.fingerprintReading
         onListen: Security.authenticateBiometric(0)
         onBlankRequested: lockScreen.cancelUnlock()
         onStop: Security.cancelAuthentication()
