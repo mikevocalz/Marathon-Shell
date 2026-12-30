@@ -74,6 +74,13 @@ TestCase {
         verify(SessionStore.showLockScreen);
     }
 
+    function test_wakingTheScreenCountsTheAgesAfresh() {
+        Display.screenOn = false;
+        lockScreen.refreshedAt = 0;
+        Display.screenOn = true;
+        compare(lockScreen.relativeTime(Date.now() - 33.5 * 60 * 1000), "33m");
+    }
+
     function test_resumeShowsTheLockScreen() {
         SessionStore.showLockScreen = false;
         Display.forceScreenOn();

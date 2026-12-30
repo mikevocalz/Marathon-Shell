@@ -100,6 +100,15 @@ TestCase {
         compare(app.camera.controller.photos.length, 1);
     }
 
+    function test_onlyFrontCameraPhotosAreMirrored() {
+        const app = makeApp(windows()[1]);
+        app.camera.deviceId = "back";
+        app.camera.imageCapture.captureToLocation("/tmp/back.jpg");
+        app.camera.deviceId = "front";
+        app.camera.imageCapture.captureToLocation("/tmp/front.jpg");
+        compare(app.camera.controller.photoMirrors, [false, true]);
+    }
+
     function test_keyboardShutterTakesOnePhoto() {
         const app = makeApp(windows()[1]);
         const shutter = findChild(app, "shutter");

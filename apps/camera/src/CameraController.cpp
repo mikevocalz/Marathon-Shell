@@ -149,7 +149,7 @@ void CameraController::stop() {
     }
 }
 
-void CameraController::capturePhoto(const QString &path, int rotation) {
+void CameraController::capturePhoto(const QString &path, int rotation, bool mirrored) {
     if (!m_imageCapture || !m_camera || !m_camera->isActive() || m_stillFrames > 0) {
         m_errorMessage = "Camera not ready";
         emit errorOccurred(m_errorMessage);
@@ -160,7 +160,7 @@ void CameraController::capturePhoto(const QString &path, int rotation) {
     // of its own format.
     const QCameraFormat still = fastestFormat(m_photoResolution);
     if (!still.isNull() && still.resolution() != m_camera->cameraFormat().resolution()) {
-        m_still            = {path, rotation};
+        m_still            = {path, rotation, mirrored};
         m_viewfinderFormat = m_camera->cameraFormat();
         m_stillFrames      = kStillSettleFrames;
         m_camera->stop();
@@ -172,7 +172,7 @@ void CameraController::capturePhoto(const QString &path, int rotation) {
     // Qt 6.11's GStreamer captureToFile() writes the frame before jpegenc: raw pixels.
     const int id = m_imageCapture->capture();
     if (id >= 0)
-        m_photoPaths.insert(id, {path, rotation});
+        m_photoPaths.insert(id, {path, rotation, mirrored});
 }
 
 void CameraController::startRecording(const QString &path, const QString &posterPath) {
@@ -508,13 +508,13 @@ void CameraController::onCameraErrorOccurred(QCamera::Error error, const QString
 
 void CameraController::onImageCaptured(int id, const QImage &image) {
     const auto photo = m_photoPaths.take(id);
-    if (!photo.first.isEmpty())
-        savePhoto(image, photo.first, photo.second);
+    if (!photo.path.isEmpty())
+        savePhoto(image, photo.path, photo.rotation, photo.mirrored);
 }
 
 // The settled frame of a photo's own format; the viewfinder's comes back.
 void CameraController::takeStill(const QVideoFrame &frame) {
-    const auto [fileName, rotation] = std::exchange(m_still, {});
+    const auto [fileName, rotation, mirrored] = std::exchange(m_still, {});
     if (!m_camera || fileName.isEmpty())
         return;
     // A copy: the frame's buffer goes with the format.
@@ -527,27 +527,28 @@ void CameraController::takeStill(const QVideoFrame &frame) {
         onImageError(-1, QImageCapture::ResourceError, "Could not read the photo's frame");
         return;
     }
-    savePhoto(image, fileName, rotation);
+    savePhoto(image, fileName, rotation, mirrored);
 }
 
 void CameraController::cancelStill() {
-    if (std::exchange(m_still, {}).first.isEmpty())
+    if (std::exchange(m_still, {}).path.isEmpty())
         return;
     m_stillFrames = 0;
     if (m_camera)
         m_camera->setCameraFormat(m_viewfinderFormat);
 }
 
-void CameraController::savePhoto(const QImage &image, const QString &fileName, int rotation) {
+void CameraController::savePhoto(const QImage &image, const QString &fileName, int rotation,
+                                 bool mirrored) {
     QPointer<CameraController> self(this);
-    QThreadPool::globalInstance()->start([self, image, fileName, rotation] {
+    QThreadPool::globalInstance()->start([self, image, fileName, rotation, mirrored] {
         // Under another name until whole: the camera roll shows the folder.
         const QString part = fileName + ".part";
         QImageWriter  writer(part, "jpeg");
         writer.setQuality(92);
-        bool saved =
-            writer.write(rotation ? image.transformed(QTransform().rotate(rotation)) : image);
-        const QString error = writer.errorString();
+        QImage        upright = rotation ? image.transformed(QTransform().rotate(rotation)) : image;
+        bool          saved   = writer.write(mirrored ? upright.mirrored(true, false) : upright);
+        const QString error   = writer.errorString();
         if (saved)
             saved = QFile::rename(part, fileName);
         else

@@ -103,6 +103,14 @@ TestCase {
         verify(!findChild(pinScreen, "key1").disabled);
     }
 
+    function test_theMessageStandsClearOfTheKeys() {
+        Security.authenticationFailed("Incorrect PIN (3 attempts remaining)");
+        const message = findChild(pinScreen, "pinMessage");
+        const key = findChild(pinScreen, "key1");
+        waitForRendering(pinScreen);
+        verify(key.mapToItem(null, 0, 0).y > message.mapToItem(null, 0, message.height).y);
+    }
+
     function test_errorDoesNotMoveKeypad() {
         const key = findChild(pinScreen, "key1");
         const before = key.mapToItem(null, 0, 0).y;

@@ -33,6 +33,7 @@ QtObject {
     property size photoResolution: Qt.size(-1, -1)
     property bool isRecording: false
     property var photos: []
+    property var photoMirrors: []
     // Tests: every start fails, as a lost device does.
     property bool failStart: false
 
@@ -54,8 +55,9 @@ QtObject {
     function stop() {
         active = false;
     }
-    function capturePhoto(path, rotation) {
+    function capturePhoto(path, rotation, mirrored) {
         photos = photos.concat([path]);
+        photoMirrors = photoMirrors.concat([mirrored]);
         photoExposed();
         photoSaved("file://" + path);
     }

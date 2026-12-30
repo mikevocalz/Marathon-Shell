@@ -657,7 +657,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: true
+                navBar.visible: UIStore.quickSettingsHeight > 0 || virtualKeyboard.active
                 navBar.pinScreenMode: true
             }
         },
@@ -1160,8 +1160,8 @@ Item {
     }
 
     // The power key, read from /dev/input whichever window has focus. A
-    // press while the screen is off wakes it on release; a short press locks
-    // and blanks it; a long one opens the power menu.
+    // press while the screen is off wakes it immediately; a short press on
+    // a lit screen locks and blanks it; a long one opens the power menu.
     Connections {
         function onPowerKeyPressed(device) {
             powerButtonPressed = true;
@@ -1170,7 +1170,9 @@ Item {
                 Logger.info("Shell", "Power + Volume Up combo - Taking Screenshot");
                 screenshotFlash.trigger();
                 ScreenshotService.captureScreen(shell);
-            } else if (Display.screenOn) {
+            } else if (!Display.screenOn) {
+                Display.turnScreenOn();
+            } else {
                 powerButtonTimer.start();
             }
         }
@@ -1181,8 +1183,6 @@ Item {
                 powerButtonTimer.stop();
                 SessionStore.lock();
                 Display.turnScreenOff("power key on " + device);
-            } else if (!Display.screenOn) {
-                Display.turnScreenOn();
             }
         }
 
@@ -2250,6 +2250,7 @@ Item {
 
         anchors.fill: parent
         z: Constants.zIndexPinScreen
+        navigationBarVisible: navBar.visible
         onPinCorrect: {
             Logger.state("Shell", "pinEntry", "unlocked");
             shell.showPinScreen = false;
