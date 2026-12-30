@@ -124,6 +124,30 @@ TestCase {
         compare(placeholder.text, "No camera available");
     }
 
+    function test_frontPhotosMatchTheViewfinder_data() {
+        return [
+            {
+                tag: "back",
+                position: Camera.BackFace,
+                mirrored: false
+            },
+            {
+                tag: "front",
+                position: Camera.FrontFace,
+                mirrored: true
+            }
+        ];
+    }
+
+    function test_frontPhotosMatchTheViewfinder(data) {
+        const app = makeApp(windows()[0]);
+        const camera = app.camera;
+        camera.deviceId = camera.availableCameras.find(c => c.position === data.position).deviceId;
+        tryCompare(camera, "position", data.position);
+        camera.imageCapture.captureToLocation("/tmp/photo.jpg");
+        compare(camera.controller.photoMirrored, data.mirrored);
+    }
+
     function test_videoSwitchRecords_data() {
         return windows();
     }

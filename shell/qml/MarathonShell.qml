@@ -660,7 +660,8 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: true
+                // The PIN pad takes the whole screen, except when dismissing Quick Settings or the keyboard.
+                navBar.visible: UIStore.quickSettingsHeight > 0 || virtualKeyboard.active
                 navBar.pinScreenMode: true
             }
         },
@@ -1163,7 +1164,7 @@ Item {
     }
 
     // The power key, read from /dev/input whichever window has focus. A
-    // press while the screen is off wakes it on release; a short press locks
+    // press while the screen is off wakes it immediately; a short press locks
     // and blanks it; a long one opens the power menu.
     Connections {
         function onPowerKeyPressed(device) {
@@ -1173,7 +1174,9 @@ Item {
                 Logger.info("Shell", "Power + Volume Up combo - Taking Screenshot");
                 screenshotFlash.trigger();
                 ScreenshotService.captureScreen(shell);
-            } else if (Display.screenOn) {
+            } else if (!Display.screenOn) {
+                Display.turnScreenOn();
+            } else {
                 powerButtonTimer.start();
             }
         }

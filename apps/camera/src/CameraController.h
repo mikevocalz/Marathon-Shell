@@ -84,7 +84,7 @@ class CameraController : public QObject {
     Q_INVOKABLE void stop();
     // Paths come from Captures (crates/marathon-app-native/src/camera.rs).
     // rotation: clockwise degrees that stand the photo upright.
-    Q_INVOKABLE void capturePhoto(const QString &path, int rotation);
+    Q_INVOKABLE void capturePhoto(const QString &path, int rotation, bool mirrored);
     Q_INVOKABLE void startRecording(const QString &path, const QString &posterPath);
     Q_INVOKABLE void stopRecording();
     Q_INVOKABLE void focusOnPoint(qreal x, qreal y);
@@ -117,49 +117,54 @@ class CameraController : public QObject {
     void onRecorderError(QMediaRecorder::Error error, const QString &errorString);
 
   private:
-    void                  initialize();
-    void                  setupCamera(int index);
-    void                  updateZoomRange();
-    int                   indexOfCamera(const QString &id) const;
-    QCameraFormat         fastestFormat(const QSize &size) const;
-    void                  applyViewfinderResolution();
-    void                  checkFrames();
-    void                  takeStill(const QVideoFrame &frame);
-    void                  cancelStill();
-    void                  savePhoto(const QImage &image, const QString &fileName, int rotation);
+    struct PhotoRequest {
+        QString fileName;
+        int     rotation = 0;
+        bool    mirrored = false;
+    };
 
-    QCamera              *m_camera         = nullptr;
-    QMediaCaptureSession *m_captureSession = nullptr;
-    QImageCapture        *m_imageCapture   = nullptr;
-    QMediaRecorder       *m_mediaRecorder  = nullptr;
-    QVideoSink           *m_videoSink      = nullptr;
+    void                     initialize();
+    void                     setupCamera(int index);
+    void                     updateZoomRange();
+    int                      indexOfCamera(const QString &id) const;
+    QCameraFormat            fastestFormat(const QSize &size) const;
+    void                     applyViewfinderResolution();
+    void                     checkFrames();
+    void                     takeStill(const QVideoFrame &frame);
+    void                     cancelStill();
+    void                     savePhoto(const QImage &image, const PhotoRequest &photo);
 
-    QList<QCameraDevice>  m_cameras;
-    int                   m_currentCameraIndex = 0;
-    QString               m_cameraId;
-    bool                  m_discovered = false;
+    QCamera                 *m_camera         = nullptr;
+    QMediaCaptureSession    *m_captureSession = nullptr;
+    QImageCapture           *m_imageCapture   = nullptr;
+    QMediaRecorder          *m_mediaRecorder  = nullptr;
+    QVideoSink              *m_videoSink      = nullptr;
 
-    qreal                 m_zoomLevel = 1.0;
-    qreal                 m_minZoom   = 1.0;
-    qreal                 m_maxZoom   = 1.0;
+    QList<QCameraDevice>     m_cameras;
+    int                      m_currentCameraIndex = 0;
+    QString                  m_cameraId;
+    bool                     m_discovered = false;
 
-    bool                  m_flashEnabled = false;
+    qreal                    m_zoomLevel = 1.0;
+    qreal                    m_minZoom   = 1.0;
+    qreal                    m_maxZoom   = 1.0;
 
-    QList<QSize>          m_photoResolutions;
-    QSize                 m_photoResolution;
-    QSize                 m_viewfinderResolution;
+    bool                     m_flashEnabled = false;
 
-    QHash<int, std::pair<QString, int>> m_photoPaths;
+    QList<QSize>             m_photoResolutions;
+    QSize                    m_photoResolution;
+    QSize                    m_viewfinderResolution;
 
-    // A photo larger than the viewfinder: its path and rotation, the format
-    // to go back to, and the frames left before it is taken.
-    std::pair<QString, int> m_still;
-    QCameraFormat           m_viewfinderFormat;
-    std::atomic<int>        m_stillFrames{0};
+    QHash<int, PhotoRequest> m_photoPaths;
 
-    QImage                  m_recordingPoster;
-    QString                 m_posterPath;
-    QString                 m_errorMessage;
+    // A larger photo snapshots the requested orientation and the viewfinder format.
+    PhotoRequest     m_still;
+    QCameraFormat    m_viewfinderFormat;
+    std::atomic<int> m_stillFrames{0};
+
+    QImage           m_recordingPoster;
+    QString          m_posterPath;
+    QString          m_errorMessage;
 
     // Frames since start, counted on the delivering thread.
     std::atomic<quint64> m_frames{0};

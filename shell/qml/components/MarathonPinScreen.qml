@@ -281,10 +281,11 @@ Item {
     }
 
     Column {
+        objectName: "pinPad"
         anchors.centerIn: parent
         // Rises into place as the pad fades in.
         scale: 0.94 + 0.06 * pinScreen.opacity
-        anchors.verticalCenterOffset: pinScreen.compactLayout ? Math.round((Constants.statusBarHeight - Constants.navBarHeight) / 2) : Math.round(-20 * Constants.scaleFactor)
+        anchors.verticalCenterOffset: Math.round(Constants.statusBarHeight / 2)
         spacing: Math.round(pinScreen.columnSpacing * Constants.scaleFactor)
         z: 100
         // layer.enabled removed — see note at the root pinScreen Item.
@@ -396,6 +397,7 @@ Item {
             Text {
                 id: errorText
 
+                objectName: "pinMessage"
                 anchors.centerIn: parent
                 maximumLineCount: 2
                 elide: Text.ElideRight

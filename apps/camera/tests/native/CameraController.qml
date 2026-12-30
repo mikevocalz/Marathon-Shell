@@ -33,6 +33,7 @@ QtObject {
     property size photoResolution: Qt.size(-1, -1)
     property bool isRecording: false
     property var photos: []
+    property bool photoMirrored: false
 
     signal errorOccurred(string message)
     signal photoExposed
@@ -48,7 +49,8 @@ QtObject {
     function stop() {
         active = false;
     }
-    function capturePhoto(path, rotation) {
+    function capturePhoto(path, rotation, mirrored) {
+        photoMirrored = mirrored;
         photos = photos.concat([path]);
         photoExposed();
         photoSaved("file://" + path);
