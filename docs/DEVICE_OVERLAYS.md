@@ -190,6 +190,14 @@ overlay, or in an aport it depends on that is named for its codename
 (`q25-modem`, ...), has its board's condition. On an image with one board the
 same links resolve to that board, so nothing changes for it.
 
+The P26 bring-up still has its own root: its overlay directly installs the
+device profile, and its modem/firmware/session paths have not been migrated
+to the Q25/MP01 selector. Its manifest explicitly sets `shared_root = false`.
+That policy is restricted to a dedicated bring-up image with no direct or
+local transitive dependency on `mt6789-platform`. The board has its actual DT
+compatible and its units must still carry the P26 condition; it is not
+included in the generated shared-root table.
+
 The GPU driver stack is one dimension of the overlay: a device declares
 `profile.gpu_stack` in its manifest (one of its SoC's `gpu.stacks`) and pulls
 the matching driver bits

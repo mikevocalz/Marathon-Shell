@@ -132,6 +132,20 @@ class Check(unittest.TestCase):
         self.edit("devices/minimal/mp01/device.toml", 'dt_compatible = "minimal,mp01"\n', "")
         self.assertError("needs dt_compatible")
 
+    def test_dedicated_board_cannot_pull_shared_platform(self):
+        self.edit("packaging/packages/device-zinwa-p26-marathon/APKBUILD",
+                  'depends="device-zinwa-p26 ', 'depends="device-zinwa-p26 mt6789-platform ')
+        self.assertError("shared_root=false cannot depend on mt6789-platform")
+
+    def test_dedicated_board_still_needs_dt_guard(self):
+        self.edit("packaging/packages/device-zinwa-p26-marathon/p26-touch-power.service",
+                  "ConditionFirmware=device-tree-compatible(zinwa,p26)\n", "")
+        self.assertError("p26-touch-power.service: runs only on the Zinwa Passport (P26)")
+
+    def test_dedicated_board_only_while_bringing_up(self):
+        self.edit("devices/zinwa/p26/device.toml", 'status = "bring-up"', 'status = "working"')
+        self.assertError("shared_root=false requires a dedicated bring-up image target")
+
     def test_dt_compatible_is_one_board_s(self):
         self.edit("devices/minimal/mp01/device.toml", 'dt_compatible = "minimal,mp01"', 'dt_compatible = "zinwa,q25"')
         self.assertError("dt_compatible 'zinwa,q25' is also used")
