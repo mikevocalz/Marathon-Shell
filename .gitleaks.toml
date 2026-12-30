@@ -16,3 +16,11 @@ regexTarget = "match"
 regexes = [
     '''secret scanning, dependency/advisory ''',
 ]
+
+[[allowlists]]
+description = "P26 kernel intake: vcn33_1_voltage is a regulator configuration name, not a credential"
+condition = "AND"
+commits = ["53b9b5b29ec6e408f83a0ab4e44103bfac11151e"]
+paths = ['''^packaging/packages/linux-zinwa-p26/0017-mediatek-connsys-mt6789-bt-wifi\.patch$''']
+regexTarget = "line"
+regexes = ['''strcmp\(key, "vcn33_1_voltage"\)''']
