@@ -19,7 +19,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tz-rs = "0.7.3"
 ureq = "3.5.0"
-zbus = { version = "=6.9.0", default-features = false, features = ["default-rt", "proxy", "service"] }
+zbus = { version = "=6.10.0", default-features = false, features = ["default-rt", "proxy", "service"] }
 
 [dev-dependencies]
 marathon-rt = { path = "../marathon-rt", features = ["testing"] }
