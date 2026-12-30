@@ -68,3 +68,10 @@ target_link_libraries(test_core_waketouchfilter Qt6::Test Qt6::Gui Qt6::Qml Qt6:
 target_include_directories(test_core_waketouchfilter PRIVATE ${CMAKE_SOURCE_DIR}/shell/src)
 add_test(NAME Core_WakeTouchFilter COMMAND test_core_waketouchfilter)
 set_tests_properties(Core_WakeTouchFilter PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# The still image uses the same upright, mirrored orientation as the viewfinder.
+add_executable(test_photo_orientation test_photo_orientation.cpp)
+set_target_properties(test_photo_orientation PROPERTIES AUTOMOC ON)
+target_link_libraries(test_photo_orientation Qt6::Test Qt6::Gui)
+target_include_directories(test_photo_orientation PRIVATE ${CMAKE_SOURCE_DIR}/apps/camera/src)
+add_test(NAME Core_PhotoOrientation COMMAND test_photo_orientation)

@@ -14,6 +14,7 @@ set(SOURCES
     src/SoftwareVideoOutput.h
     src/CameraController.cpp
     src/CameraController.h
+    src/PhotoOrientation.h
 )
 
 add_marathon_app(${APP_NAME}

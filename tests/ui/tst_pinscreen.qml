@@ -103,6 +103,41 @@ TestCase {
         verify(!findChild(pinScreen, "key1").disabled);
     }
 
+    function test_padCentredAndMessageClear_data() {
+        return [
+            {
+                tag: "tall",
+                width: 540,
+                height: 1140
+            },
+            {
+                tag: "compact",
+                width: 720,
+                height: 720
+            },
+            {
+                tag: "R1",
+                width: 480,
+                height: 640
+            }
+        ];
+    }
+
+    function test_padCentredAndMessageClear(data) {
+        win.width = data.width;
+        win.height = data.height;
+        Security.authenticationFailed("Incorrect PIN (3 attempts remaining)");
+        waitForRendering(pinScreen);
+        const pad = findChild(pinScreen, "pinPad");
+        const message = findChild(pinScreen, "pinMessage");
+        const key = findChild(pinScreen, "key1");
+        verify(pad && message && key);
+        compare(Math.round(pad.mapToItem(pinScreen, 0, pad.height / 2).y), Math.round(pinScreen.height / 2 + Constants.statusBarHeight / 2));
+        verify(message.mapToItem(pinScreen, 0, message.height).y < key.mapToItem(pinScreen, 0, 0).y, "PIN message must not overlap keys");
+        win.width = 540;
+        win.height = 1140;
+    }
+
     function test_errorDoesNotMoveKeypad() {
         const key = findChild(pinScreen, "key1");
         const before = key.mapToItem(null, 0, 0).y;

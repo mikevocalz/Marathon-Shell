@@ -39,8 +39,9 @@ Item {
         HapticManager.heavy();
         answeredHere = true;
         hide();
-        UIStore.openApp("phone", qsTr("Phone"), "");
-        // Last: the call state change can unload this overlay.
+        // Schedule the singleton, not an overlay callback: answering can unload this item.
+        Qt.callLater(UIStore.openApp, "phone", qsTr("Phone"), "");
+        // Last: answer before the app launches.
         Modem.answer();
     }
 

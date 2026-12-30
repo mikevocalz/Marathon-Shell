@@ -41,6 +41,7 @@ TestCase {
         pad.clicks = 0;
         lockScreen.swipeProgress = 0;
         Display.screenOn = true;
+        lockScreen.refreshedAt = Date.now();
     }
 
     function test_unlockSwipeEndsWithoutAClick() {
@@ -72,6 +73,21 @@ TestCase {
         SessionStore.showLockScreen = false;
         Display.turnScreenOn();
         verify(SessionStore.showLockScreen);
+    }
+
+    function test_wakingTheScreenCountsAgesAfresh() {
+        Display.screenOn = false;
+        lockScreen.refreshedAt = 0;
+        const timestamp = Date.now() - 33.5 * 60 * 1000;
+        Display.screenOn = true;
+        compare(lockScreen.relativeTime(timestamp), "33m");
+    }
+
+    function test_visibleAgesFollowTheClock() {
+        lockScreen.refreshedAt = 0;
+        const timestamp = Date.now() - 2.5 * 60 * 1000;
+        SystemStatusStore.timeString = SystemStatusStore.timeString === "07:00" ? "07:01" : "07:00";
+        compare(lockScreen.relativeTime(timestamp), "2m");
     }
 
     function test_resumeShowsTheLockScreen() {

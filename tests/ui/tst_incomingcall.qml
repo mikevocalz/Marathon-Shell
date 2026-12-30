@@ -64,7 +64,8 @@ TestCase {
         verify(answer);
         mouseClick(answer);
         compare(Modem.callState, "active");
-        compare(UIStore.opened, ["phone"]);
+        compare(UIStore.opened, [], "answer before starting the Phone app");
+        tryCompare(UIStore, "opened", ["phone"]);
     }
 
     function test_declineHangsUpEvenWhenHangingUpUnloadsTheOverlay() {

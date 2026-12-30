@@ -37,6 +37,7 @@ Item {
     readonly property int maxNotificationsShown: 2
     // Fewer when the cards would run into the unlock controls.
     property int shownLimit: maxNotificationsShown
+    property double refreshedAt: Date.now()
 
     signal unlockRequested
     signal cameraLaunched
@@ -60,8 +61,7 @@ Item {
     function relativeTime(ts) {
         if (!ts)
             return "";
-        const now = Date.now();
-        const diff = now - ts;
+        const diff = refreshedAt - ts;
         if (diff < 60 * 1000)
             //: Age of a notification under a minute
             return qsTr("now");
@@ -79,6 +79,7 @@ Item {
     // unread items so the lock surface stays calm. The remainder are
     // surfaced via the 'N more' card, which opens the Hub.
     function refreshNotifications(keepLimit) {
+        refreshedAt = Date.now();
         if (!keepLimit)
             shownLimit = maxNotificationsShown;
         unreadModel.clear();
@@ -232,11 +233,21 @@ Item {
     // re-asserting a screen that is already on leaves the session alone.
     Connections {
         function onScreenOnChanged() {
-            if (Display.screenOn)
-                SessionStore.showLock();
+            if (!Display.screenOn)
+                return;
+            lockScreen.refreshedAt = Date.now();
+            SessionStore.showLock();
         }
 
         target: Display
+    }
+
+    Connections {
+        target: SystemStatusStore
+        enabled: lockScreen.visible && Display.screenOn
+        function onTimeStringChanged() {
+            lockScreen.refreshedAt = Date.now();
+        }
     }
 
     // Visible-cards model — populated by refreshNotifications().
