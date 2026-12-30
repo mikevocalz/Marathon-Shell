@@ -63,10 +63,14 @@ class FirmwareExtractionTest(unittest.TestCase):
         self.assertEqual(list(other.iterdir()), [])
 
     def test_reject_untrusted_writable_directory(self):
-        self.output.parent.mkdir()
-        os.chmod(self.output.parent, 0o770)
-        with self.assertRaisesRegex(SystemExit, "unsafe output directory"):
-            extractor.main()
+        self.output.parent.mkdir(mode=0o700)
+        # Simulate the permission metadata without making any real directory
+        # group writable, even briefly.
+        info = list(self.output.parent.stat())
+        info[0] |= stat.S_IWGRP
+        with patch.object(extractor.os, "lstat", return_value=os.stat_result(info)):
+            with self.assertRaisesRegex(SystemExit, "unsafe output directory"):
+                extractor.main()
         self.assertFalse(self.output.exists())
 
     def test_unknown_library_does_not_create_file(self):
