@@ -10,8 +10,8 @@ publish = false
 [dependencies]
 async-io = "=2.6.0"
 marathon-rt = { path = "../../../crates/marathon-rt" }
-serde_json = "=1.0.154"
-zbus = { version = "=6.1.0", default-features = false, features = ["default-rt", "proxy", "service"] }
+serde_json = "=1.0.157"
+zbus = { version = "=6.10.0", default-features = false, features = ["default-rt", "proxy", "service"] }
 
 [patch.crates-io]
 blocking = { path = "../../../crates/vendor/blocking" }
