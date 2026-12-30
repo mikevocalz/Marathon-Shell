@@ -120,6 +120,15 @@ if(Python3_FOUND)
     add_test(NAME Flash_PinePhone COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/flash/test_flash_pinephone.py)
     add_test(NAME Flash_Q25Install COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/flash/test_q25_install.py)
     add_test(NAME Flash_P26Install COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/flash/test_p26_install.py)
+    # Exercise the shipped Lua selector with mocked WirePlumber objects.
+    find_program(LUA_EXECUTABLE NAMES lua5.4 lua54 lua texlua)
+    if(LUA_EXECUTABLE)
+        add_test(NAME Audio_P26CallRouting COMMAND ${LUA_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/audio/p26_call_routing.lua
+            ${CMAKE_SOURCE_DIR}/crates/marathon-audiod/data/wireplumber/scripts/marathon/call-routing.lua)
+    elseif("$ENV{MARATHON_TEST_STRICT}" STREQUAL "1")
+        message(FATAL_ERROR "Lua required for strict audio routing tests")
+    endif()
     # devices/ and socs/ manifests (needs the jsonschema module)
     add_test(NAME Devices_Check COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/devices/devices.py check)
     add_test(NAME Devices_Tests COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/devices/test_devices.py)

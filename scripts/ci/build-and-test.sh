@@ -14,7 +14,7 @@ apk add --no-cache \
 	qt6-qtlocation-dev qt6-qtpositioning-dev qt6-qtspeech-dev qt6-qtwebsockets-dev \
 	hunspell-dev hunspell-en-us pulseaudio-dev pipewire-dev wayland-dev wayland-protocols \
 	mesa-dev libdrm-dev dbus dbus-dev eudev-dev libinput-dev linux-pam-dev sqlite-dev \
-	rpm findutils coreutils cryptsetup pipewire wireplumber pipewire-tools zstd e2fsprogs \
+	rpm findutils coreutils cryptsetup pipewire wireplumber pipewire-tools lua5.4 zstd e2fsprogs \
 	e2fsprogs-extra erofs-utils tar gnupg dosfstools dtc cpio gzip mtools sfdisk blkid android-tools sccache \
 	qt6-qtbase-private-dev qt6-qtdeclarative-private-dev mlite-dev dconf-dev font-noto gdb
 

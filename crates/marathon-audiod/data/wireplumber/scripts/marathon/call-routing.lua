@@ -33,6 +33,13 @@ alsa_devs_om = ObjectManager {
   }
 }
 
+bluez_devs_om = ObjectManager {
+  Interest {
+    type = "device",
+    Constraint { "device.api", "=", "bluez5" },
+  }
+}
+
 function speakerphone ()
   return Settings.get_boolean ("marathon.call.speakerphone")
 end
@@ -112,11 +119,32 @@ SimpleEventHook {
     -- Any call profile, as WirePlumber's own script chose, where none
     -- differs by output.
     local any = nil
+    -- p26-call-audio puts the call on a Bluetooth SCO headset by switching
+    -- the bluez card to headset-head-unit: route the modem to the userspace
+    -- front ends (DL2/UL2) instead of the codec in that case.
+    local bt = false
+    if device.properties ["api.alsa.card.name"] == "p26-mt6366" then
+      for d in bluez_devs_om:iterate () do
+        for p in d:iterate_params ("Profile") do
+          local profile = cutils.parseParam (p, "Profile")
+          if profile and profile.name and string.find (profile.name, "^headset%-head%-unit") then
+            bt = true
+          end
+        end
+      end
+    end
+    local bt_profile = nil
 
     for p in device:iterate_params ("EnumProfile") do
       local profile = cutils.parseParam (p, "EnumProfile")
       if profile and profile.available ~= "no" then
-        if named then
+        if string.find (profile.name, "^Voice Call BT") then
+          -- This UCM verb has no codec path. Never choose it as a
+          -- wired fallback, regardless of its profile priority.
+          if bt and (bt_profile == nil or profile.priority > bt_profile.priority) then
+            bt_profile = profile
+          end
+        elseif named then
           if profile.name == named then
             best = profile
           end
@@ -132,7 +160,7 @@ SimpleEventHook {
       end
     end
 
-    best = best or any
+    best = bt_profile or best or any
     if best then
       log:info (device, "call profile " .. best.name)
       event:set_data ("selected-profile", best)
@@ -225,3 +253,4 @@ SimpleEventHook {
 }:register ()
 
 alsa_devs_om:activate ()
+bluez_devs_om:activate ()
