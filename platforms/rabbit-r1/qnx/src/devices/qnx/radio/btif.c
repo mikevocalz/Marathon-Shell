@@ -1,6 +1,26 @@
 #include "btif.h"
 enum { DATA_READY = 1, TX_THRESHOLD = 32, TX_EMPTY = 64 };
 
+/* Rabbit's btif_plat.c hal_btif_hw_init. Without the handshake nothing
+ * stops the controller overrunning the 8-byte receive FIFO between polls. */
+int btif_prepare(volatile uint32_t *r) {
+    enum { IER=4/4, FIFO=8/4, LCR=0x0c/4, SLEEP=0x48/4, DMA=0x4c/4, LEVELS=0x60/4, HANDSHAKE=0x6c/4,
+           CLEAR=6, TX_HALF_RX_ONE=0x18 };
+    if (!r || r[HANDSHAKE]==UINT32_MAX) return -1;
+    r[IER]=0;
+    r[DMA]&=~3u;
+    r[LCR]=0;
+    r[SLEEP]&=~1u;
+    r[HANDSHAKE]|=1;
+    r[FIFO]=CLEAR;
+    r[FIFO]=0;
+    r[LEVELS]=TX_HALF_RX_ONE;
+#ifdef __aarch64__
+    __asm__ volatile("dsb osh" ::: "memory");
+#endif
+    return (r[HANDSHAKE]&1) && (r[LEVELS]&0xff)==TX_HALF_RX_ONE && !(r[DMA]&3) && !(r[IER]&3) ? 0 : -1;
+}
+
 static uint64_t tick(void *ctx) {
     struct btif_port *port = ctx;
     return port->now(port->base);

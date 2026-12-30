@@ -14,6 +14,7 @@ data[4:12] = b'REDACTED'
 data[197] = data[240] = 1
 data[2049] = 75
 Path('fs/APCFG/APRDEB/WIFI').write_bytes(data)
+Path('fs/APCFG/APRDEB/BT_Addr').write_bytes(bytes.fromhex('021122334455') + bytes(58))
 PY
 for layout in 64bit '^64bit'; do
     truncate -s 16M "$layout.img"

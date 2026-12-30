@@ -172,17 +172,26 @@ enum r1_scan r1_observe_media(const struct r1_media *m,
 
 #ifdef R1_NVDATA_READ
 #include "../../src/devices/qnx/radio/nvdata.h"
+static int find_nvdata(const struct r1_media *m,struct nv_range *nv) {
+  *nv=(struct nv_range){.name="nvdata"};
+  struct r1_boot_record ignored;
+  struct r1_counters counters;
+  enum r1_scan result=scan(m,&ignored,NULL,&counters,nv);
+  /* A blank disk GUID never enables writes or exposes a record. Require
+   * the same independent GPT checks even for these read-only paths. */
+  return (result!=R1_SCAN_OK && result!=R1_NO_DISK_ID) || !nv->count ? -1 : 0;
+}
 int r1_read_factory_wifi(const struct r1_media *m,struct r1_calibration *out) {
   if (!out) return -1;
   memset(out,0,sizeof *out);
-  struct nv_range nv={.name="nvdata"};
-  struct r1_boot_record ignored;
-  struct r1_counters counters;
-  enum r1_scan result=scan(m,&ignored,NULL,&counters,&nv);
-  /* A blank disk GUID never enables writes or exposes a record. Require
-   * the same independent GPT checks even for this one read-only path. */
-  if ((result!=R1_SCAN_OK && result!=R1_NO_DISK_ID) || !nv.count) return -1;
-  return soc1_nvdata(m,nv.first,nv.count,out);
+  struct nv_range nv;
+  return find_nvdata(m,&nv) ? -1 : soc1_nvdata(m,nv.first,nv.count,out);
+}
+int r1_read_factory_bluetooth(const struct r1_media *m,uint8_t out[6]) {
+  if (!out) return -1;
+  memset(out,0,6);
+  struct nv_range nv;
+  return find_nvdata(m,&nv) ? -1 : soc1_nvdata_bluetooth(m,nv.first,nv.count,out);
 }
 #endif
 

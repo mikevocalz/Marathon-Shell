@@ -76,6 +76,8 @@ if(R1_AMP_PROFILE)
         camera/m4u-fault.c camera/board.c camera/bus.c camera/capture.c camera/dma.c
         camera/irq.c camera/irq-fdt.c camera/power.c camera/power-fdt.c
         camera/receiver.c camera/receiver-fdt.c radio/scan-service.c radio/firmware-set.c
+        radio/stp-link.c radio/conn-link.c radio/bt-hci.c radio/bt-socket.c
+        cellular/ccci-stream.c cellular/lte-session.c cellular/at-fields.c
         radio/board-radio.c radio/conn-power.c radio/conn-io.c radio/board-files.c radio/domain.c radio/stage.c radio/pda.c radio/stp.c radio/btif.c radio/gen4m.c
         radio/download.c radio/axi.c radio/qwdi-control.c radio/tap.c radio/join.c radio/capability.c radio/scan.c radio/startup.c radio/discovery.c radio/qwdi-scan.c
         radio/qnx-memory.c radio/resources.c radio/calibration.c radio/nvdata.c radio/r1-wmt.c)
@@ -99,7 +101,7 @@ if(R1_AMP_PROFILE)
     if(R1_GUEST_TESTS)
         add_executable(emi-test physical/startup/radio-emi-test.c physical/startup/radio-emi.c)
         target_compile_options(emi-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
-        foreach(test IN ITEMS discovery-test board-radio-test qwdi-scan-test data-test join-test tap-test channel-test qwdi-control-test qnx-memory-test conn-power-test conn-io-test)
+        foreach(test IN ITEMS conn-link-test bt-hci-test discovery-test board-radio-test qwdi-scan-test data-test join-test tap-test channel-test qwdi-control-test qnx-memory-test conn-power-test conn-io-test)
             add_executable(${test} ${r1}/radio/${test}.c)
             target_compile_definitions(${test} PRIVATE _QNX_SOURCE R1_NVDATA_READ=1)
             # These register fixtures use assert() even in Release guest images.
@@ -116,6 +118,21 @@ if(NOT CMAKE_CROSSCOMPILING AND MARATHON_HOST_TEST)
     target_compile_options(r1-wheel-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
     target_link_libraries(r1-wheel-test PRIVATE m)
     add_test(NAME R1Wheel COMMAND r1-wheel-test)
+    # Radio links that need no vendor firmware. check-radio.sh runs the rest.
+    set(link ${r1}/radio/conn-link.c ${r1}/radio/stp-link.c ${r1}/radio/btif.c
+        ${r1}/radio/stp.c ${r1}/radio/pda.c ${r1}/radio/r1-wmt.c)
+    add_executable(conn-link-test ${r1}/radio/conn-link-test.c ${link})
+    add_executable(bt-hci-test ${r1}/radio/bt-hci-test.c ${r1}/radio/bt-hci.c ${r1}/radio/bt-socket.c ${link})
+    add_executable(cellular-test ${r1}/cellular/cellular-test.c ${r1}/cellular/ccci-stream.c
+        ${r1}/cellular/lte-session.c ${r1}/cellular/at-fields.c)
+    foreach(test IN ITEMS conn-link-test bt-hci-test cellular-test)
+        target_compile_features(${test} PRIVATE c_std_11)
+        target_compile_definitions(${test} PRIVATE _GNU_SOURCE)
+        target_compile_options(${test} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+    endforeach()
+    add_test(NAME R1ControllerLink COMMAND conn-link-test)
+    add_test(NAME R1Bluetooth COMMAND bt-hci-test)
+    add_test(NAME R1Cellular COMMAND cellular-test)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     add_executable(lease-dns-test network/lease-dns.c)
     target_compile_definitions(lease-dns-test PRIVATE R1_LEASE_TEST)

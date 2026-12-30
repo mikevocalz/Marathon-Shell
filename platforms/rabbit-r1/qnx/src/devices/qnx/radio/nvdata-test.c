@@ -22,6 +22,15 @@ int main(void) {
         assert(c.bytes[2049]==75 && c.bytes[197] && c.bytes[240]);
         for(unsigned j=4;j<12;j++) assert(!c.bytes[j]);
         unsigned total=reads;
+        uint8_t mac[6];
+        reads=0;
+        assert(!soc1_nvdata_bluetooth(&disk,4096,32768,mac));
+        assert(!memcmp(mac,(uint8_t[]){2,0x11,0x22,0x33,0x44,0x55},6));
+        for(unsigned n=reads,j=1;j<=n;j++) {
+            reads=0;fail=j;mac[0]=9;
+            assert(soc1_nvdata_bluetooth(&disk,4096,32768,mac) && !mac[0] && !mac[5]);
+        }
+        fail=0;
         for(fail=1;fail<=total;fail++) {
             reads=0; memset(&c,0xaa,sizeof c);
             assert(soc1_nvdata(&disk,4096,32768,&c));
